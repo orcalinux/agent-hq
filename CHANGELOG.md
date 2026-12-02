@@ -11,6 +11,15 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.26.1] — 2026-12-02
+
+### Fixed
+- **Settings & App Shell scroll containment**: Locked `html, body, #root` with `overflow: clip` and tightened app shell `overflow-hidden`/`min-h-0` containment so navigating Settings sections never shifts `TitleBar`, `Sidebar`, `Settings` header, or `StatusBar` out of the viewport; replaced `scrollIntoView()` jumps in `SettingsView`, `GrowthView`, and `ProgressBoard` with container-scoped `scrollTo`, added scroll-spy active section tracking in Settings, and fixed singular/plural count badges in **Settings → Modular packs**.
+- **Website visual polish**: Fixed unintended horizontal scroll-edge mask fading on non-overflowing tab lists (`Headless CLI`) and replaced the clipped `MIT LICENSED` watermark with an inline `MIT License` pill.
+
+### Changed
+- **Redesigned & modularized showcase website (`https://orcalinux.github.io/agent-hq/`)**: Split styles and scripts into modular cascade-layered CSS (`site/styles/*.css`) and ES modules (`site/scripts/*.js`) with zero-dependency static bundling, synchronized Light/Dark theming, 7-screen interactive Studio Tour, Persistent Progress & Modular Packs Bento Grid, and 4-tab Developer Workbench.
+
 ## [0.26.0] — 2026-12-02
 
 ### Added
