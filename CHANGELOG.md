@@ -11,6 +11,18 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.26.0] — 2026-12-02
+
+### Added
+- **Persistent progress ledger (`Tasks → Progress`)**: Project-local durable goal tracking stored atomically in `.agent-hq/progress/goals.json` and auto-rendered to `.agent-hq/progress/PROGRESS.md` with an opt-in **Keep local (`.gitignore`)** toggle. Survives app restarts, `/clear`, quota pauses, and model switches, and promotes checklist items to `verified` only on passing checks (`exitCode: 0` / `qaVerdict: 'approve'`) or explicit manual sign-off. Includes `/progress`, `/checkpoint <note>`, `/continue [direction]`, headless `agent-hq run --goal <id> --continue`, 7 `/api/progress*` endpoints, and 3 MCP tools (`agent_hq_progress_get`, `agent_hq_progress_upsert`, `agent_hq_progress_checkpoint`).
+- **Modular plug-and-play packs (`Settings → Modular packs`)**: Starts completely clean with zero pre-installed packs so teams can train agents from scratch, or inspect curated MIT starter packs and external `.agenthq-pack.json` bundles and cherry-pick individual agents, memory lessons, custom `/slash` commands, and goal blueprints before installing. Tracks `sourcePackId` provenance for clean one-click uninstall without touching manually created items, and exports user-trained setups cleanly with zero API keys or private paths.
+- **Headless CLI runner, MCP stdio server, and OpenAPI 3.1**: Added `agent-hq run "<prompt>"` (`--mode ask|plan|build`, `--verify`, `--apply`, `--worktree`, `--goal`, `--continue`, `--json`), built-in zero-dependency JSON-RPC 2.0 MCP server (`agent-hq --mcp`, 15 tools), standalone `agent-hq --serve`, and live OpenAPI 3.1 specification at `GET /api/openapi.json` covering all 62 loopback HTTP/SSE endpoints.
+- **Unix manual pages & developer docs**: Added `agent-hq(1)`, `agent-hq-config(5)`, and `agent-hq-api(7)` accessible via `--man [cli|config|api]`, installed into `/usr/share/man` by `.deb`/`.rpm` packages, plus `docs/cli-and-api.md` and synchronized product website highlights.
+- **Per-agent monthly budgets & telemetry exports**: Added `monthlyCostPerAgentUSD` calendar-month spend caps, `RunRecord.agentSpend` attribution, and formula-safe CSV/JSON cost/usage exports from **Reports**.
+
+### Fixed
+- **Release packaging & dependency security**: Enforced `.deb` and `.rpm` content verification (`scripts/verify-linux-package.mjs`) in release CI builds (confirming embedded `man` pages and runtime files), and resolved transitive `cross-spawn`, `tar`, and `ws` dependency advisories across both the root workspace and `demo/` Remotion lockfile (`0 vulnerabilities`).
+
 ## [0.25.2] — 2026-11-28
 
 ### Fixed

@@ -113,8 +113,8 @@ describe('CLI argument parser', () => {
   });
 
   it('formats CLI help and resolves bundled or repo man page paths', () => {
-    const help = formatCliHelp('0.25.2');
-    expect(help).toContain('Agent HQ 0.25.2');
+    const help = formatCliHelp('0.26.0');
+    expect(help).toContain('Agent HQ 0.26.0');
     expect(help).toContain('--serve');
     expect(help).toContain('man 7 agent-hq-api');
 

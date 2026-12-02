@@ -229,7 +229,7 @@ function readVersionFallback(): string {
       /* ignore */
     }
   }
-  return '0.25.2';
+  return '0.26.0';
 }
 
 function executeAllowedInWorkspace(root: string, command: string, timeoutMs?: unknown): Promise<{ ok: boolean; command: string; stdout: string; stderr: string; exitCode: number | null; durationMs: number }> {

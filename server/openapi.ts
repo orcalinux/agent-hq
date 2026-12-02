@@ -503,7 +503,7 @@ function readPackageVersion(): string {
       /* keep looking */
     }
   }
-  return '0.25.2';
+  return '0.26.0';
 }
 
 /**
