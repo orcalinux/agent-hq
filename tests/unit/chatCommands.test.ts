@@ -111,3 +111,18 @@ describe('/model, /btw, /consult and #task mentions', () => {
     expect(expandTaskMentions('No mentions here', [{ id: 't1', title: 'Parser', status: 'completed' }])).toBe('No mentions here');
   });
 });
+
+describe('/progress, /checkpoint, and /continue commands', () => {
+  it('validates /progress, /checkpoint notes, and /continue running/idle state', () => {
+    expect(run('/progress')).toEqual({ actions: [{ type: 'progress' }] });
+    expect(run('/checkpoint').error).toMatch(/summary note/i);
+    expect(run('/checkpoint Auth routes passing')).toEqual({
+      actions: [{ type: 'checkpoint', note: 'Auth routes passing' }],
+    });
+    expect(run('/continue')).toEqual({ actions: [{ type: 'continue' }] });
+    expect(run('/continue focus on integration tests')).toEqual({
+      actions: [{ type: 'continue', prompt: 'focus on integration tests' }],
+    });
+    expect(run('/continue', { running: true }).error).toMatch(/already active/i);
+  });
+});

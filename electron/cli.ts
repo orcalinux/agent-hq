@@ -21,6 +21,8 @@ export interface ParsedCliArgs {
   verify?: string;
   apply?: boolean;
   worktree?: boolean;
+  goal?: string;
+  continueGoal?: boolean;
   error?: string;
 }
 
@@ -130,6 +132,19 @@ export function parseCliArgs(
       out.worktree = true;
       continue;
     }
+    if (arg === '--continue') {
+      out.continueGoal = true;
+      continue;
+    }
+
+    if (arg === '--goal' || arg.startsWith('--goal=')) {
+      const inline = arg.startsWith('--goal=') ? arg.slice('--goal='.length) : undefined;
+      const picked = takeValue('--goal', i, inline);
+      if (picked.missing || !picked.value?.trim()) return { ...out, error: '--goal requires a progress goal ID.' };
+      out.goal = picked.value.trim();
+      i = picked.nextIndex;
+      continue;
+    }
 
     if (arg === '--mode' || arg.startsWith('--mode=')) {
       const inline = arg.startsWith('--mode=') ? arg.slice('--mode='.length) : undefined;
@@ -228,8 +243,8 @@ export function parseCliArgs(
 
   if (out.action === 'run') {
     const joined = promptParts.join(' ').trim();
-    if (!joined) return { ...out, error: 'run requires a prompt string.' };
-    out.prompt = joined;
+    if (!joined && !out.continueGoal) return { ...out, error: 'run requires a prompt string (or --continue).' };
+    if (joined) out.prompt = joined;
   }
 
   return out;
@@ -280,6 +295,8 @@ Options:
       --verify <cmd>        Run allow-listed verification command in isolated worktree during "run"
       --apply               Write verified non-conflicting changes to workspace in headless "build" mode
       --worktree            Stage candidate changes in an isolated Git worktree during headless "run"
+      --goal <id>           Target a persistent progress goal in headless "run"
+      --continue            Continue from the active progress goal's latest checkpoint
       --man [topic]         Show manual page: 1|cli (default), 5|config, or 7|api
 
 Environment:

@@ -3,9 +3,10 @@ import { AlertTriangle, Play, RotateCcw, Square } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { resumeRun, stopRun } from '@/engine/liveOrchestrator';
 import { SOP_STAGES, type KanbanTaskCard, type SOPStage } from '@/types';
-import { Badge, Button, EmptyState, Input, PageTitle, ProgressBar, Select } from '@/components/ui/primitives';
+import { Badge, Button, EmptyState, Input, PageTitle, ProgressBar, Select, Tabs } from '@/components/ui/primitives';
 import { cn } from '@/utils/cn';
 import { TaskDetail } from './TaskDetail';
+import { ProgressBoard } from './ProgressBoard';
 import { Presence } from '@/components/ui/motion';
 import { PRIORITY_ORDER, STATUS_TONE } from './taskUi';
 
@@ -62,6 +63,7 @@ export default function TasksView() {
   const [priorityFilter, setPriorityFilter] = useState('');
   const [sort, setSort] = useState<SortKey>('priority');
   const [preset, setPreset] = useState('');
+  const [tab, setTab] = useState<'board' | 'progress'>('board');
 
   const columns = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -91,6 +93,15 @@ export default function TasksView() {
           subtitle={mission ? mission.title + ' · ' + done + '/' + mission.tasks.length + ' done · ' + mission.status : 'No run yet'}
         />
         <div className="flex shrink-0 items-center gap-2">
+          <Tabs<'board' | 'progress'>
+            label="Tasks mode"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'board', label: 'Board' },
+              { id: 'progress', label: 'Progress' },
+            ]}
+          />
           {mission ? <Badge tone={isLive ? 'accent' : 'warning'}>{isLive ? 'Live run' : 'Simulated demo'}</Badge> : null}
           {isLive && liveRunning ? <Button variant="danger" icon={Square} onClick={stopRun}>Stop</Button> : null}
           {isLive && !liveRunning && (mission.status === 'cancelled' || mission.status === 'failed' || mission.status === 'paused') ? <Button icon={RotateCcw} onClick={() => void resumeRun()}>Resume</Button> : null}
@@ -100,72 +111,80 @@ export default function TasksView() {
         </div>
       </header>
 
-      {mission?.providerLimit && mission.error ? <p role="status" className="shrink-0 border-b border-line px-4 py-2 text-[12px] text-warning">{mission.error}</p> : null}
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5">
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks" aria-label="Search tasks" className="w-48 min-w-24 shrink" />
-        <Select value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} aria-label="Filter by agent" className="w-36 min-w-20 shrink">
-          <option value="">All agents</option>
-          {Object.values(agents).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </Select>
-        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status" className="w-36 min-w-20 shrink">
-          <option value="">All statuses</option>
-          {Object.keys(STATUS_TONE).map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-        </Select>
-        <Select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Filter by priority" className="w-32 min-w-20 shrink">
-          <option value="">All priorities</option>
-          {Object.keys(PRIORITY_ORDER).map((p) => <option key={p}>{p}</option>)}
-        </Select>
-        <Select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort tasks" className="w-36 min-w-20 shrink">
-          <option value="priority">Sort: priority</option>
-          <option value="updated">Sort: recently updated</option>
-          <option value="progress">Sort: progress</option>
-        </Select>
-        {rejected > 0 ? <Badge className="shrink-[2]" tone="danger">{rejected} with QA feedback or rejection</Badge> : null}
-      </div>
-
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 overflow-auto">
-          {!mission ? (
-            <EmptyState
-              title="No tasks yet"
-              action={
-                <div className="flex flex-col items-center gap-3">
-                  <Button variant="primary" icon={Play} onClick={() => setView('workspace')}>Ask Sovereign to plan work</Button>
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-[12px] text-fg-subtle">
-                    <span>or try a scripted demo (no models are called):</span>
-                    <Select value={preset} onChange={(e) => setPreset(e.target.value)} aria-label="Demo scenario" className="w-48">
-                      <option value="">Choose scenario</option>
-                      {presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                    </Select>
-                    <Button disabled={!preset || liveRunning} onClick={() => launch(preset)}>Run simulated demo</Button>
-                  </div>
-                </div>
-              }
-            >
-              Tasks appear here when you approve a plan from the orchestrator chat. Each task moves through Briefing, Architecture, Implementation, Code Review and QA, and Shipped.
-            </EmptyState>
-          ) : (
-            <div className="grid h-full grid-cols-[repeat(5,minmax(9rem,1fr))] gap-3 p-3">
-              {SOP_STAGES.map((s) => {
-                const col = stageOf(s.id);
-                return (
-                  <section key={s.id} className="flex min-h-0 flex-col rounded-md bg-surface-2" aria-label={s.shortLabel}>
-                    <h2 className="flex items-center justify-between gap-2 whitespace-nowrap px-2.5 py-2 text-[12px] font-semibold">
-                      <span className="min-w-0 truncate">{s.shortLabel}</span>
-                      <span className="shrink-0 rounded bg-surface-3 px-1.5 text-[11px] font-normal text-fg-muted">{col?.tasks.length ?? 0}</span>
-                    </h2>
-                    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
-                      {col?.tasks.map((t) => <TaskCard key={t.id} task={t} selected={selectedTaskId === t.id} onSelect={() => select(selectedTaskId === t.id ? null : t.id)} />)}
-                      {col?.tasks.length === 0 ? <p className="px-1 py-3 text-center text-[11.5px] text-fg-subtle">No tasks</p> : null}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-          )}
+      {tab === 'progress' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ProgressBoard />
         </div>
-        <Presence value={selectedTaskId}>{(id, open) => <TaskDetail selectedId={id} open={open} />}</Presence>
-      </div>
+      ) : (
+        <>
+          {mission?.providerLimit && mission.error ? <p role="status" className="shrink-0 border-b border-line px-4 py-2 text-[12px] text-warning">{mission.error}</p> : null}
+          <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5">
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks" aria-label="Search tasks" className="w-48 min-w-24 shrink" />
+            <Select value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} aria-label="Filter by agent" className="w-36 min-w-20 shrink">
+              <option value="">All agents</option>
+              {Object.values(agents).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Select>
+            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status" className="w-36 min-w-20 shrink">
+              <option value="">All statuses</option>
+              {Object.keys(STATUS_TONE).map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+            </Select>
+            <Select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Filter by priority" className="w-32 min-w-20 shrink">
+              <option value="">All priorities</option>
+              {Object.keys(PRIORITY_ORDER).map((p) => <option key={p}>{p}</option>)}
+            </Select>
+            <Select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort tasks" className="w-36 min-w-20 shrink">
+              <option value="priority">Sort: priority</option>
+              <option value="updated">Sort: recently updated</option>
+              <option value="progress">Sort: progress</option>
+            </Select>
+            {rejected > 0 ? <Badge className="shrink-[2]" tone="danger">{rejected} with QA feedback or rejection</Badge> : null}
+          </div>
+
+          <div className="flex min-h-0 flex-1">
+            <div className="min-w-0 flex-1 overflow-auto">
+              {!mission ? (
+                <EmptyState
+                  title="No tasks yet"
+                  action={
+                    <div className="flex flex-col items-center gap-3">
+                      <Button variant="primary" icon={Play} onClick={() => setView('workspace')}>Ask Sovereign to plan work</Button>
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-[12px] text-fg-subtle">
+                        <span>or try a scripted demo (no models are called):</span>
+                        <Select value={preset} onChange={(e) => setPreset(e.target.value)} aria-label="Demo scenario" className="w-48">
+                          <option value="">Choose scenario</option>
+                          {presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                        </Select>
+                        <Button disabled={!preset || liveRunning} onClick={() => launch(preset)}>Run simulated demo</Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  Tasks appear here when you approve a plan from the orchestrator chat. Each task moves through Briefing, Architecture, Implementation, Code Review and QA, and Shipped.
+                </EmptyState>
+              ) : (
+                <div className="grid h-full grid-cols-[repeat(5,minmax(9rem,1fr))] gap-3 p-3">
+                  {SOP_STAGES.map((s) => {
+                    const col = stageOf(s.id);
+                    return (
+                      <section key={s.id} className="flex min-h-0 flex-col rounded-md bg-surface-2" aria-label={s.shortLabel}>
+                        <h2 className="flex items-center justify-between gap-2 whitespace-nowrap px-2.5 py-2 text-[12px] font-semibold">
+                          <span className="min-w-0 truncate">{s.shortLabel}</span>
+                          <span className="shrink-0 rounded bg-surface-3 px-1.5 text-[11px] font-normal text-fg-muted">{col?.tasks.length ?? 0}</span>
+                        </h2>
+                        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+                          {col?.tasks.map((t) => <TaskCard key={t.id} task={t} selected={selectedTaskId === t.id} onSelect={() => select(selectedTaskId === t.id ? null : t.id)} />)}
+                          {col?.tasks.length === 0 ? <p className="px-1 py-3 text-center text-[11.5px] text-fg-subtle">No tasks</p> : null}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <Presence value={selectedTaskId}>{(id, open) => <TaskDetail selectedId={id} open={open} />}</Presence>
+          </div>
+        </>
+      )}
     </div>
   );
 }

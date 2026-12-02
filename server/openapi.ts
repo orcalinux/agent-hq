@@ -416,6 +416,82 @@ const ROUTE_SPECS: RouteSpec[] = [
     summary: 'Launch an external desktop terminal emulator in the active workspace',
     requestBody: { properties: { install: { type: 'string' } } },
   },
+
+  // Progress Tracking
+  { method: 'GET', path: '/api/progress', tag: 'Progress', summary: 'Load persistent workspace progress goals, items, and checkpoints' },
+  {
+    method: 'POST',
+    path: '/api/progress/goals',
+    tag: 'Progress',
+    summary: 'Create or replace a persistent progress goal with checklist items',
+    requestBody: {
+      required: true,
+      requiredProps: ['title'],
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        status: { type: 'string', enum: ['active', 'paused', 'completed', 'archived'] },
+        verifyCommand: { type: 'string' },
+        acceptanceCriteria: { type: 'array', items: { type: 'string' } },
+        decisions: { type: 'array', items: { type: 'string' } },
+        items: { type: 'array', items: JSON_OBJECT },
+        templatePackId: { type: 'string' },
+        setActive: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    method: 'PATCH',
+    path: '/api/progress/goal',
+    tag: 'Progress',
+    summary: 'Update goal metadata, active selection, decisions, or checklist items',
+    requestBody: { required: true, requiredProps: ['id', 'patch'], properties: { id: { type: 'string' }, patch: JSON_OBJECT } },
+  },
+  {
+    method: 'DELETE',
+    path: '/api/progress/goal',
+    tag: 'Progress',
+    summary: 'Delete a persistent progress goal',
+    requestBody: { required: true, requiredProps: ['id'], properties: { id: { type: 'string' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/progress/checkpoint',
+    tag: 'Progress',
+    summary: 'Record an execution or verification checkpoint against a goal',
+    requestBody: {
+      required: true,
+      requiredProps: ['summary'],
+      properties: {
+        goalId: { type: 'string' },
+        summary: { type: 'string' },
+        completedItemIds: { type: 'array', items: { type: 'string' } },
+        verifiedItemIds: { type: 'array', items: { type: 'string' } },
+        touchedFiles: { type: 'array', items: { type: 'string' } },
+        verification: JSON_OBJECT,
+        qaVerdict: { type: 'string', enum: ['approve', 'reject'] },
+        blockers: { type: 'array', items: { type: 'string' } },
+        nextHandoff: { type: 'string' },
+        runId: { type: 'string' },
+        source: { type: 'string', enum: ['auto', 'manual', 'cli', 'mcp'] },
+      },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/progress/context',
+    tag: 'Progress',
+    summary: 'Build a compact prompt-handoff summary for the active progress goal',
+    requestBody: { properties: { goalId: { type: 'string' }, budgetChars: { type: 'integer' } } },
+  },
+  {
+    method: 'PUT',
+    path: '/api/progress/settings',
+    tag: 'Progress',
+    summary: 'Toggle whether .agent-hq/progress is gitignored locally or shared in Git',
+    requestBody: { required: true, requiredProps: ['keepLocal'], properties: { keepLocal: { type: 'boolean' } } },
+  },
 ];
 
 function readPackageVersion(): string {

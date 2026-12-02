@@ -284,6 +284,60 @@ Recomputes embeddings for all lessons in the active workspace.
 Body:
 .BR "{ ""model"": ""nomic-embed-text"" }" .
 Streams Ollama model download progress over SSE.
+.SH PERSISTENT PROGRESS TRACKING
+.TP
+.B GET /api/progress
+Loads the project's persistent multi-goal progress ledger from
+.I <workspace>/.agent-hq/progress/goals.json
+along with
+.B file
+and
+.B markdownFile
+paths.
+.TP
+.B POST /api/progress/goals
+Body:
+.BR "{ ""id""?: ""..."", ""title"": ""..."", ""summary""?: ""..."", ""verifyCommand""?: ""..."", ""decisions""?: [...], ""acceptanceCriteria""?: [...], ""items""?: [...], ""templatePackId""?: ""..."", ""setActive""?: boolean }" .
+Creates or updates a persistent goal atomically, regenerates
+.IR PROGRESS.md ,
+and returns the saved goal and store.
+.TP
+.B PATCH /api/progress/goal
+Body:
+.BR "{ ""id"": ""..."", ""patch"": { ""title""?: ""..."", ""summary""?: ""..."", ""status""?: ""active|paused|completed|archived"", ""addItem""?: {...}, ""updateItem""?: {...}, ""removeItemId""?: ""..."", ""decisions""?: [...], ""acceptanceCriteria""?: [...], ""verifyCommand""?: ""..."", ""setActive""?: boolean } }" .
+Partially updates a goal's fields, checklist items, locked decisions, or active
+goal selection.
+.TP
+.B DELETE /api/progress/goal
+Body:
+.BR "{ ""id"": ""..."" }" .
+Deletes a progress goal by ID and reassigns the active goal pointer if needed.
+.TP
+.B POST /api/progress/checkpoint
+Body:
+.BR "{ ""goalId""?: ""..."", ""summary"": ""..."", ""completedItemIds""?: [...], ""verifiedItemIds""?: [...], ""touchedFiles""?: [...], ""verification""?: { ""command"": ""..."", ""exitCode"": 0 }, ""qaVerdict""?: ""approve|reject"", ""blockers""?: [...], ""nextHandoff""?: ""..."", ""runId""?: ""..."", ""source""?: ""auto|manual|cli|mcp"" }" .
+Records an immutable checkpoint snapshot and updates checklist items. For
+non-manual checkpoints, items listed in
+.B verifiedItemIds
+move to
+.B verified
+only when verification exits 0 or
+.B qaVerdict
+is
+.BR approve .
+.TP
+.B POST /api/progress/context
+Body:
+.BR "{ ""goalId""?: ""..."", ""budgetChars""?: number }" .
+Returns compact budget-capped progress context text and stats for orchestrator,
+CLI, or MCP prompt injection.
+.TP
+.B PUT /api/progress/settings
+Body:
+.BR "{ ""keepLocal"": boolean }" .
+Toggles
+.I <workspace>/.agent-hq/progress/.gitignore
+so progress state stays untracked locally or is shared with team Git commits.
 .SH INTERACTIVE PTY TERMINALS
 All state-mutating terminal POST routes require
 .BR "Content-Type: application/json"
@@ -416,8 +470,11 @@ Exposed tools:
 .BR agent_hq_worker_stage ,
 .BR agent_hq_worker_verify ,
 .BR agent_hq_list_models ,
+.BR agent_hq_run_prompt ,
+.BR agent_hq_progress_get ,
+.BR agent_hq_progress_upsert ,
 and
-.BR agent_hq_run_prompt .
+.BR agent_hq_progress_checkpoint .
 .SH SEE ALSO
 .BR agent-hq (1),
 .BR agent-hq-config (5)

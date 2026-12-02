@@ -4,6 +4,7 @@ import { getWorkspaceRoot, loadConfig, type ProviderId, type StoredConnection } 
 import { currentEmbedder } from './embeddings';
 import { memoryContext } from './memory';
 import { chat, discoverModels, PROVIDERS, providerDescriptor, type ChatRequest, type ChatResult } from './providers';
+import { addCheckpoint, progressContext } from './progress';
 import { saveJournal } from './runJournal';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
 import { scanTree, writeFile } from './workspace';
@@ -33,6 +34,8 @@ export interface HeadlessRunOptions {
   verify?: string;
   apply?: boolean;
   worktree?: boolean;
+  goalId?: string;
+  continueGoal?: boolean;
   onProgress?: (line: string) => void;
   chatFn?: (req: ChatRequest) => Promise<ChatResult>;
   resolveModelFn?: (ref?: string) => Promise<ResolvedHeadlessModel>;
@@ -229,7 +232,7 @@ async function defaultResolveModel(ref: string | undefined, workspaceRoot: strin
   throw new Error('No connected model available. Pass --model <provider:model> or configure a connection in Agent HQ.');
 }
 
-async function buildWorkspaceContext(root: string, prompt: string): Promise<string> {
+async function buildWorkspaceContext(root: string, prompt: string, goalId?: string): Promise<string> {
   const tree = scanTree(root, 5);
   const files = tree.entries.filter((e) => e.type === 'file').slice(0, 120).map((e) => e.path);
   let lessonsText = '';
@@ -242,8 +245,17 @@ async function buildWorkspaceContext(root: string, prompt: string): Promise<stri
   } catch {
     /* optional memory context */
   }
+  let progressText = '';
+  try {
+    const progress = progressContext(root, { goalId, budgetChars: 2500 });
+    if (progress.text) {
+      progressText = `\n\nPersistent Progress Tracker:\n${progress.text}`;
+    }
+  } catch {
+    /* optional progress context */
+  }
   const treeText = files.length ? files.join('\n') : '(empty workspace)';
-  return `Workspace root: ${root}\nFiles (${files.length}${tree.truncated ? ', truncated' : ''}):\n${treeText}${lessonsText}`;
+  return `Workspace root: ${root}\nFiles (${files.length}${tree.truncated ? ', truncated' : ''}):\n${treeText}${lessonsText}${progressText}`;
 }
 
 /**
@@ -252,9 +264,31 @@ async function buildWorkspaceContext(root: string, prompt: string): Promise<stri
  */
 export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<HeadlessRunResult> {
   const mode: HeadlessRunMode = opts.mode ?? 'ask';
-  const prompt = String(opts.prompt ?? '').trim();
+  let prompt = String(opts.prompt ?? '').trim();
   const root = opts.workspace ? path.resolve(opts.workspace) : getWorkspaceRoot();
   const usageTotals = { inputTokens: 0, outputTokens: 0 };
+
+  let activeGoal = null as ReturnType<typeof progressContext>['goal'];
+  try {
+    activeGoal = progressContext(root, { goalId: opts.goalId, budgetChars: 2500 }).goal;
+  } catch {
+    activeGoal = null;
+  }
+
+  if (!prompt && opts.continueGoal) {
+    if (!activeGoal) {
+      return { ok: false, mode, model: opts.model ?? '', workspace: root, usage: usageTotals, error: 'No active progress goal found to continue.' };
+    }
+    const latest = activeGoal.checkpoints[activeGoal.checkpoints.length - 1];
+    const open = activeGoal.items.filter((i) => i.status !== 'verified').slice(0, 6).map((i) => i.title);
+    prompt = [
+      `Continue goal "${activeGoal.title}".`,
+      open.length ? `Remaining checklist items: ${open.join('; ')}.` : '',
+      latest?.nextHandoff ? `Next handoff from previous session: ${latest.nextHandoff}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
 
   if (!prompt) {
     return { ok: false, mode, model: opts.model ?? '', workspace: root, usage: usageTotals, error: 'A non-empty prompt is required.' };
@@ -276,7 +310,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
   };
 
   try {
-    const context = await buildWorkspaceContext(root, prompt);
+    const context = await buildWorkspaceContext(root, prompt, opts.goalId);
 
     if (mode === 'ask') {
       opts.onProgress?.(`Running ask prompt with ${resolved.ref}...`);
@@ -512,6 +546,30 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
       });
     } catch {
       /* journal save is best-effort for headless CLI runs */
+    }
+
+    if (activeGoal) {
+      try {
+        const doneTitles = workTasks.filter((t) => t.status === 'completed').map((t) => t.title.toLowerCase());
+        const matchedIds = activeGoal.items
+          .filter((item) => item.status !== 'verified' && doneTitles.some((dt) => dt.includes(item.title.toLowerCase()) || item.title.toLowerCase().includes(dt)))
+          .map((item) => item.id);
+        const touchedFiles = [...new Set(proposedFiles.map((f) => f.path))];
+        addCheckpoint(root, {
+          goalId: activeGoal.id,
+          summary: `${ok ? 'Completed' : 'Attempted'} headless build "${plan.summary}" (${workTasks.filter((t) => t.status === 'completed').length}/${workTasks.length} tasks)`,
+          completedItemIds: matchedIds,
+          verifiedItemIds: verification?.exitCode === 0 ? matchedIds : [],
+          touchedFiles,
+          verification: verification ? { command: verification.command, exitCode: verification.exitCode } : undefined,
+          blockers: failedTasks.map((t) => `${t.title}: ${t.error || 'failed'}`),
+          nextHandoff: ok ? 'Review applied/staged files and continue next pending items.' : 'Inspect failing task or verification error and retry.',
+          runId,
+          source: 'cli',
+        });
+      } catch {
+        /* progress checkpoint is best-effort */
+      }
     }
 
     return {

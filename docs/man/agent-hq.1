@@ -17,7 +17,7 @@ agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding age
 .br
 .B agent-hq
 .B run
-.I PROMPT
+.RI [ PROMPT ]
 .RB [ \-\-mode
 .IR ask | plan | build ]
 .RB [ \-\-model
@@ -26,6 +26,9 @@ agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding age
 .IR CMD ]
 .RB [ \-\-apply ]
 .RB [ \-\-worktree ]
+.RB [ \-\-goal
+.IR ID ]
+.RB [ \-\-continue ]
 .RB [ \-\-json ]
 .RB [ \-w
 .IR DIR ]
@@ -195,6 +198,23 @@ mode even when
 .B \-\-verify
 is not specified.
 .TP
+.BI \-\-goal " ID"
+Bind a headless
+.B run
+execution to a specific persistent progress goal in
+.I <workspace>/.agent-hq/progress/goals.json
+(defaults to the active goal when omitted).
+.TP
+.B \-\-continue
+Synthesize a continuation prompt automatically from the active (or
+.BR \-\-goal )
+persistent progress goal's remaining checklist items and latest checkpoint
+handoff;
+.I PROMPT
+may be omitted when
+.B \-\-continue
+is passed.
+.TP
 .BR \-\-man " [" \fITOPIC\fR ]
 Display a manual page and exit.
 .I TOPIC
@@ -265,6 +285,20 @@ existing roster.
 .TP
 .BI /open " " < view >
 Navigate to another view.
+.TP
+.B /progress
+Print a concise summary of the active persistent progress goal, verified item
+ratio, remaining checklist items, and latest checkpoint handoff.
+.TP
+.BI /checkpoint " " NOTE
+Record a manual persistent checkpoint and next handoff note onto the active
+progress goal in
+.IR <project>/.agent-hq/progress/goals.json .
+.TP
+.BI /continue " " [ DIRECTION ]
+Continue executing the active persistent progress goal from its latest
+checkpoint and open checklist items, optionally refined by
+.IR DIRECTION .
 .TP
 .BR /clear ", " /new ", " /stop ", " /resume
 Clear conversation, stop an active run/reply, or resume unfinished tasks.

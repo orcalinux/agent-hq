@@ -169,6 +169,8 @@ async function startHeadlessRun(): Promise<void> {
       verify: cli.verify,
       apply: cli.apply,
       worktree: cli.worktree,
+      goalId: cli.goal,
+      continueGoal: cli.continueGoal,
       onProgress: cli.json ? undefined : (line) => process.stderr.write(`${line}\n`),
     });
     if (cli.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

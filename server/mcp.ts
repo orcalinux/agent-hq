@@ -8,6 +8,7 @@ import { projectCommand, resolveSpawnTarget } from './execution';
 import { repoDetails } from './gitInfo';
 import { runHeadlessMission, type HeadlessRunMode } from './headlessRun';
 import { addLessons, lessonsFor, loadLessons, memoryContext, searchLessons, type LessonInput } from './memory';
+import { addCheckpoint, loadProgress, progressContext, upsertGoal, type UpsertGoalInput } from './progress';
 import { discoverModels, envKeyFor, PROVIDERS } from './providers';
 import { executionTimeoutMs, parseAllowedCommand } from './security';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
@@ -169,6 +170,51 @@ export const MCP_TOOLS: McpToolSpec[] = [
         verify: { type: 'string', description: 'Optional allow-listed verification command' },
         apply: { type: 'boolean', description: 'Write clean proposed files to workspace in build mode' },
         worktree: { type: 'boolean', description: 'Stage candidate changes in an isolated Git worktree' },
+        goalId: { type: 'string', description: 'Optional persistent progress goal ID' },
+        continueGoal: { type: 'boolean', description: 'Synthesize continuation prompt from active goal checkpoint' },
+      },
+    },
+  },
+  {
+    name: 'agent_hq_progress_get',
+    description: 'Read persistent workspace progress goals, items, checkpoints, and prompt context.',
+    inputSchema: {
+      type: 'object',
+      properties: { goalId: { type: 'string', description: 'Optional goal ID (defaults to active goal)' } },
+    },
+  },
+  {
+    name: 'agent_hq_progress_upsert',
+    description: 'Create or update a persistent workspace progress goal and checklist items.',
+    inputSchema: {
+      type: 'object',
+      required: ['title'],
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        verifyCommand: { type: 'string' },
+        acceptanceCriteria: { type: 'array', items: { type: 'string' } },
+        decisions: { type: 'array', items: { type: 'string' } },
+        items: { type: 'array', items: { type: 'object' } },
+        setActive: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'agent_hq_progress_checkpoint',
+    description: 'Record a checkpoint and next handoff note on the active progress goal.',
+    inputSchema: {
+      type: 'object',
+      required: ['summary'],
+      properties: {
+        goalId: { type: 'string' },
+        summary: { type: 'string' },
+        completedItemIds: { type: 'array', items: { type: 'string' } },
+        verifiedItemIds: { type: 'array', items: { type: 'string' } },
+        touchedFiles: { type: 'array', items: { type: 'string' } },
+        blockers: { type: 'array', items: { type: 'string' } },
+        nextHandoff: { type: 'string' },
       },
     },
   },
@@ -328,7 +374,8 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
     }
     case 'agent_hq_run_prompt': {
       const prompt = String(args.prompt ?? '').trim();
-      if (!prompt) throw new Error('prompt is required.');
+      const continueGoal = Boolean(args.continueGoal);
+      if (!prompt && !continueGoal) throw new Error('prompt is required (or pass continueGoal: true).');
       const modeRaw = typeof args.mode === 'string' ? args.mode : 'ask';
       if (modeRaw !== 'ask' && modeRaw !== 'plan' && modeRaw !== 'build') {
         throw new Error('mode must be one of ask, plan, or build.');
@@ -341,6 +388,29 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
         verify: typeof args.verify === 'string' ? args.verify : undefined,
         apply: Boolean(args.apply),
         worktree: Boolean(args.worktree),
+        goalId: typeof args.goalId === 'string' ? args.goalId : undefined,
+        continueGoal,
+      });
+    }
+    case 'agent_hq_progress_get': {
+      const store = loadProgress(root);
+      const goalId = typeof args.goalId === 'string' && args.goalId ? args.goalId : undefined;
+      const ctx = progressContext(root, { goalId });
+      return { store, activeContext: ctx };
+    }
+    case 'agent_hq_progress_upsert': {
+      return upsertGoal(root, args as unknown as UpsertGoalInput);
+    }
+    case 'agent_hq_progress_checkpoint': {
+      return addCheckpoint(root, {
+        goalId: typeof args.goalId === 'string' ? args.goalId : undefined,
+        summary: String(args.summary ?? ''),
+        completedItemIds: Array.isArray(args.completedItemIds) ? args.completedItemIds.map(String) : undefined,
+        verifiedItemIds: Array.isArray(args.verifiedItemIds) ? args.verifiedItemIds.map(String) : undefined,
+        touchedFiles: Array.isArray(args.touchedFiles) ? args.touchedFiles.map(String) : undefined,
+        blockers: Array.isArray(args.blockers) ? args.blockers.map(String) : undefined,
+        nextHandoff: typeof args.nextHandoff === 'string' ? args.nextHandoff : undefined,
+        source: 'mcp',
       });
     }
     default:

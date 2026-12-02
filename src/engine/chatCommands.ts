@@ -67,7 +67,8 @@ export function normalizeCustomCommands(raw: unknown): CustomChatCommand[] {
     );
     if (!check.ok) continue;
     const id = typeof candidate.id === 'string' && candidate.id.trim() ? candidate.id : `cmd-${check.value.name}`;
-    valid.push({ id, ...check.value });
+    const sourcePackId = typeof candidate.sourcePackId === 'string' && candidate.sourcePackId.trim() ? candidate.sourcePackId.trim() : undefined;
+    valid.push({ id, ...check.value, ...(sourcePackId ? { sourcePackId } : {}) });
   }
   return valid;
 }
@@ -137,7 +138,10 @@ export type ChatCommandAction =
   | { type: 'clear' }
   | { type: 'stop' }
   | { type: 'resume' }
-  | { type: 'open'; view: string };
+  | { type: 'open'; view: string }
+  | { type: 'progress' }
+  | { type: 'checkpoint'; note: string }
+  | { type: 'continue'; prompt?: string };
 
 export interface ChatCommandResult {
   actions: ChatCommandAction[];
@@ -318,6 +322,13 @@ export function interpretChatCommand(command: { name: string; rest: string }, ct
       if (!(CHAT_VIEWS as readonly string[]).includes(view)) return fail(`Use /open <${CHAT_VIEWS.join('|')}>.`);
       return { actions: [{ type: 'open', view }] };
     }
+    case 'progress':
+      return { actions: [{ type: 'progress' }] };
+    case 'checkpoint':
+      if (!rest) return fail('Write a summary note after /checkpoint, for example: /checkpoint Auth routes passing.');
+      return { actions: [{ type: 'checkpoint', note: rest }] };
+    case 'continue':
+      return ctx.running ? fail('A run is already active.') : { actions: [{ type: 'continue', ...(rest ? { prompt: rest } : {}) }] };
     default: {
       const custom = ctx.customCommands?.find((cmd) => cmd.name === name);
       if (custom) {

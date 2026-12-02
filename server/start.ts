@@ -75,6 +75,8 @@ if (cli.action === 'mcp') {
     verify: cli.verify,
     apply: cli.apply,
     worktree: cli.worktree,
+    goalId: cli.goal,
+    continueGoal: cli.continueGoal,
     onProgress: cli.json ? undefined : (line) => console.error(line),
   })
     .then((result) => {

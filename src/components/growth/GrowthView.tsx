@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Brain, Sprout, Users } from 'lucide-react';
+import { Activity, Brain, Package, Sprout, Users } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useMemoryStore } from '@/store/useMemoryStore';
 import { agentGrowth, FEEDBACK_SOURCES, LEVELS, WEEKS, weeklyLessons, type AgentGrowth } from '@/engine/growth';
@@ -179,17 +179,30 @@ export default function GrowthView() {
     <div className="flex h-full flex-col">
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface/70 px-5 py-2 backdrop-blur">
         <PageTitle group="Insights" title="Growth" subtitle="What each agent has learned on this project and how its expertise grows." />
-        <Tabs
-          label="Sort agents"
-          className="shrink-0"
-          value={sort}
-          onChange={setSort}
-          items={[
-            { id: 'expertise', label: 'Most experienced' },
-            { id: 'recent', label: 'Recently learned' },
-            { id: 'name', label: 'Name' },
-          ]}
-        />
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={Package}
+            onClick={() => {
+              setActiveView('settings');
+              window.setTimeout(() => document.getElementById('settings-packs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+            }}
+          >
+            Modular packs
+          </Button>
+          <Tabs
+            label="Sort agents"
+            className="shrink-0"
+            value={sort}
+            onChange={setSort}
+            items={[
+              { id: 'expertise', label: 'Most experienced' },
+              { id: 'recent', label: 'Recently learned' },
+              { id: 'name', label: 'Name' },
+            ]}
+          />
+        </div>
       </header>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {error ? <p role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">{error}</p> : null}

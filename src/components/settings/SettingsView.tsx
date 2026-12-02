@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bell, Brain, CircleArrowUp, Cpu, Database, FolderOpen, Gauge, Keyboard, Palette, ShieldCheck, Terminal, TestTube2, Users, type LucideIcon } from 'lucide-react';
+import { Bell, Brain, CircleArrowUp, Cpu, Database, FolderOpen, Gauge, Keyboard, Package, Palette, ShieldCheck, Terminal, TestTube2, Users, type LucideIcon } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useLayoutStore } from '@/store/useLayoutStore';
@@ -17,12 +17,14 @@ import { useUpdateStore } from '@/desktop/useUpdate';
 import { WorkerIsolationSettings } from './WorkerIsolationSettings';
 import { ComputerAccessSettings } from './ComputerAccessSettings';
 import { CustomCommandSettings } from './CustomCommandSettings';
+import { PacksSettings } from './PacksSettings';
 
 const SECTIONS: Array<{ id: string; title: string; hint: string; icon: LucideIcon; tint: string }> = [
   { id: 'project', title: 'Project', hint: 'The folder agents work in', icon: FolderOpen, tint: '#2563EB' },
   { id: 'permissions', title: 'Agent permissions', hint: 'How much they may do alone', icon: ShieldCheck, tint: '#16A34A' },
   { id: 'limits', title: 'Run limits', hint: 'Cost, tokens, time and loop guard', icon: Gauge, tint: '#DC2626' },
   { id: 'commands', title: 'Chat commands', hint: 'Reusable /slash prompt templates', icon: Terminal, tint: '#0284C7' },
+  { id: 'packs', title: 'Modular packs', hint: 'Plug-and-play agents, memory, commands & blueprints', icon: Package, tint: '#059669' },
   { id: 'memory', title: 'Memory and learning', hint: 'What agents learn and how it is found', icon: Brain, tint: '#9333EA' },
   { id: 'team', title: 'Team building', hint: 'Who decides which agents work', icon: Users, tint: '#EA580C' },
   { id: 'models', title: 'Models and routing', hint: 'Who picks each model, Magpie accounts, new models', icon: Cpu, tint: '#4F46E5' },
@@ -219,6 +221,10 @@ export default function SettingsView() {
 
           <Section id="commands">
             <CustomCommandSettings />
+          </Section>
+
+          <Section id="packs">
+            <PacksSettings />
           </Section>
 
           <Section id="memory">

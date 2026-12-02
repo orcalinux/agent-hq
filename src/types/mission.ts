@@ -492,4 +492,5 @@ export interface CustomChatCommand {
   description: string;
   template: string;
   mode?: OrchestratorMode;
+  sourcePackId?: string;
 }

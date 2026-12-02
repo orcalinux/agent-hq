@@ -8,8 +8,8 @@ On Debian/Ubuntu (`.deb`) and Fedora/RHEL (`.rpm`) packages, the manual pages ar
 
 ```bash
 man agent-hq              # CLI options, headless run, MCP stdio, deep links, chat commands
-man 5 agent-hq-config     # config.json, secret.key, worktrees, lessons.json, run-journal.json
-man 7 agent-hq-api        # All 55 loopback HTTP & SSE endpoints, OpenAPI 3.1, MCP & examples
+man 5 agent-hq-config     # config.json, secret.key, worktrees, memory, progress ledger, packs
+man 7 agent-hq-api        # All 62 loopback HTTP & SSE endpoints, OpenAPI 3.1, 15 MCP tools & examples
 ```
 
 You can also open any page directly from the binary, from source, or with `man -l`:
@@ -50,6 +50,8 @@ npm start -- [OPTIONS | run "<prompt>" | mcp]
 | `--verify <cmd>` | Allow-listed command run inside an isolated detached Git worktree before `--apply` |
 | `--apply` | Write verified non-conflicting changes into the workspace in headless `build` mode |
 | `--worktree` | Force isolated detached Git worktree staging in headless `build` mode |
+| `--goal <id>` | Bind headless `run` to a persistent progress goal ID in `.agent-hq/progress/goals.json` |
+| `--continue` | Synthesize continuation prompt from the active goal's open items and latest checkpoint (can omit `<prompt>`) |
 | `--man [topic]` | Render man page (`1`/`cli`, `5`/`config`, `7`/`api`) |
 
 ## Building on Top of Agent HQ
@@ -76,13 +78,17 @@ curl -sf -X POST "$URL/api/workspace/execute" \
 # Headless build with worktree verification and guarded apply:
 agent-hq run "Add input validation" --mode build --verify "npm test" --apply --json
 
-# Expose Agent HQ tools over Model Context Protocol (MCP) stdio:
+# Continue the active persistent progress goal from its latest checkpoint:
+agent-hq run --continue --mode build --verify "npm test" --apply --json
+
+# Expose 15 Agent HQ tools over Model Context Protocol (MCP) stdio:
 agent-hq --mcp --workspace /path/to/repo
 ```
 
 ### API Surface Overview (see `man 7 agent-hq-api` for full schemas)
 
 - **Health, Schema & Crash Recovery**: `GET /api/health`, `GET /api/openapi.json`, `GET/PUT/DELETE /api/runs/journal`
+- **Persistent Progress Tracker**: `GET /api/progress`, `POST /api/progress/goals`, `PATCH /api/progress/goal`, `DELETE /api/progress/goal`, `POST /api/progress/checkpoint`, `POST /api/progress/context`, `PUT /api/progress/settings`
 - **Providers & Streaming Chat**: `GET /api/connections`, `GET /api/connections/detect`, `GET /api/agents/updates`, `POST /api/connections/{test,connect,disconnect,refresh}`, `POST /api/models/rescan`, `POST /api/chat` (`text/event-stream`)
 - **Workspace & Safe Execution**: `GET /api/workspace`, `POST /api/workspace/root`, `GET /api/fs/browse`, `POST /api/workspace/{create,clone,upload,execute,open-terminal}`, `GET /api/workspace/{files,git,allowed-commands}`, `GET/PUT/DELETE /api/workspace/file`
 - **Isolated Worker Worktrees**: `GET/PUT /api/workers/settings`, `POST /api/workers/{stage,verify}`

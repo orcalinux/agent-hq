@@ -32,6 +32,8 @@ import { selectRelevantFiles } from './taskContext';
 import { autoAppliesChanges, autoStartsRuns, blameTasks, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, reworkClosure, runCreatedTests, runModifiedTests, selectAutoApply, selectQaReworkTargets, verificationCouldNotRun } from './approval';
 import { providerOfRef } from '@/types';
 import { useMemoryStore } from '@/store/useMemoryStore';
+import { useProgressStore } from '@/store/useProgressStore';
+import { buildContinuePrompt, computeGoalProgress, progressBrief } from './progress';
 import { juniorsOf, pickModel, suggestMentor } from './team';
 import { COMPLEXITIES, COMPLEXITY_HINT, assignAgentModels, assignPlanModels, fallbackForTier, hireModel, isGroupRef, rankModels, routingFor, taskComplexity, type RoutingPolicy } from './modelRouting';
 import { BALANCES, activeMagpieGroups, isLowQuota, useMagpieStore } from '@/store/useMagpieStore';
@@ -534,13 +536,13 @@ async function runSideChat(args: {
 
   const expandedPrompt = expandTaskMentions(prompt, mentionableTasks());
   const content = `${expandedPrompt}${await attachmentContext(attachments)}`;
-  const lessons = await memoryBrief(agent.id, prompt);
+  const [lessons, progress] = await Promise.all([memoryBrief(agent.id, prompt), progressBrief()]);
   const specialtyNote = agent.specialty ? `\nSpecialty: ${agent.specialty}` : '';
   const focusNote = agent.focus ? `\nDomain focus: ${agent.focus}` : '';
   const roleLabel = agent.id === 'agent-manager'
     ? ASK_INSTRUCTIONS
     : `Mode: ASK (specialist consultation as ${agent.name}, ${agent.title}). Answer directly from your expertise and inspect project files with project-call if needed. Do not claim to have edited files.`;
-  const system = `${agent.systemPrompt}${specialtyNote}${focusNote}${lessons}\n\n${roleLabel}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${projectContext()}`;
+  const system = `${agent.systemPrompt}${specialtyNote}${focusNote}${lessons}${progress}\n\n${roleLabel}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${projectContext()}`;
   const update = throttle((full) => {
     const t = stripThinking(full).trimStart();
     if (!t.startsWith('```project-call') && !'```project-call'.startsWith(t)) {
@@ -639,7 +641,56 @@ export async function sendToOrchestrator(
         stopRun();
       } else if (action.type === 'resume') void resumeRun();
       else if (action.type === 'open') store.setActiveView(action.view as ViewMode);
-      else if (action.type === 'btw') {
+      else if (action.type === 'progress') {
+        const p = useProgressStore.getState();
+        if (!p.loaded) await p.load();
+        const latest = useProgressStore.getState();
+        const goal = latest.goals.find((g) => g.id === latest.activeGoalId);
+        if (!goal) {
+          agentsState().appendChatMessage({
+            sender: 'system',
+            text: 'No active persistent progress goal. Open Tasks → Progress (or Settings → Modular packs for goal blueprints) to start tracking a multi-step goal.',
+          });
+        } else {
+          const stats = computeGoalProgress(goal);
+          const cp = goal.checkpoints[goal.checkpoints.length - 1];
+          const nextItems = goal.items.filter((i) => i.status !== 'verified').slice(0, 5).map((i) => `- [${i.status}] ${i.title}`).join('\n');
+          agentsState().appendChatMessage({
+            sender: 'system',
+            text: [
+              `Goal "${goal.title}" [${goal.id}] — ${stats.verified}/${stats.total} verified (${stats.percentVerified}% verified, ${stats.percentDone}% done)`,
+              cp ? `Last checkpoint: ${cp.summary}\nNext handoff: ${cp.nextHandoff}` : 'No checkpoints recorded yet.',
+              nextItems ? `Next items:\n${nextItems}` : 'All checklist items are verified.',
+            ].join('\n'),
+          });
+        }
+        return;
+      } else if (action.type === 'checkpoint') {
+        const p = useProgressStore.getState();
+        if (!p.loaded) await p.load();
+        try {
+          const cp = await useProgressStore.getState().addCheckpoint({ summary: action.note, nextHandoff: action.note, source: 'manual' });
+          agentsState().appendChatMessage({ sender: 'system', text: `Saved checkpoint [${cp.id}] on active goal.` });
+        } catch (err) {
+          agentsState().appendChatMessage({ sender: 'system', text: `Could not save checkpoint: ${(err as Error).message}` });
+        }
+        return;
+      } else if (action.type === 'continue') {
+        const p = useProgressStore.getState();
+        if (!p.loaded) await p.load();
+        const latest = useProgressStore.getState();
+        const goal = latest.goals.find((g) => g.id === latest.activeGoalId);
+        if (!goal) {
+          agentsState().appendChatMessage({
+            sender: 'system',
+            text: 'No active persistent progress goal to continue. Create one in Tasks → Progress first.',
+          });
+          return;
+        }
+        if (store.orchestratorMode === 'ask') store.setOrchestratorMode('plan');
+        const nextPrompt = buildContinuePrompt(goal, action.prompt);
+        return sendToOrchestrator(nextPrompt, attachments, { skipCommands: true, suppressUserEcho: true });
+      } else if (action.type === 'btw') {
         await runSideChat({ agent: sovereign, prompt: action.prompt, userText: text, attachments, sideQuestion: true });
         return;
       } else if (action.type === 'consult') {
@@ -706,8 +757,8 @@ export async function sendToOrchestrator(
 
   if (mode !== 'ask' && useMagpieStore.getState().enabled) await useMagpieStore.getState().loadQuotas(true);
   const content = `${expandTaskMentions(text, mentionableTasks())}${await attachmentContext(attachments)}`;
-  const lessons = await memoryBrief(sovereign.id, text);
-  const system = `${sovereign.systemPrompt}${lessons}\n\n${mode === 'ask' ? ASK_INSTRUCTIONS : planInstructions(store.teamStrategy, store.complexityRouting)}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${mode === 'ask' ? '' : modelCatalog() + '\n\n'}${projectContext()}`;
+  const [lessons, progress] = await Promise.all([memoryBrief(sovereign.id, text), progressBrief()]);
+  const system = `${sovereign.systemPrompt}${lessons}${progress}\n\n${mode === 'ask' ? ASK_INSTRUCTIONS : planInstructions(store.teamStrategy, store.complexityRouting)}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${mode === 'ask' ? '' : modelCatalog() + '\n\n'}${projectContext()}`;
   const update = throttle((full) => {
     const t = stripThinking(full).trimStart();
     if (!t.startsWith('```project-call') && !'```project-call'.startsWith(t)) {
@@ -1015,6 +1066,10 @@ async function runTask(task: KanbanTaskCard, signal: AbortSignal) {
     .map((d) => `### Output of "${d.title}" (${store.agents[d.assignedAgentId]?.name})\n${d.stage === 'implementation' ? compactFileOutputs(d.output!, 4_000) : truncate(stripThinking(d.output!), 6_000)}`)
     .join('\n\n');
 
+  const [taskLessons, taskProgress] = await Promise.all([
+    memoryBrief(agent.id, `${task.title}\n${task.description}\n${task.qaFeedback ?? ''}`),
+    progressBrief(),
+  ]);
   const system = `${agent.systemPrompt}
 ${agent.specialty ? `\nYour specialty is ${agent.specialty}.` : ''}
 ${agent.focus ? `\nYour domain instructions: ${agent.focus}` : ''}
@@ -1027,7 +1082,7 @@ When you create or change files, output each file in full inside a fenced block 
 Agent HQ extracts your path= file blocks and writes them to the project automatically, even if your underlying CLI sandbox is read-only. Never say you cannot write files or ask for write tools. Files are applied to the project after verification/QA approves the run. Keep explanations short.
 When updating existing entry points (CLI commands, HTTP routes, or handlers), inspect sibling handlers in the same module so input bounds, error reporting, exit/status codes, and output formatting stay consistent. Check data-layer scope invariants (such as per-parent vs global counters or keys) and worst-case runtime complexity against stated input bounds.
 When adding new tests, create a new test file rather than editing pre-existing test files unless the task explicitly requires changing an existing test file.
-When you change an existing file, start from its current contents (provided below when available) and preserve unrelated code.${await memoryBrief(agent.id, `${task.title}\n${task.description}\n${task.qaFeedback ?? ''}`)}`;
+When you change an existing file, start from its current contents (provided below when available) and preserve unrelated code.${taskLessons}${taskProgress}`;
 
   const hasPriorChange = (currentMission()?.proposedChanges ?? []).some((c) => c.taskId === task.id && (c.status === 'pending' || c.status === 'applied'));
   const fileContext = await taskFileContext(task, mission);
@@ -1603,8 +1658,9 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
     role: 'user',
     content: `Request:\n${mission.prompt}${await attachmentContext(mission.contextFiles)}\n\nDeliverables (task reports; code quoted in them may be superseded by later rework, so judge code only from the final file contents or project-call):\n${deliverables}${verificationNote}${verified ? '\nThe verification above was run by Agent HQ on the final files; you do not need to run it yourself.' : ''}${finalFiles}${ownTestsNote}\n\n${projectContext()}\n\nCompare each requested behavior with the current code, including entry points and shared files. Read the attached requirements and any file clipped or absent above using project-call BEFORE giving your JSON verdict — never reject because source or a file was omitted from the prompt. Audit entry-point boundary/error-handling consistency across sibling handlers, data/storage scope invariants in touched and untouched modules, and worst-case complexity against stated bounds. Before reporting a defect, check that the cited code path is the one the failing input actually reaches in the final files. Passing tests cover only their assertions; concrete unmet requirements still need repair.`,
   }];
+  const [qaLessons, qaProgress] = await Promise.all([memoryBrief(qa.id, mission.prompt), progressBrief()]);
   const review = async () => callAgent(qa, {
-    system: `${qa.systemPrompt}${await memoryBrief(qa.id, mission.prompt)}\n\nIf any file you need to inspect is omitted or clipped in the prompt, reply FIRST with a single \`\`\`project-call\`\`\` read_files/list_files block (per the project tools notice) and wait for its result — do NOT reject for missing context or unprovided project-call output. Once you have inspected every needed file, respond with ONLY a single JSON object: {"verdict": "approve" | "reject", "summary": "...", "issues": [{"taskId": "<exact task id such as t1, t2 from Deliverables (never an issue number)>", "problem": "<concrete defect and failing input or unmet requirement>", "path": "<exact proposed file path>", "evidence": "<exact code excerpt of at least 12 characters causing the defect>"}]}. Reject only for real defects, security problems or unmet requirements. Judge only against requirements stated in the request/attached specs and pre-existing baseline behavior — do not invent unrequested edge-case contracts or out-of-spec caller assumptions as grounds to reject. Pre-existing behavior in untouched files (routes, CLI commands, public functions, or storage behavior) is part of the baseline contract unless the request or attached issues explicitly ask to change or remove it — never instruct the team to remove or alter working pre-existing endpoints merely because a summary spec omits them. Passing verification is direct execution evidence. Missing hidden tests, hypothetical failures, lack of visibility and requests for more test coverage are advisory concerns, not grounds for rejection. For a rejection after passing verification, cite the exact offending code from the supplied file contents and explain its incorrect behavior.`,
+    system: `${qa.systemPrompt}${qaLessons}${qaProgress}\n\nIf any file you need to inspect is omitted or clipped in the prompt, reply FIRST with a single \`\`\`project-call\`\`\` read_files/list_files block (per the project tools notice) and wait for its result — do NOT reject for missing context or unprovided project-call output. Once you have inspected every needed file, respond with ONLY a single JSON object: {"verdict": "approve" | "reject", "summary": "...", "issues": [{"taskId": "<exact task id such as t1, t2 from Deliverables (never an issue number)>", "problem": "<concrete defect and failing input or unmet requirement>", "path": "<exact proposed file path>", "evidence": "<exact code excerpt of at least 12 characters causing the defect>"}]}. Reject only for real defects, security problems or unmet requirements. Judge only against requirements stated in the request/attached specs and pre-existing baseline behavior — do not invent unrequested edge-case contracts or out-of-spec caller assumptions as grounds to reject. Pre-existing behavior in untouched files (routes, CLI commands, public functions, or storage behavior) is part of the baseline contract unless the request or attached issues explicitly ask to change or remove it — never instruct the team to remove or alter working pre-existing endpoints merely because a summary spec omits them. Passing verification is direct execution evidence. Missing hidden tests, hypothetical failures, lack of visibility and requests for more test coverage are advisory concerns, not grounds for rejection. For a rejection after passing verification, cite the exact offending code from the supplied file contents and explain its incorrect behavior.`,
     messages: qaMessages,
     signal,
     note: 'QA review',
@@ -1789,6 +1845,47 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
           ? `Run completed and approved by QA. Auto mode wrote ${autoApplied.applied} file(s) to the project${autoApplied.failed ? `; ${autoApplied.failed} could not be written` : ''}. Undo any of them in the Changes panel.`
           : `Run completed and approved by QA. ${m.proposedChanges?.length ?? 0} proposed file change(s) are ready to review in the Changes panel.`,
   });
+  const pStore = useProgressStore.getState();
+  const activeGoal = pStore.goals.find((g) => g.id === pStore.activeGoalId);
+  if (activeGoal) {
+    const doneTasks = m.tasks.filter((t) => t.status === 'completed');
+    const matchedIds = activeGoal.items
+      .filter(
+        (item) =>
+          item.status !== 'verified' &&
+          doneTasks.some(
+            (t) =>
+              item.linkedTaskId === t.id ||
+              t.title.toLowerCase().includes(item.title.toLowerCase()) ||
+              item.title.toLowerCase().includes(t.title.toLowerCase()),
+          ),
+      )
+      .map((item) => item.id);
+    const verifiedOk = m.verification?.exitCode === 0 || m.qaCertificate?.qaVerdict === 'approve';
+    const touchedFiles = [...new Set((m.proposedChanges ?? []).map((c) => c.path))];
+    const blockers = [
+      ...(error ? [error] : []),
+      ...m.tasks.filter((t) => t.status === 'failed' && t.error).map((t) => `${t.title}: ${t.error}`),
+    ].slice(0, 10);
+    void pStore
+      .addCheckpoint({
+        goalId: activeGoal.id,
+        summary: `Run "${m.title}" ${status} (${record.tasksCompleted}/${record.tasksTotal} tasks done)`,
+        completedItemIds: matchedIds,
+        verifiedItemIds: verifiedOk ? matchedIds : [],
+        touchedFiles,
+        verification: m.verification ? { command: m.verification.command, exitCode: m.verification.exitCode } : undefined,
+        qaVerdict: m.qaCertificate?.qaVerdict,
+        blockers,
+        nextHandoff:
+          status === 'completed'
+            ? 'Review/apply remaining changes if needed and continue next checklist item.'
+            : error || 'Resume paused/interrupted tasks or adjust plan.',
+        runId: m.id,
+        source: 'auto',
+      })
+      .catch(() => undefined);
+  }
 }
 
 export async function executeRun() {

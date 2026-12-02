@@ -82,7 +82,7 @@ describe('HTTP/SSE API contract & security suite', () => {
       apiSource.matchAll(/^\s*'((?:GET|POST|PUT|PATCH|DELETE) \/api\/[^']+)'/gm),
       (m) => m[1],
     );
-    expect(declaredRoutes.length).toBeGreaterThanOrEqual(55);
+    expect(declaredRoutes.length).toBeGreaterThanOrEqual(62);
     for (const route of declaredRoutes) {
       const [method, routePath] = route.split(' ');
       expect(spec.paths[routePath]?.[method.toLowerCase()], `OpenAPI spec missing ${route}`).toBeTruthy();
@@ -350,5 +350,119 @@ describe('HTTP/SSE API contract & security suite', () => {
     expect(isLoopbackRequest(fakeReq('192.168.1.42', { host: '127.0.0.1:5173' }))).toBe(false);
     expect(isLoopbackRequest(fakeReq('127.0.0.1', { host: 'evil.example' }))).toBe(false);
     expect(isLoopbackRequest(fakeReq('127.0.0.1', { host: 'localhost:5173', origin: 'https://evil.example' }))).toBe(false);
+  });
+
+  it('supports persistent progress goal CRUD, verification-backed checkpoints, context, and keepLocal settings', async () => {
+    const initial = (await (await fetch(`${baseUrl}/api/progress`)).json()) as {
+      ok: boolean;
+      store: { goals: unknown[]; keepLocal: boolean };
+    };
+    expect(initial.ok).toBe(true);
+    expect(initial.store.goals).toEqual([]);
+
+    const createRes = (await (await fetch(`${baseUrl}/api/progress/goals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'api-goal-1',
+        title: 'API Progress Test',
+        summary: 'Verify all 7 progress endpoints',
+        verifyCommand: 'npm test',
+        items: [
+          { id: 'it-1', title: 'Create endpoints' },
+          { id: 'it-2', title: 'Verify tests' },
+        ],
+        setActive: true,
+      }),
+    })).json()) as { ok: boolean; goal: { id: string; items: Array<{ id: string; status: string }> } };
+    expect(createRes.ok).toBe(true);
+    expect(createRes.goal.items).toHaveLength(2);
+    expect(fs.existsSync(path.join(testWorkspace, '.agent-hq/progress/goals.json'))).toBe(true);
+    expect(fs.existsSync(path.join(testWorkspace, '.agent-hq/progress/PROGRESS.md'))).toBe(true);
+
+    const patchRes = (await (await fetch(`${baseUrl}/api/progress/goal`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'api-goal-1',
+        patch: {
+          addItem: { id: 'it-3', title: 'Update man7' },
+          decisions: ['Keep progress local-first'],
+        },
+      }),
+    })).json()) as { ok: boolean; goal: { items: Array<{ id: string }>; decisions: string[] } };
+    expect(patchRes.ok).toBe(true);
+    expect(patchRes.goal.items.map((i) => i.id)).toEqual(['it-1', 'it-2', 'it-3']);
+    expect(patchRes.goal.decisions).toEqual(['Keep progress local-first']);
+
+    // Failing verification checkpoint must NOT mark item verified
+    const failCp = (await (await fetch(`${baseUrl}/api/progress/checkpoint`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        goalId: 'api-goal-1',
+        summary: 'Initial draft failed test suite',
+        completedItemIds: ['it-1'],
+        verifiedItemIds: ['it-1'],
+        verification: { command: 'npm test', exitCode: 1 },
+        source: 'auto',
+      }),
+    })).json()) as { ok: boolean; goal: { items: Array<{ id: string; status: string }> } };
+    expect(failCp.ok).toBe(true);
+    expect(failCp.goal.items.find((i) => i.id === 'it-1')?.status).toBe('completed');
+
+    // Passing verification promotes item to verified
+    const passCp = (await (await fetch(`${baseUrl}/api/progress/checkpoint`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        goalId: 'api-goal-1',
+        summary: 'All checks passed for it-1',
+        verifiedItemIds: ['it-1'],
+        verification: { command: 'npm test', exitCode: 0 },
+        qaVerdict: 'approve',
+        nextHandoff: 'Verify it-2 next',
+        source: 'auto',
+      }),
+    })).json()) as { ok: boolean; goal: { items: Array<{ id: string; status: string }> } };
+    expect(passCp.ok).toBe(true);
+    expect(passCp.goal.items.find((i) => i.id === 'it-1')?.status).toBe('verified');
+
+    const ctxRes = (await (await fetch(`${baseUrl}/api/progress/context`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ goalId: 'api-goal-1', budgetChars: 2000 }),
+    })).json()) as { ok: boolean; text: string; stats: { verified: number; total: number } };
+    expect(ctxRes.ok).toBe(true);
+    expect(ctxRes.text).toContain('API Progress Test');
+    expect(ctxRes.text).toContain('Verify it-2 next');
+    expect(ctxRes.stats.verified).toBe(1);
+    expect(ctxRes.stats.total).toBe(3);
+
+    const localOn = await fetch(`${baseUrl}/api/progress/settings`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keepLocal: true }),
+    });
+    expect(localOn.status).toBe(200);
+    expect(fs.existsSync(path.join(testWorkspace, '.agent-hq/progress/.gitignore'))).toBe(true);
+
+    const localOff = await fetch(`${baseUrl}/api/progress/settings`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keepLocal: false }),
+    });
+    expect(localOff.status).toBe(200);
+    expect(fs.existsSync(path.join(testWorkspace, '.agent-hq/progress/.gitignore'))).toBe(false);
+
+    const delRes = await fetch(`${baseUrl}/api/progress/goal`, {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'api-goal-1' }),
+    });
+    expect(delRes.status).toBe(200);
+
+    const afterDel = (await (await fetch(`${baseUrl}/api/progress`)).json()) as { store: { goals: unknown[] } };
+    expect(afterDel.store.goals).toEqual([]);
   });
 });

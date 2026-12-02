@@ -145,6 +145,37 @@ Excludes generated local search embedding caches from Git.
 Mirror of the active mission written atomically during runs so an unexpected
 app crash or window reload recovers finished tasks and pending approvals on
 restart.
+.SS Persistent Progress Ledger and Modular Packs
+.TP
+.I <project>/.agent-hq/progress/goals.json
+Project-scoped durable progress tracker storing multi-session goals, locked
+decisions, acceptance criteria, checklist items
+.RB ( pending ", " in_progress ", " blocked ", " completed ", " verified ),
+and handoff checkpoints across restarts, context clears, quota pauses, CLI
+runs, and MCP sessions.
+.TP
+.I <project>/.agent-hq/progress/PROGRESS.md
+Human-readable Markdown summary automatically re-rendered on every save to
+.IR goals.json .
+.TP
+.I <project>/.agent-hq/progress/.gitignore
+Created when
+.B "Keep local (.gitignore)"
+is enabled in
+.BR "Tasks \-> Progress"
+or via
+.B "PUT /api/progress/settings"
+so personal progress state stays untracked in Git; removed when sharing progress
+with a team repository.
+.TP
+.I *.agenthq-pack.json
+Portable declarative JSON bundle
+.RB ( schemaVersion ": 1)"
+for plug-and-play starter or community packs containing optional specialist
+agent profiles, memory lessons, custom slash command templates, and persistent
+goal blueprints. Validated strictly on import: zero executable code, secrets,
+or host paths, and disallowed from overriding built-in chat commands or
+loosening approval modes.
 .SS UI Persisted Store Settings (agent-hq.state)
 .TP
 .B runLimits
@@ -162,8 +193,16 @@ for opt-in countdown resumption after provider rate-limit resets.
 .TP
 .B customCommands
 Array of user-defined slash command objects:
-.RB { " id, name, description, template, mode? " }.
+.RB { " id, name, description, template, mode?, sourcePackId? " }.
 Sanitized on hydration so built-in command names and invalid slugs are dropped.
+.TP
+.BR installedPacks ", " installedGoalBlueprints
+Provenance records and imported goal templates installed via
+.BR "Settings \-> Modular packs" .
+Zero packs are pre-installed by default so users can train agents from scratch;
+uninstalling a pack removes only items tagged with its
+.B sourcePackId
+while keeping manually created agents, commands, and blueprints intact.
 .SH SECURITY NOTES
 .IP \(bu 2
 The HTTP server binds
@@ -179,7 +218,10 @@ Workspace file operations resolve symlinks via
 and refuse reads/writes outside the workspace root as well as writes to
 .I .git
 or
-.IR .agent-hq/memory .
+.IR .agent-hq/memory
+(and agents cannot overwrite
+.I .agent-hq/progress
+directly via code blocks; progress updates go through validated APIs).
 .IP \(bu 2
 On Linux systems enforcing kernel
 .B NoNewPrivs: 1

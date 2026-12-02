@@ -43,6 +43,20 @@ import { checkAgentUpdates } from './agentUpdates';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
 import { callComputer, computerStatus, computerTools, setComputerAccess } from './computerUse';
 import { buildOpenApiSpec } from './openapi';
+import {
+  addCheckpoint,
+  deleteGoal,
+  loadProgress,
+  patchGoal,
+  PROGRESS_FILE,
+  PROGRESS_MARKDOWN_FILE,
+  progressContext,
+  ProgressError,
+  setProgressKeepLocal,
+  upsertGoal,
+  type AddCheckpointInput,
+  type UpsertGoalInput,
+} from './progress';
 
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -224,6 +238,51 @@ const routes: Record<string, Handler> = {
   'DELETE /api/runs/journal': async (_req, res) => {
     clearJournal(getWorkspaceRoot());
     send(res, 200, { ok: true });
+  },
+
+  'GET /api/progress': async (_req, res) => {
+    const store = loadProgress(getWorkspaceRoot());
+    send(res, 200, { ok: true, file: PROGRESS_FILE, markdownFile: PROGRESS_MARKDOWN_FILE, store });
+  },
+
+  'POST /api/progress/goals': async (req, res) => {
+    const body = await readJson(req);
+    const out = upsertGoal(getWorkspaceRoot(), body as unknown as UpsertGoalInput);
+    send(res, 200, { ok: true, ...out });
+  },
+
+  'PATCH /api/progress/goal': async (req, res) => {
+    const body = await readJson(req);
+    const patch = body.patch && typeof body.patch === 'object' ? (body.patch as Record<string, unknown>) : {};
+    const out = patchGoal(getWorkspaceRoot(), String(body.id || ''), patch);
+    send(res, 200, { ok: true, ...out });
+  },
+
+  'DELETE /api/progress/goal': async (req, res) => {
+    const body = await readJson(req);
+    const store = deleteGoal(getWorkspaceRoot(), String(body.id || ''));
+    send(res, 200, { ok: true, store });
+  },
+
+  'POST /api/progress/checkpoint': async (req, res) => {
+    const body = await readJson(req);
+    const out = addCheckpoint(getWorkspaceRoot(), body as unknown as AddCheckpointInput);
+    send(res, 200, { ok: true, ...out });
+  },
+
+  'POST /api/progress/context': async (req, res) => {
+    const body = await readJson(req);
+    const goalId = typeof body.goalId === 'string' && body.goalId ? body.goalId : undefined;
+    const budgetChars = typeof body.budgetChars === 'number' ? body.budgetChars : undefined;
+    const result = progressContext(getWorkspaceRoot(), { goalId, budgetChars });
+    send(res, 200, { ok: true, ...result });
+  },
+
+  'PUT /api/progress/settings': async (req, res) => {
+    const body = await readJson(req);
+    if (typeof body.keepLocal !== 'boolean') throw new HttpError(400, 'keepLocal boolean is required.');
+    const store = setProgressKeepLocal(getWorkspaceRoot(), body.keepLocal);
+    send(res, 200, { ok: true, store });
   },
 
   'GET /api/connections': async (_req, res) => {
@@ -932,7 +991,7 @@ export function createApiMiddleware() {
     try {
       await handler(req, res, url);
     } catch (err) {
-      const status = err instanceof HttpError || err instanceof MemoryError ? err.status : 500;
+      const status = err instanceof HttpError || err instanceof MemoryError || err instanceof ProgressError ? err.status : 500;
       if (!res.headersSent) send(res, status, { ok: false, error: (err as Error).message });
       else res.end();
     }

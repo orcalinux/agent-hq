@@ -100,6 +100,13 @@ describe('CLI argument parser', () => {
 
       expect(parseCliArgs(['/usr/bin/agent-hq', 'run']).error).toMatch(/requires a prompt/);
       expect(parseCliArgs(['/usr/bin/agent-hq', 'run', 'hi', '--mode', 'bad']).error).toMatch(/Unknown mode/);
+      expect(parseCliArgs(['/usr/bin/agent-hq', 'run', '--continue', '--goal', 'goal-1', '--mode', 'build'])).toEqual({
+        action: 'run',
+        continueGoal: true,
+        goal: 'goal-1',
+        mode: 'build',
+      });
+      expect(parseCliArgs(['/usr/bin/agent-hq', 'run', '--goal']).error).toMatch(/requires a progress goal ID/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -139,7 +146,7 @@ describe('Unix man pages & API documentation sync', () => {
     const apiSource = fs.readFileSync(path.join(repoRoot, 'server', 'api.ts'), 'utf8');
     const manApi = fs.readFileSync(path.join(manDir, 'agent-hq-api.7'), 'utf8');
     const routes = Array.from(apiSource.matchAll(/^\s*'((?:GET|POST|PUT|PATCH|DELETE) \/api\/[^']+)'/gm), (m) => m[1]);
-    expect(routes.length).toBeGreaterThanOrEqual(50);
+    expect(routes.length).toBeGreaterThanOrEqual(62);
     for (const route of routes) {
       expect(manApi, `Missing API route in docs/man/agent-hq-api.7: ${route}`).toContain(route);
     }

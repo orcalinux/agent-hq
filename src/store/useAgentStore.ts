@@ -16,6 +16,8 @@ import type {
   ChatUsage,
   CustomChatCommand,
   EmailNotificationConfig,
+  InstalledGoalBlueprint,
+  InstalledPackRecord,
   InternOnboardSpec,
   KanbanTaskCard,
   ManagerChatMessage,
@@ -118,6 +120,8 @@ export interface AgentStoreState {
   learningMode: LearningMode;
   managerChatMessages: ManagerChatMessage[];
   customCommands: CustomChatCommand[];
+  installedPacks: InstalledPackRecord[];
+  installedGoalBlueprints: InstalledGoalBlueprint[];
   emailConfig: EmailNotificationConfig;
   sentEmails: SentEmailRecord[];
   verificationCommand: string;
@@ -184,10 +188,14 @@ export interface AgentStoreState {
   appendChatMessage: (msg: Omit<ManagerChatMessage, 'id' | 'timestamp'> & { id?: string }) => string;
   updateChatMessage: (id: string, patch: Partial<ManagerChatMessage> | ((m: ManagerChatMessage) => Partial<ManagerChatMessage>)) => void;
   clearChat: () => void;
-  upsertCustomCommand: (input: { id?: string; name: string; description?: string; template: string; mode?: OrchestratorMode }) =>
+  upsertCustomCommand: (input: { id?: string; name: string; description?: string; template: string; mode?: OrchestratorMode; sourcePackId?: string }) =>
     | { ok: true; command: CustomChatCommand }
     | { ok: false; field: 'name' | 'template'; error: string };
   removeCustomCommand: (id: string) => void;
+  recordInstalledPack: (record: InstalledPackRecord) => void;
+  removeInstalledPack: (packId: string) => void;
+  addGoalBlueprints: (blueprints: InstalledGoalBlueprint[]) => void;
+  removeGoalBlueprint: (id: string) => void;
 
   // Notifications (local outbox only)
   updateEmailConfig: (cfg: Partial<EmailNotificationConfig>) => void;
@@ -277,6 +285,8 @@ export const useAgentStore = create<AgentStoreState>()(
         learningMode: 'every-run',
         managerChatMessages: DEFAULT_MANAGER_CHAT_MESSAGES,
         customCommands: [],
+        installedPacks: [],
+        installedGoalBlueprints: [],
         emailConfig: DEFAULT_EMAIL_CONFIG,
         sentEmails: [],
         verificationCommand: '',
@@ -388,6 +398,7 @@ export const useAgentStore = create<AgentStoreState>()(
             autonomyLevel: spec.autonomyLevel || 'Autonomous',
             status: 'idle',
             roomLocation: spec.roomLocation,
+            ...(spec.sourcePackId ? { sourcePackId: spec.sourcePackId } : {}),
             taskProgress: 0,
             thoughtStream: [],
             velocityMetrics: { tasksCompleted: 0, tasksFailed: 0, totalDurationMs: 0 },
@@ -508,7 +519,7 @@ export const useAgentStore = create<AgentStoreState>()(
           const res = validateCustomCommandInput(input, current, input.id);
           if (!res.ok) return { ok: false as const, field: res.field, error: res.error };
           const id = input.id && current.some((c) => c.id === input.id) ? input.id : uid('cmd');
-          const command: CustomChatCommand = { id, ...res.value };
+          const command: CustomChatCommand = { id, ...res.value, ...(input.sourcePackId ? { sourcePackId: input.sourcePackId } : {}) };
           set({
             customCommands: current.some((c) => c.id === id)
               ? current.map((c) => (c.id === id ? command : c))
@@ -517,6 +528,30 @@ export const useAgentStore = create<AgentStoreState>()(
           return { ok: true as const, command };
         },
         removeCustomCommand: (id) => set((s) => ({ customCommands: s.customCommands.filter((c) => c.id !== id) })),
+        recordInstalledPack: (record) =>
+          set((s) => ({
+            installedPacks: [record, ...s.installedPacks.filter((p) => p.id !== record.id)],
+          })),
+        removeInstalledPack: (packId) =>
+          set((s) => {
+            const nextAgents = Object.fromEntries(Object.entries(s.agents).filter(([, a]) => a.sourcePackId !== packId));
+            return {
+              agents: nextAgents,
+              selectedAgentId: s.selectedAgentId && !nextAgents[s.selectedAgentId] ? null : s.selectedAgentId,
+              customCommands: s.customCommands.filter((c) => c.sourcePackId !== packId),
+              installedGoalBlueprints: s.installedGoalBlueprints.filter((b) => b.sourcePackId !== packId),
+              installedPacks: s.installedPacks.filter((p) => p.id !== packId),
+            };
+          }),
+        addGoalBlueprints: (blueprints) =>
+          set((s) => ({
+            installedGoalBlueprints: [
+              ...s.installedGoalBlueprints.filter((existing) => !blueprints.some((b) => b.id === existing.id)),
+              ...blueprints,
+            ],
+          })),
+        removeGoalBlueprint: (id) =>
+          set((s) => ({ installedGoalBlueprints: s.installedGoalBlueprints.filter((b) => b.id !== id) })),
 
         // ---------------------------------------------------------- Notifications
         updateEmailConfig: (cfg) => set((s) => ({ emailConfig: { ...s.emailConfig, ...cfg } })),
@@ -969,6 +1004,8 @@ export const useAgentStore = create<AgentStoreState>()(
         learningMode: s.learningMode,
         managerChatMessages: s.managerChatMessages.slice(-100).map((m) => (m.streaming ? { ...m, streaming: false, error: m.error ?? 'Interrupted' } : m)),
         customCommands: s.customCommands,
+        installedPacks: s.installedPacks,
+        installedGoalBlueprints: s.installedGoalBlueprints,
         emailConfig: s.emailConfig,
         sentEmails: s.sentEmails,
         verificationCommand: s.verificationCommand,
@@ -984,6 +1021,8 @@ export const useAgentStore = create<AgentStoreState>()(
         state.runLimits = normalizeLimits(state.runLimits);
         state.budgetPolicy = normalizeBudgetPolicy(state.budgetPolicy);
         state.customCommands = normalizeCustomCommands(state.customCommands);
+        state.installedPacks = Array.isArray(state.installedPacks) ? state.installedPacks : [];
+        state.installedGoalBlueprints = Array.isArray(state.installedGoalBlueprints) ? state.installedGoalBlueprints : [];
         if (!state.modelScopeChosen && state.modelScope !== 'any') setTimeout(() => useAgentStore.setState({ modelScope: 'any' }), 0);
         const preference = state.themePreference ?? 'system';
         state.setThemePreference(preference);

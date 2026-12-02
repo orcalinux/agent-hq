@@ -9,6 +9,11 @@ import type {
   CliDetection,
   ConnectionMethod,
   ModelInfo,
+  ProgressCheckpoint,
+  ProgressGoal,
+  ProgressGoalStatus,
+  ProgressItem,
+  ProgressStoreFile,
   ProviderConnectionInfo,
   ProviderState,
   WorkspaceTreeEntry,
@@ -201,6 +206,41 @@ export const api = {
     call<{ commands: Array<{ program: string; subcommands?: string[]; description: string }> }>('GET', '/api/workspace/allowed-commands'),
   execute: (command: string, signal?: AbortSignal, timeoutMs?: number) =>
     call<ExecuteResult>('POST', '/api/workspace/execute', { command, timeoutMs }, signal),
+  progress: () =>
+    call<{ file: string; markdownFile: string; store: ProgressStoreFile }>('GET', '/api/progress'),
+  upsertProgressGoal: (goal: {
+    id?: string;
+    title: string;
+    summary?: string;
+    status?: ProgressGoalStatus;
+    acceptanceCriteria?: string[];
+    decisions?: string[];
+    verifyCommand?: string;
+    items?: Array<Partial<ProgressItem> & { title: string }>;
+    templatePackId?: string;
+    setActive?: boolean;
+  }) => call<{ store: ProgressStoreFile; goal: ProgressGoal }>('POST', '/api/progress/goals', goal),
+  patchProgressGoal: (id: string, patch: Record<string, unknown>) =>
+    call<{ store: ProgressStoreFile; goal: ProgressGoal }>('PATCH', '/api/progress/goal', { id, patch }),
+  deleteProgressGoal: (id: string) =>
+    call<{ store: ProgressStoreFile }>('DELETE', '/api/progress/goal', { id }),
+  addProgressCheckpoint: (checkpoint: {
+    goalId?: string;
+    summary: string;
+    completedItemIds?: string[];
+    verifiedItemIds?: string[];
+    touchedFiles?: string[];
+    verification?: { command: string; exitCode: number | null };
+    qaVerdict?: 'approve' | 'reject';
+    blockers?: string[];
+    nextHandoff?: string;
+    runId?: string;
+    source?: 'auto' | 'manual' | 'cli' | 'mcp';
+  }) => call<{ store: ProgressStoreFile; goal: ProgressGoal; checkpoint: ProgressCheckpoint }>('POST', '/api/progress/checkpoint', checkpoint),
+  progressContext: (goalId?: string, budgetChars?: number) =>
+    call<{ goal: ProgressGoal | null; text: string; stats: { total: number; verified: number; completed: number; inProgress: number; blocked: number; pending: number } }>('POST', '/api/progress/context', { goalId, budgetChars }),
+  setProgressSettings: (keepLocal: boolean) =>
+    call<{ store: ProgressStoreFile }>('PUT', '/api/progress/settings', { keepLocal }),
 };
 
 export interface ExecuteResult {

@@ -116,6 +116,7 @@ export interface AgentProfile {
   autonomyLevel: AutonomyLevel;
   status: AgentStatus;
   roomLocation: RoomLocation;
+  sourcePackId?: string;
   currentTask?: string;
   taskProgress: number;
   thoughtStream: string[];
@@ -154,4 +155,5 @@ export interface NewAgentSpec {
   model?: AIModelId | 'auto';
   autonomyLevel?: AutonomyLevel;
   systemPrompt?: string;
+  sourcePackId?: string;
 }

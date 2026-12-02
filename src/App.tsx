@@ -17,6 +17,7 @@ import { useConnectionsStore } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useLayoutStore } from '@/store/useLayoutStore';
 import { useModelWatchStore } from '@/store/useModelWatchStore';
+import { useProgressStore } from '@/store/useProgressStore';
 import { isCheckDue } from '@/engine/modelWatch';
 
 const AgentsView = lazy(() => import('@/components/agents/AgentsView'));
@@ -29,7 +30,12 @@ const SettingsView = lazy(() => import('@/components/settings/SettingsView'));
 export default function App() {
   const activeView = useAgentStore((s) => s.activeView);
   const activityOpen = useLayoutStore((s) => s.activityOpen);
+  const workspaceRoot = useWorkspaceStore((s) => s.root);
   useShortcuts();
+
+  useEffect(() => {
+    if (workspaceRoot) void useProgressStore.getState().load();
+  }, [workspaceRoot]);
 
   useEffect(() => {
     const checkIfDue = () => {

@@ -75,6 +75,9 @@ export const CHAT_COMMAND_SPECS: ChatCommandSpec[] = [
   { name: 'stop', detail: 'Stop the current run or reply.' },
   { name: 'resume', detail: 'Resume the last run from its unfinished tasks.' },
   { name: 'open', detail: 'Open a view.', args: CHAT_VIEWS.map((view) => ({ value: view, detail: `Open ${view}.` })) },
+  { name: 'progress', detail: 'Show active persistent goal progress and latest checkpoint.' },
+  { name: 'checkpoint', detail: 'Save a persistent checkpoint note on the active goal.', acceptsText: true },
+  { name: 'continue', detail: 'Continue the active persistent goal from its latest checkpoint.', acceptsText: true },
   { name: 'remember', detail: 'Save a lesson for the team, or add @agent to teach one agent.', acceptsText: true },
 ];
 

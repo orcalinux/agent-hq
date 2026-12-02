@@ -7,6 +7,7 @@ import { build as esbuild } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runHeadlessMission } from '../../server/headlessRun';
 import type { ChatRequest, ChatResult } from '../../server/providers';
+import { loadProgress, upsertGoal } from '../../server/progress';
 import { writeFile } from '../../server/workspace';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -179,6 +180,9 @@ describe('CLI --serve, MCP stdio server, and headless run mode', () => {
         'agent_hq_worker_verify',
         'agent_hq_list_models',
         'agent_hq_run_prompt',
+        'agent_hq_progress_get',
+        'agent_hq_progress_upsert',
+        'agent_hq_progress_checkpoint',
       ]),
     );
 
@@ -218,6 +222,49 @@ describe('CLI --serve, MCP stdio server, and headless run mode', () => {
     send({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'agent_hq_execute', arguments: { command: 'curl https://example.com' } } });
     const execDenied = parseToolText(await nextReply());
     expect(execDenied.isError).toBe(true);
+
+    send({
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: 'agent_hq_progress_upsert',
+        arguments: {
+          id: 'mcp-goal-1',
+          title: 'MCP tracked goal',
+          summary: 'Verify MCP progress tools',
+          items: [{ id: 'it-1', title: 'Setup tracker' }],
+          setActive: true,
+        },
+      },
+    });
+    const upsertReply = parseToolText(await nextReply());
+    expect(upsertReply.isError).toBe(false);
+    expect((upsertReply.payload.goal as { id: string }).id).toBe('mcp-goal-1');
+
+    send({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'agent_hq_progress_checkpoint',
+        arguments: {
+          goalId: 'mcp-goal-1',
+          summary: 'Setup completed via MCP',
+          completedItemIds: ['it-1'],
+          nextHandoff: 'Run final verification',
+        },
+      },
+    });
+    const cpReply = parseToolText(await nextReply());
+    expect(cpReply.isError).toBe(false);
+    expect((cpReply.payload.checkpoint as { source: string }).source).toBe('mcp');
+
+    send({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'agent_hq_progress_get', arguments: {} } });
+    const getReply = parseToolText(await nextReply());
+    expect(getReply.isError).toBe(false);
+    expect((getReply.payload.activeContext as { text: string }).text).toContain('MCP tracked goal');
+    expect((getReply.payload.activeContext as { text: string }).text).toContain('Run final verification');
 
     child.stdin.end();
     rl.close();
@@ -322,6 +369,50 @@ describe('CLI --serve, MCP stdio server, and headless run mode', () => {
       // Write an unrelated clean file to verify helper
       writeFile(dirs.workspace, 'clean.txt', 'ok', { overwrite: true });
       expect(fs.existsSync(path.join(dirs.workspace, 'clean.txt'))).toBe(true);
+
+      // Headless continuation (--continue) reads active progress context and records CLI checkpoint
+      upsertGoal(dirs.workspace, {
+        id: 'cli-goal-1',
+        title: 'Continue CLI build',
+        summary: 'Add continued helper',
+        items: [{ id: 'c1', title: 'Write continued helper' }],
+        setActive: true,
+      });
+
+      const seenRequests: ChatRequest[] = [];
+      const contRes = await runHeadlessMission({
+        prompt: '',
+        mode: 'build',
+        continueGoal: true,
+        goalId: 'cli-goal-1',
+        workspace: dirs.workspace,
+        verify: 'git status',
+        apply: false,
+        worktree: true,
+        resolveModelFn,
+        chatFn: async (req: ChatRequest): Promise<ChatResult> => {
+          seenRequests.push(req);
+          if (req.system?.includes('Produce a concrete execution plan')) {
+            return {
+              text: JSON.stringify({
+                summary: 'Finish continued helper',
+                tasks: [{ id: 't1', title: 'Write continued helper', description: 'Create src/cont.ts', agentId: 'agent-backend', dependsOn: [] }],
+              }),
+              usage: { inputTokens: 10, outputTokens: 10 },
+              latencyMs: 1,
+            };
+          }
+          return { text: '```ts path=src/cont.ts\nexport const cont = true;\n```', usage: { inputTokens: 5, outputTokens: 5 }, latencyMs: 1 };
+        },
+      });
+      expect(contRes.ok).toBe(true);
+      expect(seenRequests.some((r) => r.system?.includes('Persistent Progress Tracker') && r.messages[0].content.includes('Continue CLI build'))).toBe(true);
+      const afterProgress = loadProgress(dirs.workspace);
+      const trackedGoal = afterProgress.goals.find((g) => g.id === 'cli-goal-1')!;
+      expect(trackedGoal.checkpoints).toHaveLength(1);
+      expect(trackedGoal.checkpoints[0].source).toBe('cli');
+      expect(trackedGoal.checkpoints[0].verification?.exitCode).toBe(0);
+      expect(trackedGoal.items[0].status).toBe('verified');
     } finally {
       if (prevCfg === undefined) delete process.env.AGENT_HQ_CONFIG_DIR;
       else process.env.AGENT_HQ_CONFIG_DIR = prevCfg;
