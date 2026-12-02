@@ -12,10 +12,15 @@ const names = [
   'SHA256SUMS.txt',
 ];
 
+const TOUR_TABS = ['Workspace', 'Agents', 'Tasks', 'Office', 'Growth', 'Reports', 'Connections'];
+const SECTIONS = ['#product', '#capabilities', '#workflow', '#developer', '.control-section', '.open-section', '#questions', '#download'];
+
 test.beforeEach(async ({ page }) => {
-  await page.route(releaseApi, (route) => route.fulfill({
-    json: { tag_name: 'v1.2.3', assets: names.map((name) => ({ name, browser_download_url: `${releaseBase}${name}` })) },
-  }));
+  await page.route(releaseApi, (route) =>
+    route.fulfill({
+      json: { tag_name: 'v1.2.3', assets: names.map((name) => ({ name, browser_download_url: `${releaseBase}${name}` })) },
+    }),
+  );
 });
 
 for (const width of [320, 375, 650, 768, 900, 1024, 1440, 1920]) {
@@ -25,13 +30,17 @@ for (const width of [320, 375, 650, 768, 900, 1024, 1440, 1920]) {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    for (const section of ['#product', '#workflow', '.control-section', '.open-section', '#questions', '#download']) {
+
+    for (const section of SECTIONS) {
       await page.locator(section).scrollIntoViewIfNeeded();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
-    for (const tab of ['Workspace', 'Tasks', 'Office', 'Growth']) {
-      await page.getByRole('tab', { name: tab, exact: true }).click();
-      const panel = page.getByRole('tabpanel');
+
+    const tourTabs = page.getByRole('tablist', { name: 'Explore Agent HQ' });
+    for (const tabName of TOUR_TABS) {
+      const tab = tourTabs.getByRole('tab', { name: tabName, exact: true });
+      await tab.click();
+      const panel = page.locator(`[role="tabpanel"][aria-labelledby="${await tab.getAttribute('id')}"]`);
       await expect(panel).toBeVisible();
       await expect.poll(() => panel.locator('img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
     }
@@ -39,26 +48,81 @@ for (const width of [320, 375, 650, 768, 900, 1024, 1440, 1920]) {
   });
 }
 
-test('tour supports keyboard navigation and the screenshot dialog restores focus', async ({ page }) => {
+test('tour supports keyboard navigation, Dark/Light preview switch, and modal lightbox restore focus', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
+
   const workspace = page.getByRole('tab', { name: 'Workspace', exact: true });
   await workspace.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('tab', { name: 'Tasks', exact: true })).toBeFocused();
-  await expect(page.getByRole('tab', { name: 'Tasks', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Agents', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Agents', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+  // Preview Dark -> Light swaps real workspace screenshot cleanly
+  await workspace.click();
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/desktop\.png$/);
+  await page.getByRole('group', { name: 'Preview screenshot theme' }).getByRole('button', { name: 'Light', exact: true }).click();
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace\.png$/);
+
+  await workspace.focus();
   await page.keyboard.press('End');
-  await expect(page.getByRole('tabpanel')).toHaveAttribute('id', 'panel-growth');
-  const expand = page.getByRole('button', { name: 'Expand growth screenshot' });
+  await expect(page.locator('#panel-connections')).toBeVisible();
+  const expand = page.getByRole('button', { name: 'Expand connections screenshot' });
   await expand.click();
+
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('img')).toHaveAttribute('src', /growth\.png$/);
+  await expect(dialog.locator('img')).toHaveAttribute('src', /connections\.png$/);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(expand).toBeFocused();
+
   await expand.click();
   await dialog.getByRole('button', { name: 'Close screenshot' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('header theme toggle overrides system color-scheme, syncs storage cleanly, and reverts on second click', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/');
+
+  const meta = page.locator('meta[name="color-scheme"]');
+  const toggle = page.locator('#theme-toggle');
+  await expect(meta).toHaveAttribute('content', 'light dark');
+
+  await toggle.click();
+  await expect(meta).toHaveAttribute('content', 'light');
+  expect(await page.evaluate(() => localStorage.getItem('color-scheme'))).toBe('light');
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace\.png$/);
+
+  // Returning to the system preference removes the stored override cleanly instead of pinning it
+  await toggle.click();
+  await expect(meta).toHaveAttribute('content', 'light dark');
+  expect(await page.evaluate(() => localStorage.getItem('color-scheme'))).toBeNull();
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/desktop\.png$/);
+});
+
+test('developer workbench switches CLI/MCP/OpenAPI/Man tabs and copy button announces status without disabling', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+
+  const workbench = page.getByRole('tablist', { name: 'Developer tools and APIs' });
+  await expect(page.locator('#panel-wb-cli')).toContainText('agent-hq run --continue');
+
+  const copyBtn = page.locator('#panel-wb-cli .copy-button');
+  await copyBtn.click();
+  await expect(copyBtn).toBeEnabled();
+  await expect(page.locator('#panel-wb-cli .copy-tip')).toContainText(/Copied/);
+
+  await workbench.getByRole('tab', { name: 'MCP Server (15 tools)' }).click();
+  await expect(page.locator('#panel-wb-mcp')).toBeVisible();
+  await expect(page.locator('#panel-wb-mcp')).toContainText('"--mcp"');
+
+  await workbench.getByRole('tab', { name: 'OpenAPI 3.1 / HTTP' }).click();
+  await expect(page.locator('#panel-wb-api')).toContainText('/api/openapi.json');
+
+  await workbench.getByRole('tab', { name: 'Unix Man Pages' }).click();
+  await expect(page.locator('#panel-wb-man')).toContainText('man 7 agent-hq-api');
 });
 
 test('mobile navigation closes on selection, outside click, and Escape', async ({ page }) => {
@@ -76,7 +140,7 @@ test('mobile navigation closes on selection, outside click, and Escape', async (
   await expect(nav).toBeHidden();
   await expect(toggle).toBeFocused();
   await toggle.click();
-  await page.getByRole('heading', { name: /See the whole picture/ }).click();
+  await page.getByRole('heading', { name: /Seven workspaces/ }).click();
   await expect(nav).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(nav).toBeVisible();
@@ -102,9 +166,11 @@ test('failed release lookups retain working fallback links', async ({ page }) =>
 });
 
 test('untrusted release asset URLs cannot replace download links', async ({ page }) => {
-  await page.route(releaseApi, (route) => route.fulfill({
-    json: { tag_name: 'v1.2.3', assets: [{ name: names[0], browser_download_url: 'https://example.com/untrusted.deb' }] },
-  }));
+  await page.route(releaseApi, (route) =>
+    route.fulfill({
+      json: { tag_name: 'v1.2.3', assets: [{ name: names[0], browser_download_url: 'https://example.com/untrusted.deb' }] },
+    }),
+  );
   await page.goto('/');
   await expect(page.locator('[data-release-label]')).toContainText('v1.2.3');
   await expect(page.locator('[data-asset="deb"]')).toHaveAttribute('href', 'https://github.com/orcalinux/agent-hq/releases/latest');
@@ -114,9 +180,10 @@ test('motion can be paused and respects a changing reduced-motion preference', a
   await page.goto('/');
   const toggle = page.getByRole('button', { name: 'Pause animation' });
   await toggle.click();
-  await expect(page.getByRole('button', { name: 'Play animation' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Play animation' })).toBeVisible();
   await expect.poll(() => page.locator('.task-line i').first().evaluate((element) => getComputedStyle(element).animationPlayState)).toBe('paused');
   await page.getByRole('button', { name: 'Play animation' }).click();
+
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('.motion-toggle')).toBeHidden();
   await expect.poll(() => page.locator('.task-line i').first().evaluate((element) => getComputedStyle(element).animationName)).toBe('none');
@@ -132,6 +199,7 @@ test('FAQ works with keyboard and content remains available without JavaScript',
   await question.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('The application is free and open source under the MIT license.')).toBeVisible();
+
   const noScript = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
   await noScript.goto('http://127.0.0.1:4180/');
   await expect(noScript.getByRole('navigation', { name: 'Primary' })).toBeVisible();

@@ -1,0 +1,230 @@
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-padding-top: 92px;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
+  }
+
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+  }
+
+  body {
+    margin: 0;
+    min-block-size: 100dvb;
+    color: var(--fg);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(60rem 36rem at 76% -4rem, var(--glow), transparent 68%),
+      radial-gradient(circle at 1px 1px, var(--grid-dot) 1px, transparent 0);
+    background-size: auto, 28px 28px;
+    font: 400 var(--text-base) / 1.6 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  button,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  a {
+    color: inherit;
+    text-underline-offset: 4px;
+  }
+
+  button,
+  a,
+  summary {
+    touch-action: manipulation;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+
+  [hidden]:not([hidden="until-found"]) {
+    display: none !important;
+  }
+
+  img {
+    display: block;
+    max-inline-size: 100%;
+    height: auto;
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--mono);
+  }
+
+  code {
+    font-size: 0.9em;
+    color: var(--accent-strong);
+  }
+
+  h1,
+  h2,
+  h3,
+  p {
+    margin-top: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  h1,
+  h2 {
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+
+  h1 {
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    margin-block: 22px 20px;
+  }
+
+  h2 {
+    font-size: var(--text-h2);
+    line-height: 1.12;
+    margin-bottom: 0;
+  }
+
+  h3 {
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .icon-library {
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+  }
+
+  svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .icon {
+    inline-size: 18px;
+    block-size: 18px;
+    flex-shrink: 0;
+  }
+
+  .sr-only {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .skip-link {
+    position: fixed;
+    z-index: 100;
+    inset-inline-start: 16px;
+    inset-block-start: -120px;
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--fg);
+    color: var(--bg);
+    font-weight: 600;
+    font-size: var(--text-sm);
+    text-decoration: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .skip-link:focus {
+    inset-block-start: 12px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  main[id],
+  section[id] {
+    scroll-margin-block-start: 84px;
+  }
+
+  .section-shell {
+    inline-size: min(var(--shell-max), calc(100% - 64px));
+    margin-inline: auto;
+  }
+
+  .mono,
+  .eyebrow,
+  .small-label,
+  .outline-badge,
+  .step-detail,
+  .platform-architecture,
+  .platform-recommendation {
+    font-family: var(--mono);
+  }
+
+  .muted {
+    color: var(--fg-muted);
+  }
+
+  .accent-text {
+    color: var(--accent);
+  }
+
+  .eyebrow {
+    margin: 0 0 14px;
+    color: var(--accent);
+    font-size: var(--text-xs);
+    letter-spacing: 0.11em;
+    font-weight: 600;
+  }
+}

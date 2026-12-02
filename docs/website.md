@@ -1,6 +1,12 @@
 # Product website
 
-The public site is `https://orcalinux.github.io/agent-hq/`. Its source is plain HTML, CSS and JavaScript in `site/`, separate from the desktop React application.
+The public site is `https://orcalinux.github.io/agent-hq/`. Its source uses plain modular HTML, layered CSS, and vanilla ES modules in `site/`, separate from the desktop React application and built with Node.js built-ins only (`node scripts/build-site.mjs`).
+
+## Architecture
+
+- `site/index.html`: Semantic HTML document with `<meta name="color-scheme" content="light dark">`, tiny inline FOUC-prevention theme script, 7-screen Studio Tour (`Workspace`, `Agents`, `Tasks`, `Office`, `Growth`, `Reports`, `Connections`), v0.26.0 Capability Bento Grid, Execution Loop, 4-tab Developer Workbench (`Headless CLI`, `MCP Server`, `OpenAPI 3.1 / HTTP`, `Unix Man Pages`), Autonomy & Safeguards, FAQ `<details>`, and Downloads.
+- `site/styles/`: Cascade-layered stylesheets (`tokens.css`, `base.css`, `components.css`, `sections.css`, `responsive.css`) concatenated into `site-dist/style.css?v=<hash>`.
+- `site/scripts/`: Focused ES modules (`theme.js`, `navigation.js`, `tour.js`, `workbench.js`, `motion.js`, `releases.js`, `main.js`) with content-hashed relative imports.
 
 ## Build and preview
 
@@ -10,35 +16,25 @@ npm run preview:site
 
 This builds `site-dist/` and starts a local server at `http://127.0.0.1:4180`. Set `SITE_PORT` to use another port. `npm run build:site` builds without a server.
 
-`scripts/build-site.mjs` stamps the version from `package.json` and copies the existing logo, social preview and four application screenshots. Stylesheet and script URLs include content hashes so repeat visitors receive matching assets after a deployment. Built files and test results are ignored by Git.
+`scripts/build-site.mjs` stamps the version from `package.json` and copies the app icon, social preview, and 9 real application screenshots (`desktop`, `workspace`, `agents`, `tasks`, `office`, `office-day`, `growth`, `reports`, `connections`). Stylesheet and module script URLs include SHA-256 content hashes so visitors receive consistent assets across deployments.
 
 ## Design and content
 
-The site retains Agent HQ's blue logo and uses dark surfaces, large headings, monospace annotations and ruled sections. The hero's delegation diagram is explicitly a workflow illustration. The product tour uses actual app screens with example project data; it is not a running app.
+The site uses a Precision Developer Studio aesthetic: follows OS light/dark by default via `color-scheme: light dark` and `light-dark()` tokens (with fallbacks and a manual header toggle), hairline depth borders, container-queried bento cards, and a dark-pinned code workbench. Keep every statement aligned with shipped functionality:
 
-The sections introduce the product, show Workspace / Tasks / Office / Growth, explain the run workflow and permission levels, answer setup questions, and offer downloads. Keep statements aligned with shipped functionality. In particular:
+- Cloud providers receive relevant task prompts and code context; local runtime alone does not make cloud inference private.
+- Memory adds project lessons to prompts via `/remember` and reflections; it does not fine-tune model weights.
+- Agents do not have arbitrary shell access: verification runs allow-listed commands (`shell=false`) inside isolated detached Git worktrees before QA approval.
+- One supported connection is enough; provider pricing and quotas still apply.
+- Installers include SHA-256 checksums, while code signing for Windows/macOS remains open (`ROADMAP.md`).
+- Show real release data only; never invent adoption numbers or unverified comparisons.
 
-- Cloud providers receive relevant task and code context; running the app locally does not make cloud inference private.
-- Memory adds project lessons to prompts; it does not retrain models.
-- One supported model connection is enough. Provider pricing and quotas still apply.
-- Autonomous agent shell access, worktrees and code signing are not currently shipped features.
-- Show real release data only. Do not invent adoption numbers, testimonials or performance comparisons.
+## Interactions, motion & fallbacks
 
-## Interactions and motion
-
-Product tabs support Left / Right / Home / End keys. The native screenshot dialog supports Escape and restores focus; its original-image link allows full-resolution viewing. Mobile navigation closes on selection, outside click or Escape. FAQ items use native `details` elements.
-
-CSS handles entrance fades and the illustrative task progress. The hero illustration can be paused and stops while offscreen or while the document is hidden. Reduced-motion preferences disable movement, including when changed during the visit. Scroll remains under the visitor's control.
-
-Without JavaScript, navigation, the default screenshot, FAQ, documentation and release-page links remain available. A fallback below the tour links directly to the other images.
-
-## Download links
-
-The script requests GitHub's public latest-release API once, with an eight-second timeout. It selects assets by package type and architecture, accepts download URLs only from this repository's GitHub release-download path, and never starts downloads automatically.
-
-If GitHub is unavailable or an asset is missing, its link continues to open Releases. The page distinguishes available installers from the source version stamped during the website build. The OS highlight is a suggestion; visitors choose the actual package and architecture.
-
-There are no analytics or cookies. Images, scripts and styles are served by GitHub Pages; the latest-release request is the only additional service used by the page.
+- **Theme switching**: Defaults to OS preference (`light dark`); clicking the header toggle pins the opposite scheme or removes the override cleanly when returning to system preference. The Studio Tour also includes `Dark` / `Light` screenshot preview pills that swap real dark and light/day Workspace and Office screenshots.
+- **Product Tour & Developer Workbench tabs**: Single-row horizontally scrollable tablists with edge fade masks, arrow/Home/End keyboard navigation, `scrollIntoView({ container: 'nearest' })`, `hidden="until-found"` with `beforematch` reveal, and a native modal `<dialog closedby="any">` screenshot lightbox with backdrop-click fallback.
+- **Copy buttons & FAQ**: Developer Workbench code blocks use Invoker Commands (`command="--copy"` + click fallback when `CommandEvent` is absent) with external `role="status"` live announcements; FAQ items use native `<details>` with leading chevron markers and smooth `::details-content` transitions under `prefers-reduced-motion: no-preference`.
+- **No-JavaScript fallback**: Navigation, the Hero, default screenshot, `<noscript>` gallery links to all app screens, Bento cards, Developer Workbench first tab, FAQ `<details>`, documentation links, and GitHub Releases links remain available without JavaScript.
 
 ## Verification and publishing
 
@@ -46,8 +42,6 @@ There are no analytics or cookies. Images, scripts and styles are served by GitH
 npm run test:site
 ```
 
-Uses the existing Playwright installation. Tests cover 320, 375, 650, 768, 900, 1024, 1440 and 1920 pixel viewports, all tour panels, keyboard and dialog behavior, mobile navigation, release success/failure, untrusted asset URLs, reduced motion and no-JavaScript fallbacks. Release responses are controlled test fixtures; no model calls or downloads occur.
+Playwright tests (`tests/site/website.spec.ts`) verify 320, 375, 650, 768, 900, 1024, 1440, and 1920 pixel viewports across all sections, all 7 product tour tabs + Dark/Light preview, Developer Workbench tabs & copy button, header theme toggle, lightbox keyboard/backdrop behavior, mobile navigation, release metadata & security validation, reduced motion, and no-JavaScript fallbacks. Before publishing visual changes, inspect rendered desktop, tablet, and phone screenshots alongside automated checks.
 
-Before publishing a visual change, inspect rendered screenshots at phone, tablet and desktop widths. Automated overflow checks complement visual review.
-
-CI runs the website suite. `.github/workflows/pages.yml` publishes `site-dist/` after relevant changes on `main`; it also supports manual dispatch. It watches website files, the site build script, screenshots, social preview and the package version. Desktop installers are still built separately by the release workflow after a version tag.
+`.github/workflows/pages.yml` builds with `node scripts/build-site.mjs` and deploys `site-dist/` on changes to `site/**`, `scripts/build-site.mjs`, `docs/screenshots/**`, `docs/social-preview.png`, `package.json`, or `pages.yml`.

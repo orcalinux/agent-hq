@@ -1,0 +1,210 @@
+@layer overrides {
+  @media (max-width: 1120px) {
+    .section-shell {
+      inline-size: calc(100% - 48px);
+    }
+
+    .hero {
+      gap: 36px;
+      padding-block: 56px;
+    }
+
+    .bento-card.bento-quarter {
+      grid-column: span 6;
+    }
+
+    .control-layout {
+      gap: 44px;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .nav-inner {
+      min-block-size: 68px;
+      inline-size: calc(100% - 36px);
+      flex-wrap: wrap;
+      gap: 10px 14px;
+    }
+
+    .mobile-toggle {
+      margin-inline-start: auto;
+    }
+
+    .top nav {
+      inline-size: 100%;
+      flex-wrap: wrap;
+      padding-bottom: 16px;
+      gap: 12px 18px;
+    }
+
+    .top nav > a:not(.button) {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 42px;
+    }
+
+    .top nav .button {
+      inline-size: 100%;
+    }
+
+    .hero {
+      grid-template-columns: 1fr;
+      padding-block: 40px 48px;
+      gap: 40px;
+    }
+
+    .provider-strip {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .provider-strip ul {
+      justify-content: flex-start;
+    }
+
+    .section-heading {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .bento-card.bento-wide {
+      grid-column: span 12;
+    }
+
+    .bento-card.bento-quarter {
+      grid-column: span 6;
+    }
+
+    .workflow {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 32px 24px;
+    }
+
+    .control-layout,
+    .faq-section {
+      grid-template-columns: 1fr;
+      gap: 36px;
+    }
+
+    .safeguards {
+      grid-template-columns: 1fr;
+      gap: 26px;
+    }
+
+    .download-options {
+      grid-template-columns: 1fr;
+    }
+
+    .download-options article {
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .download-options article:last-child {
+      border-bottom: 0;
+    }
+
+    .open-section {
+      grid-template-columns: 1fr;
+      padding: 32px 24px;
+    }
+
+    .open-section .button {
+      grid-column: 1;
+    }
+
+    .license-stamp {
+      display: none;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .section-shell {
+      inline-size: calc(100% - 32px);
+    }
+
+    .desktop-break {
+      display: none;
+    }
+
+    .bento-card.bento-quarter {
+      grid-column: span 12;
+    }
+
+    .preview-top {
+      flex-wrap: wrap;
+      gap: 6px 10px;
+    }
+
+    .preview-result > .mono {
+      margin-inline-start: 0;
+    }
+
+    .stage-toolbar {
+      flex-wrap: wrap;
+      padding: 10px 12px;
+    }
+
+    .stage-controls {
+      margin-inline-start: auto;
+    }
+
+    .tour-caption {
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 14px 16px;
+    }
+
+    .tour-caption .mono {
+      margin-inline-start: 0;
+    }
+
+    .workflow {
+      grid-template-columns: 1fr;
+    }
+
+    .footer-top,
+    .footer-bottom {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    #screenshot-dialog {
+      inline-size: calc(100% - 16px);
+      max-block-size: calc(100dvb - 24px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal.is-waiting {
+      opacity: 1;
+      transform: none;
+    }
+
+    .task-line i {
+      transform: scaleX(0.7);
+    }
+  }
+
+  @media print {
+    .reveal.is-waiting {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .tablist-scroller [role="tab"][aria-selected="true"]::after {
+      border-block-end-color: Highlight;
+    }
+
+    .button,
+    .bento-card,
+    .mission-preview,
+    .product-stage {
+      border-color: ButtonBorder;
+    }
+  }
+}

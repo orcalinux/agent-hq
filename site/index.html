@@ -3,20 +3,28 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent HQ — Your project. A whole team behind it.</title>
-  <meta name="description" content="Turn a task into a coordinated team of AI coding agents. Plan, build, review and learn in one open-source desktop workspace, with the models you already use." />
-  <meta name="theme-color" content="#0c0e12" />
-  <meta name="color-scheme" content="dark" />
+  <title>Agent HQ — Precision Studio for AI Coding Teams</title>
+  <meta name="description" content="Turn complex tasks into verified code with coordinated AI coding teams, persistent multi-session progress, plug-and-play modular packs, headless CLI, and MCP tooling." />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem('color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <meta name="theme-color" content="#080a0f" />
   <link rel="canonical" href="https://orcalinux.github.io/agent-hq/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://orcalinux.github.io/agent-hq/" />
-  <meta property="og:title" content="Agent HQ — Your project. A whole team behind it." />
-  <meta property="og:description" content="An open-source command center for AI coding teams. Bring your models. Build on your machine. Stay in control." />
+  <meta property="og:title" content="Agent HQ — Precision Studio for AI Coding Teams" />
+  <meta property="og:description" content="An open-source local command center for coordinated AI coding agents. Persistent progress, modular packs, worktree verification, CLI, and MCP." />
   <meta property="og:image" content="https://orcalinux.github.io/agent-hq/assets/social-preview.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="assets/icon.png" />
   <link rel="stylesheet" href="style.css" />
-  <script src="app.js" defer></script>
+  <script type="module" src="scripts/main.js"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -25,6 +33,7 @@
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" /></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></symbol>
@@ -32,128 +41,711 @@
     <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2" /><circle cx="18" cy="6" r="2" /><circle cx="6" cy="19" r="2" /><path d="M6 7v10m0-4c8 0 12-1 12-5" /></symbol>
     <symbol id="i-memory" viewBox="0 0 24 24"><path d="M12 20V4m0 13C5 17 3 13 3 7c6 0 9 3 9 7m0-3c0-5 3-7 9-7 0 7-3 10-9 10" /></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3m6 0h4" /></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><path d="M3.3 7 12 12l8.7-5M12 22V12" /></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 17v-5m5 5V8m5 9v-8" /></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5m-3-9V2m6 6V2M7 8h10v4a5 5 0 0 1-10 0z" /></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 8h1m4 0h1M9 12h1m4 0h1m-4 9v-5h4v5" /></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" /></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
     <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4 1-4-2-6-2m12 5v-4a3.4 3.4 0 0 0-1-2.7c3.3-.4 6.8-1.6 6.8-7A5.4 5.4 0 0 0 19.3 4a5 5 0 0 0-.1-3.3S18 0 15 2a13 13 0 0 0-6 0C6 0 4.8.7 4.8.7A5 5 0 0 0 4.7 4a5.4 5.4 0 0 0-1.5 3.8c0 5.4 3.5 6.6 6.8 7A3.4 3.4 0 0 0 9 18v4" /></symbol>
   </svg>
+
   <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="top">
     <div class="nav-inner">
-      <a class="brand" href="#top" aria-label="Agent HQ home"><img src="assets/icon.png" alt="" width="32" height="32" />Agent HQ<span class="brand-mark">/</span></a>
-      <button class="icon-button mobile-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navigation" hidden><svg class="icon"><use href="#i-menu" /></svg></button>
+      <a class="brand" href="#top" aria-label="Agent HQ home">
+        <img src="assets/icon.png" alt="" width="30" height="30" />
+        Agent HQ<span class="brand-mark">/</span>
+      </a>
+      <button type="button" class="icon-button mobile-toggle" aria-label="Open navigation" aria-expanded="false" aria-controls="navigation" hidden>
+        <svg class="icon"><use href="#i-menu" /></svg>
+      </button>
       <nav id="navigation" aria-label="Primary">
-        <a href="#product">Product</a><a href="#workflow">How it works</a><a href="#questions">FAQ</a>
-        <a href="https://github.com/orcalinux/agent-hq" class="nav-github"><svg class="icon"><use href="#i-github" /></svg>GitHub</a>
-        <a class="button button-small" href="#download">Get Agent HQ<svg class="icon"><use href="#i-download" /></svg></a>
+        <a href="#product">Product</a>
+        <a href="#capabilities">Capabilities</a>
+        <a href="#developer">CLI / MCP</a>
+        <a href="#questions">FAQ</a>
+        <button type="button" id="theme-toggle" class="icon-button theme-toggle">
+          <span class="theme-option-dark">
+            <svg class="icon" aria-hidden="true"><use href="#i-moon" /></svg>
+            <span class="sr-only">Switch to dark theme</span>
+          </span>
+          <span class="theme-option-light">
+            <svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg>
+            <span class="sr-only">Switch to light theme</span>
+          </span>
+        </button>
+        <a href="https://github.com/orcalinux/agent-hq" class="nav-github">
+          <svg class="icon"><use href="#i-github" /></svg>GitHub
+        </a>
+        <a class="button button-small" href="#download">
+          Get Agent HQ<svg class="icon"><use href="#i-download" /></svg>
+        </a>
       </nav>
     </div>
   </header>
+
   <main id="main">
+    <!-- Hero -->
     <section class="hero section-shell" id="top" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <a class="release-link" href="https://github.com/orcalinux/agent-hq/releases/latest"><span class="status-dot"></span> Open source. On your machine. <span class="release-tag">v<span data-version>{{VERSION}}</span><svg class="icon"><use href="#i-next" /></svg></span></a>
-        <h1 id="hero-title">Your project.<br />A whole team<br /><span class="accent-text">behind it.</span></h1>
-        <p class="hero-description">Go from “here’s the idea” to reviewed code.<br class="desktop-break" /> Bring your AI models together in one desktop workspace that plans, delegates, and keeps you in control.</p>
-        <div class="hero-actions"><a class="button primary" href="#download"><svg class="icon"><use href="#i-download" /></svg>Download Agent HQ</a><a class="text-link" href="#product">Explore the workspace<svg class="icon"><use href="#i-next" /></svg></a></div>
-        <p class="hero-footnote">Free app. MIT licensed. Use your existing AI subscriptions.</p>
+        <a class="release-link" href="https://github.com/orcalinux/agent-hq/releases/latest">
+          <span class="status-dot"></span>
+          Open source. Local-first.
+          <span class="release-tag">v<span data-version>{{VERSION}}</span><svg class="icon"><use href="#i-next" /></svg></span>
+        </a>
+        <h1 id="hero-title">Your project.<br />A whole studio<br /><span class="accent-text">orchestrated.</span></h1>
+        <p class="hero-description">
+          Coordinate specialized coding agents across the subscriptions you already own—with persistent multi-session goals, isolated Git worktree checks, and plug-and-play starter packs.
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="#download"><svg class="icon"><use href="#i-download" /></svg>Download Agent HQ</a>
+          <a class="text-link" href="#product">Inspect the 7 views<svg class="icon"><use href="#i-next" /></svg></a>
+        </div>
+        <p class="hero-footnote">MIT licensed · Linux, macOS &amp; Windows · Desktop, headless CLI, HTTP/SSE &amp; MCP server.</p>
       </div>
-      <div class="mission-preview" aria-label="Illustrative workflow: a request is planned, assigned to agents, and reviewed">
-        <div class="preview-top"><span class="mono">MISSION / 001</span><span class="example-label">Workflow preview</span></div>
-        <div class="brief"><span class="avatar">Y</span><div><span class="small-label">YOUR NEXT IDEA</span><p>“Build it. Give each task<br class="desktop-break" /> the right specialist.”</p></div><svg class="icon brief-arrow"><use href="#i-arrow" /></svg></div>
+
+      <div class="mission-preview" aria-label="Illustrative workflow: Sovereign coordinates parallel agents, verifies in a worktree, and logs a checkpoint">
+        <div class="preview-top">
+          <span class="mono">MISSION / PROGRESS-01</span>
+          <span class="example-label">Studio illustration</span>
+        </div>
+        <div class="brief">
+          <span class="avatar">Y</span>
+          <div>
+            <span class="small-label">PERSISTENT GOAL</span>
+            <p>“Refactor billing webhooks, verify tests cleanly, and log handoff.”</p>
+          </div>
+          <svg class="icon brief-arrow"><use href="#i-arrow" /></svg>
+        </div>
         <div class="flow-stem"><span></span></div>
-        <div class="orchestrator"><div class="agent-symbol sovereign-symbol"><svg class="icon"><use href="#i-branch" /></svg></div><div><strong>Sovereign</strong><span>One orchestrator. A coordinated plan.</span></div><span class="outline-badge">PLAN</span></div>
+        <div class="orchestrator">
+          <div class="agent-symbol sovereign-symbol"><svg class="icon"><use href="#i-branch" /></svg></div>
+          <div>
+            <strong>Sovereign · Orchestrator</strong>
+            <span>Reads GOALS.md · Assigns models by complexity</span>
+          </div>
+          <span class="outline-badge">DAG WAVE</span>
+        </div>
         <div class="branch-lines" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="specialists">
-          <div class="specialist"><span class="agent-symbol pulse-symbol"><svg class="icon"><use href="#i-code" /></svg></span><strong>Pulse</strong><span>Frontend</span><div class="task-line"><i></i></div></div>
-          <div class="specialist"><span class="agent-symbol titan-symbol"><svg class="icon"><use href="#i-terminal" /></svg></span><strong>Titan</strong><span>Backend</span><div class="task-line"><i></i></div></div>
-          <div class="specialist"><span class="agent-symbol sentinel-symbol"><svg class="icon"><use href="#i-shield" /></svg></span><strong>Sentinel</strong><span>QA &amp; review</span><div class="task-line"><i></i></div></div>
+          <div class="specialist">
+            <span class="agent-symbol pulse-symbol"><svg class="icon"><use href="#i-code" /></svg></span>
+            <strong>Pulse</strong><span>Frontend</span>
+            <div class="task-line"><i></i></div>
+          </div>
+          <div class="specialist">
+            <span class="agent-symbol titan-symbol"><svg class="icon"><use href="#i-terminal" /></svg></span>
+            <strong>Titan</strong><span>Backend</span>
+            <div class="task-line"><i></i></div>
+          </div>
+          <div class="specialist">
+            <span class="agent-symbol sentinel-symbol"><svg class="icon"><use href="#i-shield" /></svg></span>
+            <strong>Sentinel</strong><span>QA &amp; N+1</span>
+            <div class="task-line"><i></i></div>
+          </div>
         </div>
-        <div class="preview-result"><span class="check-symbol"><svg class="icon"><use href="#i-check" /></svg></span><span>Different roles. One shared goal.</span><span class="mono">YOU → TEAM</span></div>
-        <div class="preview-bottom"><span><span class="status-dot"></span> Your models. Your project.</span><button class="motion-toggle" type="button" aria-pressed="false" hidden>Pause animation</button></div>
+        <div class="preview-result">
+          <span class="check-symbol"><svg class="icon"><use href="#i-check" /></svg></span>
+          <span>Worktree verified · Checkpoint saved</span>
+          <span class="mono">EXIT 0 · 2/2 VERIFIED</span>
+        </div>
+        <div class="preview-bottom">
+          <span><span class="status-dot"></span> Local project memory &amp; ledger</span>
+          <button class="motion-toggle" type="button" hidden>Pause animation</button>
+        </div>
       </div>
     </section>
+
+    <!-- Providers -->
     <div class="provider-strip section-shell">
-      <p>A team built around<br /><strong>the models you already use.</strong></p>
-      <ul aria-label="Supported model connections"><li>Claude Code</li><li>Codex</li><li>Gemini</li><li>OpenRouter</li><li>Ollama<span>LOCAL</span></li></ul>
+      <p>Routes every task across<br /><strong>the providers you connect.</strong></p>
+      <ul aria-label="Supported model connections">
+        <li>Claude Code</li>
+        <li>Codex</li>
+        <li>Gemini</li>
+        <li>Magpie</li>
+        <li>OpenRouter</li>
+        <li>Ollama <span>LOCAL</span></li>
+      </ul>
     </div>
+
+    <!-- Expanded 7-Screen Interactive Product Tour -->
     <section id="product" class="product-section section-shell" aria-labelledby="product-title">
-      <div class="section-heading reveal"><div><p class="eyebrow">01 / THE WORKSPACE</p><h2 id="product-title">See the whole picture.<br /><span class="muted">Stay close to the code.</span></h2></div><p>Your files, your conversations, your team.<br />One place to follow the work from the first plan to the final diff.</p></div>
-      <div class="product-stage reveal">
-        <div class="stage-toolbar"><div class="stage-brand"><img src="assets/icon.png" alt="" width="20" height="20" /><span>agent-hq<span class="muted"> / product tour</span></span></div><button class="icon-button expand-shot" aria-label="Expand workspace screenshot" hidden><svg class="icon"><use href="#i-expand" /></svg></button></div>
-        <div class="tour-tabs" role="tablist" aria-label="Explore Agent HQ">
-          <button id="tab-workspace" role="tab" aria-selected="true" aria-controls="panel-workspace" data-view="workspace"><svg class="icon"><use href="#i-code" /></svg>Workspace</button>
-          <button id="tab-tasks" role="tab" aria-selected="false" aria-controls="panel-tasks" data-view="tasks" tabindex="-1"><svg class="icon"><use href="#i-check" /></svg>Tasks</button>
-          <button id="tab-office" role="tab" aria-selected="false" aria-controls="panel-office" data-view="office" tabindex="-1"><svg class="icon"><use href="#i-branch" /></svg>Office</button>
-          <button id="tab-growth" role="tab" aria-selected="false" aria-controls="panel-growth" data-view="growth" tabindex="-1"><svg class="icon"><use href="#i-memory" /></svg>Growth</button>
+      <div class="section-heading reveal">
+        <div>
+          <p class="eyebrow">01 / STUDIO TOUR</p>
+          <h2 id="product-title">Seven workspaces.<br /><span class="muted">Zero context juggling.</span></h2>
         </div>
-        <div id="panel-workspace" class="tour-panel" role="tabpanel" aria-labelledby="tab-workspace" tabindex="0"><img src="assets/workspace.png" alt="Agent HQ workspace showing the file explorer, a proposed code diff, and Sovereign's task plan" width="1600" height="960" loading="lazy" /><div class="tour-caption"><strong>From conversation to code.</strong><p>Plan with Sovereign, inspect file changes, and apply the work you approve.</p><span class="mono">01 / 04</span></div></div>
-        <div id="panel-tasks" class="tour-panel" role="tabpanel" aria-labelledby="tab-tasks" tabindex="0" hidden><img src="assets/tasks.png" alt="Task board showing work organized by status during an example run" width="1600" height="960" loading="lazy" /><div class="tour-caption"><strong>Know what happens next.</strong><p>Follow assignments and dependencies as the team moves through a run.</p><span class="mono">02 / 04</span></div></div>
-        <div id="panel-office" class="tour-panel" role="tabpanel" aria-labelledby="tab-office" tabindex="0" hidden><img src="assets/office.png" alt="Agent HQ Office view with specialists at their desks and a live communication feed" width="1600" height="960" loading="lazy" /><div class="tour-caption"><strong>Your team, at a glance.</strong><p>See who's working, who's reviewing, and how agents hand off tasks in the Office.</p><span class="mono">03 / 04</span></div></div>
-        <div id="panel-growth" class="tour-panel" role="tabpanel" aria-labelledby="tab-growth" tabindex="0" hidden><img src="assets/growth.png" alt="Growth dashboard with agent specializations, learned lessons, and learning activity" width="1600" height="960" loading="lazy" /><div class="tour-caption"><strong>A little wiser each run.</strong><p>Inspect project lessons and each agent's focus areas in the Growth dashboard.</p><span class="mono">04 / 04</span></div></div>
+        <p>Inspect real application views from conversation and multi-tab editing to live agent graphs, the Office floor plan, Growth analytics, Reports, and Connections.</p>
       </div>
-      <p class="image-note">Actual application screens with example project data. Light and dark themes available in the app.</p>
-      <noscript><p>JavaScript is off. <a href="assets/tasks.png">View Tasks</a>, <a href="assets/office.png">Office</a>, or <a href="assets/growth.png">Growth</a>.</p></noscript>
+
+      <div class="product-stage reveal">
+        <div class="stage-toolbar">
+          <div class="stage-brand">
+            <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <img src="assets/icon.png" alt="" width="18" height="18" />
+            <span>agent-hq<span id="stage-active-view" class="muted"> / workspace</span></span>
+          </div>
+          <div class="stage-controls">
+            <div class="preview-scheme-group" role="group" aria-label="Preview screenshot theme">
+              <button type="button" data-preview-scheme="dark" aria-pressed="true">Dark</button>
+              <button type="button" data-preview-scheme="light" aria-pressed="false">Light</button>
+            </div>
+            <button type="button" class="icon-button expand-shot" aria-label="Expand workspace screenshot" hidden>
+              <svg class="icon"><use href="#i-expand" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="tablist-scroller tour-tabs" role="tablist" aria-label="Explore Agent HQ">
+          <button type="button" id="tab-workspace" role="tab" aria-selected="true" data-view="workspace" tabindex="0">
+            <svg class="icon"><use href="#i-code" /></svg>Workspace
+          </button>
+          <button type="button" id="tab-agents" role="tab" aria-selected="false" data-view="agents" tabindex="-1">
+            <svg class="icon"><use href="#i-branch" /></svg>Agents
+          </button>
+          <button type="button" id="tab-tasks" role="tab" aria-selected="false" data-view="tasks" tabindex="-1">
+            <svg class="icon"><use href="#i-check" /></svg>Tasks
+          </button>
+          <button type="button" id="tab-office" role="tab" aria-selected="false" data-view="office" tabindex="-1">
+            <svg class="icon"><use href="#i-building" /></svg>Office
+          </button>
+          <button type="button" id="tab-growth" role="tab" aria-selected="false" data-view="growth" tabindex="-1">
+            <svg class="icon"><use href="#i-memory" /></svg>Growth
+          </button>
+          <button type="button" id="tab-reports" role="tab" aria-selected="false" data-view="reports" tabindex="-1">
+            <svg class="icon"><use href="#i-chart" /></svg>Reports
+          </button>
+          <button type="button" id="tab-connections" role="tab" aria-selected="false" data-view="connections" tabindex="-1">
+            <svg class="icon"><use href="#i-plug" /></svg>Connections
+          </button>
+        </div>
+
+        <div class="panel-stack">
+          <div id="panel-workspace" role="tabpanel" aria-labelledby="tab-workspace" tabindex="0">
+            <div class="tour-panel-inner">
+              <img
+                src="assets/desktop.png"
+                data-dark-src="assets/desktop.png"
+                data-light-src="assets/workspace.png"
+                data-dark-alt="Agent HQ workspace in dark theme showing project files, integrated terminal command allowlist, and Sovereign chat"
+                data-light-alt="Agent HQ workspace in light theme showing file explorer, multi-tab code editor, proposed diffs, and Sovereign chat"
+                alt="Agent HQ workspace showing project files, editor/diffs, integrated terminal, and Sovereign chat"
+                width="1600" height="960" fetchpriority="high" />
+              <div class="tour-caption">
+                <strong>From prompt to reviewed diff.</strong>
+                <p>Built-in file tree, multi-tab editor, PTY terminal, allow-listed runner, and Sovereign command palette (`/progress`, `/checkpoint`, `/continue`).</p>
+                <span class="mono">01 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img src="assets/agents.png" alt="Interactive team dependency graph showing Sovereign, specialists, and junior mentors" width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Inspect and tune your team topology.</strong>
+                <p>Explore team relationships in the interactive graph, configure custom roles or N+1 mentors, and inspect each agent's prompt and memory.</p>
+                <span class="mono">02 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img src="assets/tasks.png" alt="Tasks Kanban board with SOP stages and Persistent Progress tab" width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Track every wave and persistent milestone.</strong>
+                <p>Monitor live Kanban tasks alongside the durable <code>Tasks → Progress</code> tracker backed by verification checkpoints.</p>
+                <span class="mono">03 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-office" role="tabpanel" aria-labelledby="tab-office" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img
+                src="assets/office.png"
+                data-dark-src="assets/office.png"
+                data-light-src="assets/office-day.png"
+                data-dark-alt="Agent HQ Office floor plan at night with glowing monitors and live agent handoffs"
+                data-light-alt="Agent HQ Office floor plan in daylight with sunbeams, minimap, and live speech bubbles"
+                alt="Agent HQ Office floor plan showing agents at their desks and live handoffs"
+                width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Watch your team collaborate live.</strong>
+                <p>Animated floor plan with daylight/night lighting synced to your OS theme, live minimap, speech bubbles, and N+1 review flows.</p>
+                <span class="mono">04 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-growth" role="tabpanel" aria-labelledby="tab-growth" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img src="assets/growth.png" alt="Growth view displaying agent levels, focus tags, lesson kinds, and weekly learning charts" width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Project knowledge that compounds.</strong>
+                <p>Review each specialist's level, recurring focus areas, verified reflections, and jump straight into <strong>Modular packs</strong>.</p>
+                <span class="mono">05 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-reports" role="tabpanel" aria-labelledby="tab-reports" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img src="assets/reports.png" alt="Reports dashboard showing run history, token usage, per-agent cost attribution, and exports" width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Complete cost and run visibility.</strong>
+                <p>Per-run and per-agent monthly budget tracking with 80% alerts, QA logs, and formula-safe CSV/JSON exports.</p>
+                <span class="mono">06 / 07</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-connections" role="tabpanel" aria-labelledby="tab-connections" hidden="until-found">
+            <div class="tour-panel-inner">
+              <img src="assets/connections.png" alt="Connections view displaying CLI detection, API keys, Ollama, and Magpie gateway routing" width="1600" height="960" fetchpriority="low" loading="lazy" />
+              <div class="tour-caption">
+                <strong>Unified connections, local or cloud.</strong>
+                <p>Auto-detects installed CLIs, verifies Ollama &amp; Magpie endpoints, seals API secrets via AES-256-GCM + OS keychain, and handles quota failover.</p>
+                <span class="mono">07 / 07</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="image-note">Actual desktop application screens using sample workspace data. Toggle Dark / Light above or in the header.</p>
+      <noscript>
+        <p class="noscript-gallery">
+          JavaScript is disabled. Open screenshots directly:
+          <a href="assets/agents.png">View Agents</a> ·
+          <a href="assets/tasks.png">View Tasks</a> ·
+          <a href="assets/office.png">Office</a> ·
+          <a href="assets/growth.png">Growth</a> ·
+          <a href="assets/reports.png">Reports</a> ·
+          <a href="assets/connections.png">Connections</a>
+        </p>
+      </noscript>
     </section>
+
+    <!-- v0.26.0 Capabilities Bento Grid -->
+    <section id="capabilities" class="capabilities-section section-shell" aria-labelledby="capabilities-title">
+      <div class="section-heading reveal">
+        <div>
+          <p class="eyebrow">02 / ARCHITECTURAL CAPABILITIES</p>
+          <h2 id="capabilities-title">Built for long-horizon<br /><span class="muted">reliability &amp; modularity.</span></h2>
+        </div>
+        <p>Every subsystem introduced through v0.26.0 is engineered around explicit file contracts, isolated verification, and full user ownership.</p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card bento-wide reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-check" /></svg></div>
+            <span class="outline-badge">NEW IN v0.26.0</span>
+          </div>
+          <h3>Persistent Progress Ledger</h3>
+          <p>
+            Multi-session goals live atomically in <code>.agent-hq/progress/goals.json</code> and auto-render to <code>PROGRESS.md</code>. Survives restarts, <code>/clear</code>, and model failover—while refusing to mark items <code>verified</code> unless checks exit 0 or you sign off manually.
+          </p>
+          <div class="mini-ui" aria-hidden="true">
+            <div class="mini-ui-header">
+              <span>.agent-hq/progress/PROGRESS.md</span>
+              <span class="mini-pill wip">Keep local (.gitignore)</span>
+            </div>
+            <ul class="mini-list">
+              <li><span>Define goal schemas &amp; API validation</span><span class="mini-pill ok">verified · exit 0</span></li>
+              <li><span>Add integration checks &amp; man7 docs</span><span class="mini-pill wip">in_progress</span></li>
+              <li><span>Next handoff: Run <code>/continue</code> or <code>--continue</code></span><span class="mini-pill off">checkpoint</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="bento-card bento-wide reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-package" /></svg></div>
+            <span class="outline-badge">PLUG &amp; PLAY</span>
+          </div>
+          <h3>Clean Start &amp; Modular Packs</h3>
+          <p>
+            Agent HQ ships with zero pre-installed packs so you can train a team from scratch. Need a head start? Cherry-pick individual agents, lessons, slash commands, or goal blueprints from declarative <code>.agenthq-pack.json</code> bundles and uninstall cleanly by <code>sourcePackId</code>.
+          </p>
+          <div class="mini-ui" aria-hidden="true">
+            <div class="mini-ui-header">
+              <span>typescript-react.agenthq-pack.json</span>
+              <span class="mini-pill ok">0 secrets · declarative</span>
+            </div>
+            <ul class="mini-list">
+              <li><span>[✓] Aria — Accessibility &amp; React UI Engineer</span><span class="mini-pill ok">install</span></li>
+              <li><span>[✓] /ui-audit command &amp; UI Feature Blueprint</span><span class="mini-pill ok">install</span></li>
+              <li><span>[ ] Strict — Architect (unchecked by you)</span><span class="mini-pill off">skipped</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="bento-card bento-quarter reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-branch" /></svg></div>
+          </div>
+          <h3>Isolated Worktree Verify</h3>
+          <p>Each worker task stages into a detached Git worktree and executes allow-listed checks (<code>shell=false</code>) before QA review or disk writes.</p>
+        </article>
+
+        <article class="bento-card bento-quarter reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-memory" /></svg></div>
+          </div>
+          <h3>Project Memory &amp; Mentors</h3>
+          <p>Teach conventions with <code>/remember</code> or mentor reflections, ranked via keywords or local Ollama embeddings.</p>
+        </article>
+
+        <article class="bento-card bento-quarter reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-chart" /></svg></div>
+          </div>
+          <h3>Budgets &amp; Quota Auto-Resume</h3>
+          <p>Set per-run and per-agent monthly caps with 80% warnings, CSV/JSON reports, and opt-in countdown resume after rate limits.</p>
+        </article>
+
+        <article class="bento-card bento-quarter reveal">
+          <div class="bento-head">
+            <div class="bento-icon"><svg class="icon"><use href="#i-terminal" /></svg></div>
+          </div>
+          <h3>IDE-Grade Workspace</h3>
+          <p>Multi-tab file editor, line diffs, allow-listed command runner, and embedded interactive PTY terminals that persist across view switches.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- How It Works -->
     <section id="workflow" class="workflow-section section-shell" aria-labelledby="workflow-title">
-      <div class="section-heading reveal"><div><p class="eyebrow">02 / IDEA TO IMPLEMENTATION</p><h2 id="workflow-title">One brief.<br /><span class="muted">A team with a plan.</span></h2></div><p>No juggling conversations or passing context by hand. Give the team a goal, then follow the work.</p></div>
+      <div class="section-heading reveal">
+        <div>
+          <p class="eyebrow">03 / EXECUTION LOOP</p>
+          <h2 id="workflow-title">Plan clearly.<br /><span class="muted">Ship with receipts.</span></h2>
+        </div>
+        <p>Every mission moves through transparent planning, parallel wave execution, automated verification, and checkpointed handoff.</p>
+      </div>
       <ol class="workflow">
-        <li class="reveal"><span class="step-number">01</span><h3>Bring your models.</h3><p>Connect a signed-in CLI, an API key, or a local model. One connection is enough to start.</p><span class="step-detail">CONNECTIONS</span></li>
-        <li class="reveal"><span class="step-number">02</span><h3>Give it a direction.</h3><p>Open your project and describe the task. Sovereign proposes the team, models, and order of work.</p><span class="step-detail">PLAN BEFORE CODE</span></li>
-        <li class="reveal"><span class="step-number">03</span><h3>Let specialists build.</h3><p>Independent tasks run in parallel. Juniors get a senior review, and QA checks the result.</p><span class="step-detail">COORDINATED EXECUTION</span></li>
-        <li class="reveal"><span class="step-number">04</span><h3>Make it yours.</h3><p>Review the diffs and apply changes. Or enable automatic application after QA approval.</p><span class="step-detail">YOUR FINAL SAY</span></li>
+        <li class="reveal">
+          <span class="step-number">01</span>
+          <h3>Connect &amp; compose.</h3>
+          <p>Detect local CLIs, API keys, Ollama, or Magpie. Keep your default roster or cherry-pick specialist modules.</p>
+          <span class="step-detail">CONNECTIONS · PACKS</span>
+        </li>
+        <li class="reveal">
+          <span class="step-number">02</span>
+          <h3>Plan or continue.</h3>
+          <p>Describe a task or resume an active progress goal with <code>/continue</code>. Inspect the DAG tasks and model picks first.</p>
+          <span class="step-detail">SOVEREIGN · PROGRESS</span>
+        </li>
+        <li class="reveal">
+          <span class="step-number">03</span>
+          <h3>Parallel waves &amp; QA.</h3>
+          <p>Specialists code in parallel waves while juniors pass N+1 mentor review and Sentinel validates against real worktree checks.</p>
+          <span class="step-detail">WORKTREES · SENTINEL</span>
+        </li>
+        <li class="reveal">
+          <span class="step-number">04</span>
+          <h3>Verify &amp; checkpoint.</h3>
+          <p>Inspect diffs or auto-apply QA-approved changes with one-click Undo, and record verified milestones to <code>goals.json</code>.</p>
+          <span class="step-detail">YOUR FINAL SAY</span>
+        </li>
       </ol>
     </section>
-    <section class="control-section" aria-labelledby="control-title">
-      <div class="section-shell control-layout">
-        <div class="control-copy reveal"><p class="eyebrow">03 / AUTONOMY, ON YOUR TERMS</p><h2 id="control-title">More momentum.<br /><span class="muted">Still your call.</span></h2><p>Start hands-on. Give the team more room when you're ready. Your approval settings decide how work reaches your files.</p><a class="text-link" href="https://github.com/orcalinux/agent-hq#agent-permissions-auto-mode">Understand the permissions<svg class="icon"><use href="#i-arrow" /></svg></a></div>
-        <div class="permission-list reveal">
-          <article><span class="permission-index">01</span><div><h3>Ask every time <span class="outline-badge">DEFAULT</span></h3><p>You approve the plan and apply each change. Get to know your team's work.</p></div><svg class="icon"><use href="#i-shield" /></svg></article>
-          <article><span class="permission-index">02</span><div><h3>Auto-apply</h3><p>You approve the plan. Changes are written after QA approves the run, with undo per file.</p></div><svg class="icon"><use href="#i-check" /></svg></article>
-          <article><span class="permission-index">03</span><div><h3>Full access</h3><p>Build requests run without plan approval. QA-approved changes are applied automatically.</p></div><svg class="icon"><use href="#i-next" /></svg></article>
+
+    <!-- Developer Workbench (CLI, MCP, OpenAPI, Man Pages) -->
+    <section id="developer" class="workbench-section section-shell" aria-labelledby="developer-title">
+      <div class="section-heading reveal">
+        <div>
+          <p class="eyebrow">04 / DEVELOPER PLATFORM</p>
+          <h2 id="developer-title">Script it. Embed it.<br /><span class="muted">Build on top of it.</span></h2>
+        </div>
+        <p>Run missions headlessly from CI, connect external clients via 15 stdio MCP tools, query the 62-route OpenAPI 3.1 server, or inspect bundled Unix man pages.</p>
+      </div>
+
+      <div class="workbench reveal">
+        <div class="workbench-head">
+          <div class="tablist-scroller workbench-tabs" role="tablist" aria-label="Developer tools and APIs">
+            <button type="button" id="tab-wb-cli" role="tab" aria-selected="true" tabindex="0">Headless CLI</button>
+            <button type="button" id="tab-wb-mcp" role="tab" aria-selected="false" tabindex="-1">MCP Server (15 tools)</button>
+            <button type="button" id="tab-wb-api" role="tab" aria-selected="false" tabindex="-1">OpenAPI 3.1 / HTTP</button>
+            <button type="button" id="tab-wb-man" role="tab" aria-selected="false" tabindex="-1">Unix Man Pages</button>
+          </div>
+        </div>
+
+        <div class="panel-stack">
+          <div id="panel-wb-cli" role="tabpanel" aria-labelledby="tab-wb-cli" tabindex="0">
+            <div class="workbench-panel-inner">
+              <p class="workbench-note">Execute orchestrated multi-task builds headlessly or resume the active progress goal from its last checkpoint:</p>
+              <div class="code-frame">
+                <span class="copy-wrap">
+                  <button type="button" class="copy-button" command="--copy" commandfor="code-cli" aria-label="Copy Headless CLI commands">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+                    <svg class="icon icon-copied" aria-hidden="true"><use href="#i-check" /></svg>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+                <pre tabindex="0"><code id="code-cli"># Isolated worktree build with allow-listed verification and guarded apply
+agent-hq run "Harden webhook signature verification" --mode build --verify "npm test" --apply --json
+
+# Resume active .agent-hq/progress goal from its latest verified handoff
+agent-hq run --continue --mode build --verify "npm test" --apply --json</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-wb-mcp" role="tabpanel" aria-labelledby="tab-wb-mcp" hidden="until-found">
+            <div class="workbench-panel-inner">
+              <p class="workbench-note">Zero-dependency JSON-RPC 2.0 stdio MCP server (protocol <code>2024-11-05</code>) exposing 15 workspace, memory, worktree, model, and progress tools:</p>
+              <div class="code-frame">
+                <span class="copy-wrap">
+                  <button type="button" class="copy-button" command="--copy" commandfor="code-mcp" aria-label="Copy MCP client configuration">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+                    <svg class="icon icon-copied" aria-hidden="true"><use href="#i-check" /></svg>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+                <pre tabindex="0"><code id="code-mcp">{
+  "mcpServers": {
+    "agent-hq": {
+      "command": "agent-hq",
+      "args": ["--mcp", "--workspace", "/path/to/your/repo"]
+    }
+  }
+}</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-wb-api" role="tabpanel" aria-labelledby="tab-wb-api" hidden="until-found">
+            <div class="workbench-panel-inner">
+              <p class="workbench-note">Start the loopback HTTP/SSE server on an ephemeral port and inspect all 62 routes via <code>GET /api/openapi.json</code>:</p>
+              <div class="code-frame">
+                <span class="copy-wrap">
+                  <button type="button" class="copy-button" command="--copy" commandfor="code-api" aria-label="Copy HTTP API wrapper snippet">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+                    <svg class="icon icon-copied" aria-hidden="true"><use href="#i-check" /></svg>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+                <pre tabindex="0"><code id="code-api">INFO=$(agent-hq --serve --port 0 --workspace /path/to/repo --json)
+URL=$(printf '%s' "$INFO" | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).url)")
+
+curl -sf "$URL/api/openapi.json" | jq '.paths | keys | length'
+curl -sf "$URL/api/progress" | jq '.store.goals[0].checkpoints[-1]'</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-wb-man" role="tabpanel" aria-labelledby="tab-wb-man" hidden="until-found">
+            <div class="workbench-panel-inner">
+              <p class="workbench-note">Linux packages install sections 1, 5, and 7 into <code>/usr/share/man</code>; every desktop build also bundles them offline via <code>--man</code>:</p>
+              <div class="code-frame">
+                <span class="copy-wrap">
+                  <button type="button" class="copy-button" command="--copy" commandfor="code-man" aria-label="Copy man page commands">
+                    <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy" /></svg>
+                    <svg class="icon icon-copied" aria-hidden="true"><use href="#i-check" /></svg>
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+                <pre tabindex="0"><code id="code-man">man agent-hq              # CLI options, headless run, MCP stdio, chat commands
+man 5 agent-hq-config     # config.json, AES-256-GCM secret.key, goals.json, packs
+man 7 agent-hq-api        # All 62 loopback HTTP &amp; SSE routes + MCP schemas
+agent-hq --man api        # Works on Linux, macOS, Windows, or via npm start</code></pre>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+    </section>
+
+    <!-- Autonomy, Security & Honest Safeguards -->
+    <section id="control" class="control-section" aria-labelledby="control-title">
+      <div class="section-shell control-layout">
+        <div class="control-copy reveal">
+          <p class="eyebrow">05 / AUTONOMY &amp; TRUST</p>
+          <h2 id="control-title">Full momentum.<br /><span class="muted">Explicit guardrails.</span></h2>
+          <p>Start conservative with diff review, graduate to QA-gated auto-apply, and keep hard financial, worktree, and command boundaries enforced locally.</p>
+          <a class="text-link" href="https://github.com/orcalinux/agent-hq#agent-permissions-auto-mode">Read permission model<svg class="icon"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div class="permission-list reveal">
+          <article>
+            <span class="permission-index">01</span>
+            <div>
+              <h3>Ask every time <span class="outline-badge">DEFAULT</span></h3>
+              <p>Review Sovereign's task plan and apply each file diff manually in the Changes tab.</p>
+            </div>
+            <svg class="icon"><use href="#i-shield" /></svg>
+          </article>
+          <article>
+            <span class="permission-index">02</span>
+            <div>
+              <h3>Auto-apply</h3>
+              <p>Approve plans upfront; changes land on disk only after Sentinel QA + verification pass, with one-click Undo.</p>
+            </div>
+            <svg class="icon"><use href="#i-check" /></svg>
+          </article>
+          <article>
+            <span class="permission-index">03</span>
+            <div>
+              <h3>Full access</h3>
+              <p>Runs start immediately while still honoring project root confinement, worktree checks, and QA rejection stops.</p>
+            </div>
+            <svg class="icon"><use href="#i-next" /></svg>
+          </article>
+        </div>
+      </div>
+
       <div class="section-shell safeguards">
-        <div class="reveal"><span class="small-label">SET THE BOUNDARIES</span><h3>Limits you can see.</h3><p>Configure per-run, per-agent, and monthly spend, token, time, and call caps with 80% warnings and CSV/JSON exports.</p></div>
-        <div class="reveal"><span class="small-label">PERSISTENT PROGRESS</span><h3>Multi-session goals that stick.</h3><p>Track goals in <code>.agent-hq/progress/goals.json</code> and <code>PROGRESS.md</code> with verification-backed checkpoints and <code>/continue</code> or <code>agent-hq run --continue</code>.</p></div>
-        <div class="reveal"><span class="small-label">PLUG-AND-PLAY PACKS</span><h3>Start clean or cherry-pick modules.</h3><p>Begin with zero pre-installed packs and train from scratch, or pick agents, lessons, <code>/commands</code>, and blueprints from <code>.agenthq-pack.json</code> bundles.</p></div>
-        <div class="reveal"><span class="small-label">BUILD PROJECT KNOWLEDGE</span><h3>Lessons that stay with the team.</h3><p>Teach with <code>/remember</code>. Relevant lessons and mentor reflections become context for future tasks in that project.</p></div>
-        <div class="reveal"><span class="small-label">CLI, MCP &amp; OPENAPI</span><h3>Script and build on top.</h3><p>Run missions via <code>agent-hq run</code>, expose 15 tools over <code>agent-hq --mcp</code>, inspect 62 routes in <code>/api/openapi.json</code>, or read offline <code>man</code> pages.</p></div>
-        <div class="reveal"><span class="small-label">ISOLATED VERIFICATION</span><h3>Tested before anything lands.</h3><p>Each worker runs allow-listed verification checks inside a detached Git worktree before QA approval or file application.</p></div>
+        <div class="reveal">
+          <span class="small-label">LOCAL SECRETS</span>
+          <h3>Encrypted at rest.</h3>
+          <p>API keys stay out of browser storage—encrypted with AES-256-GCM and sealed via OS Keychain/Keyring/DPAPI when available. Read <a href="https://github.com/orcalinux/agent-hq/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+        </div>
+        <div class="reveal">
+          <span class="small-label">NO ARBITRARY SHELL</span>
+          <h3>Allow-listed verification.</h3>
+          <p>Agents execute with <code>shell=false</code> against allow-listed commands inside detached worktrees and cannot tamper with <code>.agent-hq/</code> state.</p>
+        </div>
+        <div class="reveal">
+          <span class="small-label">EVIDENCE, NOT HYPE</span>
+          <h3>Published held-out benchmarks.</h3>
+          <p>Inspect raw Python and TypeScript multi-module comparisons, peak memory numbers, and open gaps in <a href="https://github.com/orcalinux/agent-hq/blob/main/docs/competitive-study.md">our study</a>.</p>
+        </div>
       </div>
     </section>
+
+    <!-- Open Source Banner -->
     <section class="open-section section-shell reveal" aria-labelledby="open-title">
       <div class="open-symbol" aria-hidden="true"><svg><use href="#i-code" /></svg></div>
-      <div><p class="eyebrow">OPEN BY DESIGN</p><h2 id="open-title">Your tools.<br />Your machine. <span class="accent-text">Your move.</span></h2><p>Agent HQ runs locally and connects to the providers you choose. Read the code, make it your own, or help shape what comes next.</p></div>
+      <div>
+        <p class="eyebrow">OPEN BY DESIGN</p>
+        <h2 id="open-title">Your models.<br />Your files. <span class="accent-text">Your inspectable runtime.</span></h2>
+        <p>Zero telemetry. Zero vendor lock-in. Audit the backend routes, customize packs, or contribute on GitHub under the MIT license.</p>
+      </div>
       <a class="button" href="https://github.com/orcalinux/agent-hq"><svg class="icon"><use href="#i-github" /></svg>Explore the source<svg class="icon"><use href="#i-arrow" /></svg></a>
-      <span class="license-stamp">MIT<br /><span>LICENSED</span></span>
+      <span class="license-stamp" aria-hidden="true">MIT<br /><span>LICENSED</span></span>
     </section>
+
+    <!-- FAQ -->
     <section id="questions" class="faq-section section-shell" aria-labelledby="faq-title">
-      <div class="reveal"><p class="eyebrow">BEFORE YOU GET STARTED</p><h2 id="faq-title">Good questions.<br /><span class="muted">Straight answers.</span></h2></div>
+      <div class="reveal">
+        <p class="eyebrow">06 / QUESTIONS</p>
+        <h2 id="faq-title">Straight answers.<br /><span class="muted">Zero fine print.</span></h2>
+      </div>
       <div class="faq-list reveal">
-        <details><summary>Do I need several AI subscriptions?<span aria-hidden="true">+</span></summary><p>No. A single supported connection is enough. With multiple connections, Agent HQ can choose models for different task complexities and switch providers if one runs out of quota. You can also choose models manually.</p></details>
-        <details><summary>Is Agent HQ free?<span aria-hidden="true">+</span></summary><p>The application is free and open source under the MIT license. Your model provider's subscription, API charges, and usage limits still apply. You can also connect local models through Ollama.</p></details>
-        <details><summary>Does my code stay on my computer?<span aria-hidden="true">+</span></summary><p>The app and its project memory run locally. When you use a cloud model, the task and relevant code context are sent to that provider. Use a local model if you want model inference on your own machine. Agent HQ also contacts GitHub when checking for updates.</p></details>
-        <details><summary>How do agents get better over time?<span aria-hidden="true">+</span></summary><p>They keep project-specific lessons from your instructions and review feedback. Relevant lessons are included in later prompts; this is persistent context, not model training. Inspect, edit, or remove lessons from the app.</p></details>
-        <details><summary>Can I use a gateway like Magpie?<span aria-hidden="true">+</span></summary><p>Yes. Connect a local Magpie gateway in Connections to use its models and routing groups. It is optional; you can connect supported CLIs, APIs, and Ollama directly.</p></details>
-        <details><summary>What should I know before installing?<span aria-hidden="true">+</span></summary><p>Agent HQ is an evolving project. Installers are not code-signed, so your OS may show a warning. Agents propose file changes and can verify tasks inside isolated per-task Git worktrees using allow-listed commands; they do not have unrestricted shell access. The app's integrated terminal is for you. Gemini CLI has not been verified on the maintainer's machine. See the <a href="https://github.com/orcalinux/agent-hq/blob/main/ROADMAP.md">roadmap</a> for current limitations and planned work.</p></details>
-        <details><summary>Can I share or import trained setups?<span aria-hidden="true">+</span></summary><p>Yes. Zero packs are pre-installed so you can train from scratch, or cherry-pick specific agents, memory lessons, custom slash commands, and goal blueprints from declarative <code>.agenthq-pack.json</code> packs in <strong>Settings &rarr; Modular packs</strong>. Uninstalling a pack removes only its tagged modules while preserving anything you built manually, and exports contain zero secrets or local paths.</p></details>
-        <details><summary>Can I automate Agent HQ from a terminal or MCP client?<span aria-hidden="true">+</span></summary><p>Yes. Use <code>agent-hq run</code> (with <code>--continue</code>, <code>--goal</code>, <code>--worktree</code>, and <code>--verify</code>) for headless execution, <code>agent-hq --mcp</code> for 15 stdio JSON-RPC tools, or <code>agent-hq --serve</code> with the 62-route loopback HTTP/SSE API documented in <code>GET /api/openapi.json</code> and Unix manual pages (<code>man agent-hq</code>, <code>man 7 agent-hq-api</code>).</p></details>
+        <details><summary>Do I need several AI subscriptions?</summary><p>No. One connected provider or signed-in CLI is enough. With multiple providers configured, Agent HQ picks strong models per task complexity and fails over cleanly when a quota runs low.</p></details>
+        <details><summary>Is Agent HQ free?</summary><p>The application is free and open source under the MIT license. Your model provider's subscription, API charges, and usage limits still apply, or you can run local models via Ollama.</p></details>
+        <details><summary>Does my code stay on my computer?</summary><p>The app, secrets, worktrees, progress ledger, and memory run locally. When you choose a cloud model, relevant task prompts and context go to that provider. Switch to Ollama for fully local inference. Desktop builds also check GitHub Releases for updates unless disabled.</p></details>
+        <details><summary>How do agents keep context across long multi-session work?</summary><p>Aside from project lessons taught with <code>/remember</code> (which are injected context, not weight fine-tuning), the Persistent Progress Ledger tracks goals, locked decisions, checkpoints, and verified milestones on disk across restarts and context resets.</p></details>
+        <details><summary>Can I share or import trained agent packs cleanly?</summary><p>Yes. Zero packs are pre-installed by default. Open <strong>Settings &rarr; Modular packs</strong> to cherry-pick agents, lessons, slash commands, or goal blueprints from starter or community <code>.agenthq-pack.json</code> files, export your own setup without secrets, and cleanly uninstall packs by provenance ID.</p></details>
+        <details><summary>Can I automate Agent HQ from CI or external editors?</summary><p>Yes. Use <code>agent-hq run</code> for headless Ask/Plan/Build missions, <code>agent-hq --mcp</code> for 15 stdio MCP tools, or <code>agent-hq --serve</code> with the 62-route HTTP/SSE API documented in <code>GET /api/openapi.json</code> and <code>man 7 agent-hq-api</code>.</p></details>
+        <details><summary>What should I know before installing desktop builds?</summary><p>Installers carry SHA-256 checksums, though installers are not yet code-signed so OS SmartScreen or Gatekeeper prompts may appear. Linux in-app <code>.deb</code>/<code>.rpm</code> updates support <code>systemd-run --user</code> to avoid AppArmor <code>NoNewPrivs</code> blocks. See <a href="https://github.com/orcalinux/agent-hq/blob/main/ROADMAP.md">ROADMAP.md</a> for open items.</p></details>
       </div>
     </section>
+
+    <!-- Download -->
     <section id="download" class="download-section section-shell" aria-labelledby="download-title">
-      <div class="download-heading reveal"><p class="eyebrow">YOUR NEXT BUILD STARTS HERE</p><h2 id="download-title">Give your idea<br /><span class="accent-text">a team.</span></h2><p>Install Agent HQ. Connect a model. Open a project.<br />The first move is yours.</p><a class="release-link" href="https://github.com/orcalinux/agent-hq/releases/latest"><span class="status-dot"></span><span data-release-label>Release builds on GitHub</span><svg class="icon"><use href="#i-arrow" /></svg></a></div>
-      <div class="download-options reveal">
-        <article data-platform="linux"><div class="platform-heading"><span class="platform-code">L /</span><h3>Linux</h3><span class="platform-recommendation" hidden>YOUR SYSTEM</span></div><p>Debian, Ubuntu, Fedora &amp; more</p><div class="platform-links"><a data-asset="deb" href="https://github.com/orcalinux/agent-hq/releases/latest">.deb <svg class="icon"><use href="#i-download" /></svg></a><a data-asset="rpm" href="https://github.com/orcalinux/agent-hq/releases/latest">.rpm <svg class="icon"><use href="#i-download" /></svg></a><a data-asset="appimage" href="https://github.com/orcalinux/agent-hq/releases/latest">AppImage <svg class="icon"><use href="#i-download" /></svg></a></div><span class="platform-architecture">x86_64 / AMD64</span></article>
-        <article data-platform="mac"><div class="platform-heading"><span class="platform-code">M /</span><h3>macOS</h3><span class="platform-recommendation" hidden>YOUR SYSTEM</span></div><p>Choose the build for your Mac</p><div class="platform-links"><a data-asset="mac-arm" href="https://github.com/orcalinux/agent-hq/releases/latest">Apple silicon <svg class="icon"><use href="#i-download" /></svg></a><a data-asset="mac-intel" href="https://github.com/orcalinux/agent-hq/releases/latest">Intel <svg class="icon"><use href="#i-download" /></svg></a></div><span class="platform-architecture">.dmg installers</span></article>
-        <article data-platform="windows"><div class="platform-heading"><span class="platform-code">W /</span><h3>Windows</h3><span class="platform-recommendation" hidden>YOUR SYSTEM</span></div><p>A familiar desktop installer</p><div class="platform-links"><a data-asset="windows" href="https://github.com/orcalinux/agent-hq/releases/latest">Download .exe <svg class="icon"><use href="#i-download" /></svg></a></div><span class="platform-architecture">x64</span></article>
+      <div class="download-heading reveal">
+        <p class="eyebrow">07 / DOWNLOAD DESKTOP APP</p>
+        <h2 id="download-title">Give your repo<br /><span class="accent-text">a coordinated team.</span></h2>
+        <p>Install the desktop app for Linux, macOS, or Windows, or run from source via Node.js 22+.</p>
+        <a class="release-link" href="https://github.com/orcalinux/agent-hq/releases/latest">
+          <span class="status-dot"></span>
+          <span data-release-label>Release builds on GitHub</span>
+          <svg class="icon"><use href="#i-arrow" /></svg>
+        </a>
       </div>
-      <div class="download-notes"><p id="download-note" role="status">Download links open GitHub Releases. Installers are not code-signed; your OS may show a warning.</p><div class="release-resources"><a href="https://github.com/orcalinux/agent-hq/releases/latest">All builds<svg class="icon"><use href="#i-arrow" /></svg></a><a href="https://github.com/orcalinux/agent-hq/releases/latest" data-checksums>SHA-256 checksums<svg class="icon"><use href="#i-arrow" /></svg></a></div></div>
-      <p class="getting-started">New here? <a href="https://github.com/orcalinux/agent-hq#quick-start">Follow the setup guide<svg class="icon"><use href="#i-next" /></svg></a></p>
+
+      <div class="download-options reveal">
+        <article data-platform="linux">
+          <div class="platform-heading">
+            <span class="platform-code">L /</span>
+            <h3>Linux</h3>
+            <span class="platform-recommendation" hidden>YOUR SYSTEM</span>
+          </div>
+          <p>Debian, Ubuntu, Fedora &amp; AppImage · includes man pages</p>
+          <div class="platform-links">
+            <a data-asset="deb" href="https://github.com/orcalinux/agent-hq/releases/latest">.deb <svg class="icon"><use href="#i-download" /></svg></a>
+            <a data-asset="rpm" href="https://github.com/orcalinux/agent-hq/releases/latest">.rpm <svg class="icon"><use href="#i-download" /></svg></a>
+            <a data-asset="appimage" href="https://github.com/orcalinux/agent-hq/releases/latest">AppImage <svg class="icon"><use href="#i-download" /></svg></a>
+          </div>
+          <span class="platform-architecture">x86_64 / AMD64</span>
+        </article>
+
+        <article data-platform="mac">
+          <div class="platform-heading">
+            <span class="platform-code">M /</span>
+            <h3>macOS</h3>
+            <span class="platform-recommendation" hidden>YOUR SYSTEM</span>
+          </div>
+          <p>Native Apple silicon and Intel disk images</p>
+          <div class="platform-links">
+            <a data-asset="mac-arm" href="https://github.com/orcalinux/agent-hq/releases/latest">Apple silicon <svg class="icon"><use href="#i-download" /></svg></a>
+            <a data-asset="mac-intel" href="https://github.com/orcalinux/agent-hq/releases/latest">Intel <svg class="icon"><use href="#i-download" /></svg></a>
+          </div>
+          <span class="platform-architecture">.dmg installers</span>
+        </article>
+
+        <article data-platform="windows">
+          <div class="platform-heading">
+            <span class="platform-code">W /</span>
+            <h3>Windows</h3>
+            <span class="platform-recommendation" hidden>YOUR SYSTEM</span>
+          </div>
+          <p>Desktop installer with tray and integrated shell support</p>
+          <div class="platform-links">
+            <a data-asset="windows" href="https://github.com/orcalinux/agent-hq/releases/latest">Download .exe <svg class="icon"><use href="#i-download" /></svg></a>
+          </div>
+          <span class="platform-architecture">x64</span>
+        </article>
+      </div>
+
+      <div class="download-notes">
+        <p id="download-note" role="status">Download links open GitHub Releases. Installers are not code-signed; your OS may show a warning.</p>
+        <div class="release-resources">
+          <a href="https://github.com/orcalinux/agent-hq/releases/latest">All builds<svg class="icon"><use href="#i-arrow" /></svg></a>
+          <a href="https://github.com/orcalinux/agent-hq/releases/latest" data-checksums>SHA-256 checksums<svg class="icon"><use href="#i-arrow" /></svg></a>
+        </div>
+      </div>
+
+      <p class="getting-started">Prefer source? <a href="https://github.com/orcalinux/agent-hq#quick-start">Follow the quick start &amp; CLI guide<svg class="icon"><use href="#i-next" /></svg></a></p>
     </section>
   </main>
+
   <footer class="section-shell">
-    <div class="footer-top"><a class="brand" href="#top"><img src="assets/icon.png" alt="" width="28" height="28" />Agent HQ<span class="brand-mark">/</span></a><p>A command center for the way you want to build.</p><a class="text-link" href="#top">Back to top<svg class="icon"><use href="#i-arrow" /></svg></a></div>
-    <div class="footer-bottom"><span>© 2026 Agent HQ contributors · MIT licensed</span><nav aria-label="Footer"><a href="https://github.com/orcalinux/agent-hq/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/orcalinux/agent-hq/blob/main/docs/cli-and-api.md">CLI &amp; API</a><a href="https://github.com/orcalinux/agent-hq/blob/main/SECURITY.md">Security</a><a href="https://github.com/orcalinux/agent-hq/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/orcalinux/agent-hq/blob/main/LICENSE">License</a></nav></div>
-    <p class="privacy-note">No cookies. No analytics. Download links are resolved through GitHub's public release API.</p>
+    <div class="footer-top">
+      <a class="brand" href="#top">
+        <img src="assets/icon.png" alt="" width="28" height="28" />
+        Agent HQ<span class="brand-mark">/</span>
+      </a>
+      <p>Precision studio for coordinated AI coding teams.</p>
+      <a class="text-link" href="#top">Back to top<svg class="icon"><use href="#i-arrow" /></svg></a>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 Agent HQ contributors · MIT licensed</span>
+      <nav aria-label="Footer">
+        <a href="https://github.com/orcalinux/agent-hq/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/orcalinux/agent-hq/blob/main/docs/cli-and-api.md">CLI &amp; API</a>
+        <a href="https://github.com/orcalinux/agent-hq/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/orcalinux/agent-hq/blob/main/CONTRIBUTING.md">Contribute</a>
+        <a href="https://github.com/orcalinux/agent-hq/blob/main/LICENSE">License</a>
+      </nav>
+    </div>
+    <p class="privacy-note">No cookies. No analytics. Release download metadata is fetched directly from GitHub's public API.</p>
   </footer>
-  <dialog id="screenshot-dialog" aria-label="Expanded application screenshot"><div class="lightbox-toolbar"><span id="lightbox-title">Workspace</span><a class="original-shot" href="assets/workspace.png" target="_blank" rel="noopener">Open full image<svg class="icon"><use href="#i-arrow" /></svg></a><button class="icon-button" aria-label="Close screenshot"><svg class="icon"><use href="#i-close" /></svg></button></div><img width="1600" height="960" alt="" /></dialog>
+
+  <dialog id="screenshot-dialog" closedby="any" aria-labelledby="lightbox-title">
+    <div class="lightbox-toolbar">
+      <span id="lightbox-title">Agent HQ / workspace</span>
+      <a class="original-shot" href="assets/workspace.png" target="_blank" rel="noopener">Open full image<svg class="icon"><use href="#i-arrow" /></svg></a>
+      <button type="button" class="icon-button" aria-label="Close screenshot"><svg class="icon"><use href="#i-close" /></svg></button>
+    </div>
+    <img width="1600" height="960" alt="" />
+  </dialog>
 </body>
 </html>

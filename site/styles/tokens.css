@@ -1,0 +1,243 @@
+@layer tokens, base, layout, components, sections, overrides;
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Typography & Fluid Scale (max / min <= 2.5x for 200% zoom WCAG 1.4.4 compliance) */
+    --sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", monospace;
+
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-base: 1rem;
+    --text-lg: 1.125rem;
+    --text-h1: clamp(2.35rem, 1.45rem + 3.1vw, 4.65rem);
+    --text-h2: clamp(1.75rem, 1.25rem + 1.8vw, 3rem);
+    --text-cta: clamp(2rem, 1.35rem + 2.6vw, 4.1rem);
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --duration-fast: 150ms;
+    --duration-med: 260ms;
+
+    /* Radii & Layout */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --shell-max: 1220px;
+
+    /* Light Palette Tokens */
+    --bg-light: #f6f8fc;
+    --bg-elevated-light: #ffffff;
+    --bg-recessed-light: #ebf0f7;
+    --bg-chrome-light: rgba(246, 248, 252, 0.86);
+    --line-light: rgba(15, 23, 42, 0.11);
+    --line-strong-light: rgba(15, 23, 42, 0.24);
+    --fg-light: #0d1421;
+    --fg-muted-light: #47546b;
+    --fg-subtle-light: #5c6a82;
+    --accent-light: #1e5fd6;
+    --accent-strong-light: #164bb0;
+    --accent-contrast-light: #ffffff;
+    --accent-soft-light: rgba(30, 95, 214, 0.11);
+    --green-light: #15803d;
+    --green-soft-light: rgba(21, 128, 61, 0.12);
+    --amber-light: #b45309;
+    --amber-soft-light: rgba(180, 83, 9, 0.12);
+    --purple-light: #6d28d9;
+    --purple-soft-light: rgba(109, 40, 217, 0.11);
+    --grid-dot-light: rgba(15, 23, 42, 0.08);
+    --glow-light: rgba(30, 95, 214, 0.09);
+    --shadow-card-light: 0 10px 30px -16px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.06);
+    --shadow-stage-light: 0 24px 64px -24px rgba(15, 23, 42, 0.18);
+    --scrollbar-track-light: #e5ebf3;
+    --scrollbar-thumb-light: #7c8aa1;
+
+    /* Dark Palette Tokens (Precision Obsidian Studio) */
+    --bg-dark: #080a0f;
+    --bg-elevated-dark: #0f131c;
+    --bg-recessed-dark: #141925;
+    --bg-chrome-dark: rgba(8, 10, 15, 0.84);
+    --line-dark: rgba(148, 163, 184, 0.15);
+    --line-strong-dark: rgba(148, 163, 184, 0.30);
+    --fg-dark: #f2f5fa;
+    --fg-muted-dark: #9eaabf;
+    --fg-subtle-dark: #8695ad;
+    --accent-dark: #7db2ff;
+    --accent-strong-dark: #a6cbff;
+    --accent-contrast-dark: #091322;
+    --accent-soft-dark: rgba(125, 178, 255, 0.13);
+    --green-dark: #6ee7b7;
+    --green-soft-dark: rgba(110, 231, 183, 0.14);
+    --amber-dark: #fcd34d;
+    --amber-soft-dark: rgba(252, 211, 77, 0.13);
+    --purple-dark: #c4b5fd;
+    --purple-soft-dark: rgba(196, 181, 253, 0.13);
+    --grid-dot-dark: rgba(148, 163, 184, 0.12);
+    --glow-dark: rgba(102, 160, 255, 0.14);
+    --shadow-card-dark: 0 18px 48px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --shadow-stage-dark: 0 32px 90px -28px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --scrollbar-track-dark: #111620;
+    --scrollbar-thumb-dark: #4e5c73;
+
+    /* Light-mode baseline fallback before light-dark() / prefers-color-scheme */
+    --bg: var(--bg-light);
+    --bg-elevated: var(--bg-elevated-light);
+    --bg-recessed: var(--bg-recessed-light);
+    --bg-chrome: var(--bg-chrome-light);
+    --line: var(--line-light);
+    --line-strong: var(--line-strong-light);
+    --fg: var(--fg-light);
+    --fg-muted: var(--fg-muted-light);
+    --fg-subtle: var(--fg-subtle-light);
+    --accent: var(--accent-light);
+    --accent-strong: var(--accent-strong-light);
+    --accent-contrast: var(--accent-contrast-light);
+    --accent-soft: var(--accent-soft-light);
+    --green: var(--green-light);
+    --green-soft: var(--green-soft-light);
+    --amber: var(--amber-light);
+    --amber-soft: var(--amber-soft-light);
+    --purple: var(--purple-light);
+    --purple-soft: var(--purple-soft-light);
+    --grid-dot: var(--grid-dot-light);
+    --glow: var(--glow-light);
+    --shadow-card: var(--shadow-card-light);
+    --shadow-stage: var(--shadow-stage-light);
+    --scrollbar-track: var(--scrollbar-track-light);
+    --scrollbar-thumb: var(--scrollbar-thumb-light);
+
+    @media (prefers-color-scheme: dark) {
+      --bg: var(--bg-dark);
+      --bg-elevated: var(--bg-elevated-dark);
+      --bg-recessed: var(--bg-recessed-dark);
+      --bg-chrome: var(--bg-chrome-dark);
+      --line: var(--line-dark);
+      --line-strong: var(--line-strong-dark);
+      --fg: var(--fg-dark);
+      --fg-muted: var(--fg-muted-dark);
+      --fg-subtle: var(--fg-subtle-dark);
+      --accent: var(--accent-dark);
+      --accent-strong: var(--accent-strong-dark);
+      --accent-contrast: var(--accent-contrast-dark);
+      --accent-soft: var(--accent-soft-dark);
+      --green: var(--green-dark);
+      --green-soft: var(--green-soft-dark);
+      --amber: var(--amber-dark);
+      --amber-soft: var(--amber-soft-dark);
+      --purple: var(--purple-dark);
+      --purple-soft: var(--purple-soft-dark);
+      --grid-dot: var(--grid-dot-dark);
+      --glow: var(--glow-dark);
+      --shadow-card: var(--shadow-card-dark);
+      --shadow-stage: var(--shadow-stage-dark);
+      --scrollbar-track: var(--scrollbar-track-dark);
+      --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    }
+  }
+
+  /* Map <meta name="color-scheme"> override back to root CSS color-scheme and fallback tokens */
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+    --bg: var(--bg-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --bg-recessed: var(--bg-recessed-dark);
+    --bg-chrome: var(--bg-chrome-dark);
+    --line: var(--line-dark);
+    --line-strong: var(--line-strong-dark);
+    --fg: var(--fg-dark);
+    --fg-muted: var(--fg-muted-dark);
+    --fg-subtle: var(--fg-subtle-dark);
+    --accent: var(--accent-dark);
+    --accent-strong: var(--accent-strong-dark);
+    --accent-contrast: var(--accent-contrast-dark);
+    --accent-soft: var(--accent-soft-dark);
+    --green: var(--green-dark);
+    --green-soft: var(--green-soft-dark);
+    --amber: var(--amber-dark);
+    --amber-soft: var(--amber-soft-dark);
+    --purple: var(--purple-dark);
+    --purple-soft: var(--purple-soft-dark);
+    --grid-dot: var(--grid-dot-dark);
+    --glow: var(--glow-dark);
+    --shadow-card: var(--shadow-card-dark);
+    --shadow-stage: var(--shadow-stage-dark);
+    --scrollbar-track: var(--scrollbar-track-dark);
+    --scrollbar-thumb: var(--scrollbar-thumb-dark);
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+    --bg: var(--bg-light);
+    --bg-elevated: var(--bg-elevated-light);
+    --bg-recessed: var(--bg-recessed-light);
+    --bg-chrome: var(--bg-chrome-light);
+    --line: var(--line-light);
+    --line-strong: var(--line-strong-light);
+    --fg: var(--fg-light);
+    --fg-muted: var(--fg-muted-light);
+    --fg-subtle: var(--fg-subtle-light);
+    --accent: var(--accent-light);
+    --accent-strong: var(--accent-strong-light);
+    --accent-contrast: var(--accent-contrast-light);
+    --accent-soft: var(--accent-soft-light);
+    --green: var(--green-light);
+    --green-soft: var(--green-soft-light);
+    --amber: var(--amber-light);
+    --amber-soft: var(--amber-soft-light);
+    --purple: var(--purple-light);
+    --purple-soft: var(--purple-soft-light);
+    --grid-dot: var(--grid-dot-light);
+    --glow: var(--glow-light);
+    --shadow-card: var(--shadow-card-light);
+    --shadow-stage: var(--shadow-stage-light);
+    --scrollbar-track: var(--scrollbar-track-light);
+    --scrollbar-thumb: var(--scrollbar-thumb-light);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    :root,
+    :root:has(> head > meta[name="color-scheme"][content="dark"]),
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      --bg: light-dark(var(--bg-light), var(--bg-dark));
+      --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+      --bg-recessed: light-dark(var(--bg-recessed-light), var(--bg-recessed-dark));
+      --bg-chrome: light-dark(var(--bg-chrome-light), var(--bg-chrome-dark));
+      --line: light-dark(var(--line-light), var(--line-dark));
+      --line-strong: light-dark(var(--line-strong-light), var(--line-strong-dark));
+      --fg: light-dark(var(--fg-light), var(--fg-dark));
+      --fg-muted: light-dark(var(--fg-muted-light), var(--fg-muted-dark));
+      --fg-subtle: light-dark(var(--fg-subtle-light), var(--fg-subtle-dark));
+      --accent: light-dark(var(--accent-light), var(--accent-dark));
+      --accent-strong: light-dark(var(--accent-strong-light), var(--accent-strong-dark));
+      --accent-contrast: light-dark(var(--accent-contrast-light), var(--accent-contrast-dark));
+      --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+      --green: light-dark(var(--green-light), var(--green-dark));
+      --green-soft: light-dark(var(--green-soft-light), var(--green-soft-dark));
+      --amber: light-dark(var(--amber-light), var(--amber-dark));
+      --amber-soft: light-dark(var(--amber-soft-light), var(--amber-soft-dark));
+      --purple: light-dark(var(--purple-light), var(--purple-dark));
+      --purple-soft: light-dark(var(--purple-soft-light), var(--purple-soft-dark));
+      --grid-dot: light-dark(var(--grid-dot-light), var(--grid-dot-dark));
+      --glow: light-dark(var(--glow-light), var(--glow-dark));
+      --shadow-card: light-dark(var(--shadow-card-light), var(--shadow-card-dark));
+      --shadow-stage: light-dark(var(--shadow-stage-light), var(--shadow-stage-dark));
+      --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
+      --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    }
+  }
+}
