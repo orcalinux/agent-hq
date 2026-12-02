@@ -42,6 +42,7 @@ import { clearJournal, loadJournal, saveJournal } from './runJournal';
 import { checkAgentUpdates } from './agentUpdates';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
 import { callComputer, computerStatus, computerTools, setComputerAccess } from './computerUse';
+import { buildOpenApiSpec } from './openapi';
 
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -199,6 +200,10 @@ type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<
 const routes: Record<string, Handler> = {
   'GET /api/health': async (_req, res) => {
     send(res, 200, { ok: true, workspace: getWorkspaceRoot(), time: Date.now() });
+  },
+
+  'GET /api/openapi.json': async (_req, res) => {
+    send(res, 200, buildOpenApiSpec());
   },
 
   'GET /api/runs/journal': async (_req, res) => {

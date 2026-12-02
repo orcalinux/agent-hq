@@ -16,6 +16,26 @@ agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding age
 .IR DIR ]
 .br
 .B agent-hq
+.B run
+.I PROMPT
+.RB [ \-\-mode
+.IR ask | plan | build ]
+.RB [ \-\-model
+.IR REF ]
+.RB [ \-\-verify
+.IR CMD ]
+.RB [ \-\-apply ]
+.RB [ \-\-worktree ]
+.RB [ \-\-json ]
+.RB [ \-w
+.IR DIR ]
+.br
+.B agent-hq
+.BR mcp | \-\-mcp
+.RB [ \-w
+.IR DIR ]
+.br
+.B agent-hq
 .B \-\-man
 .RI [ 1 | 5 | 7 | cli | config | api ]
 .br
@@ -120,6 +140,60 @@ emit startup metadata as a single JSON line containing
 .BR workspace ,
 and
 .BR version .
+With
+.BR run ,
+print the complete structured JSON result instead of plain text.
+.TP
+.BR mcp ", " \-\-mcp
+Start a zero-dependency JSON-RPC 2.0 Model Context Protocol (MCP) server over
+standard input/output (protocol version
+.BR 2024-11-05 ),
+exposing workspace, allow-listed execution, project memory, worker worktree
+staging/verification, model discovery, and headless prompt tools.
+.TP
+.BR run " " \fIPROMPT\fR
+Execute a single prompt or orchestrated multi-task mission headlessly without
+starting Chromium or the desktop window.
+.TP
+.BI \-\-mode " ask|plan|build"
+Execution mode for
+.BR run :
+.B ask
+(default, single answer),
+.B plan
+(strict JSON task plan), or
+.B build
+(plan + dependency-wave task execution + optional worktree verification and apply).
+.TP
+.BI \-\-model " PROVIDER:MODEL"
+Explicit model reference (for example
+.IR anthropic:claude-sonnet-4-5 )
+used by
+.BR run .
+When omitted, Agent HQ chooses the first available connected model.
+.TP
+.BI \-\-verify " CMD"
+Allow-listed command (for example
+.IR "npm test" )
+run inside an isolated detached Git worktree candidate before applying edits in
+headless
+.B build
+mode.
+.TP
+.B \-\-apply
+In headless
+.B build
+mode, write clean non-conflicting file edits into the active workspace only after
+all tasks succeed and optional
+.B \-\-verify
+exits with status 0.
+.TP
+.B \-\-worktree
+Force detached Git worktree staging during headless
+.B build
+mode even when
+.B \-\-verify
+is not specified.
 .TP
 .BR \-\-man " [" \fITOPIC\fR ]
 Display a manual page and exit.

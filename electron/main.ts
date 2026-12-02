@@ -143,6 +143,44 @@ async function startHeadlessServe(): Promise<void> {
   }
 }
 
+async function startHeadlessMcp(): Promise<void> {
+  if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
+  process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  try {
+    const { startMcpStdioServer } = await import('../server/mcp');
+    await startMcpStdioServer({ version: app.getVersion(), workspace: cli.workspace });
+    app.exit(0);
+  } catch (err) {
+    process.stderr.write(`agent-hq mcp error: ${(err as Error).message}\n`);
+    app.exit(1);
+  }
+}
+
+async function startHeadlessRun(): Promise<void> {
+  if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
+  process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  try {
+    const { formatHeadlessRunText, runHeadlessMission } = await import('../server/headlessRun');
+    const result = await runHeadlessMission({
+      prompt: cli.prompt ?? '',
+      mode: cli.mode,
+      model: cli.model,
+      workspace: cli.workspace,
+      verify: cli.verify,
+      apply: cli.apply,
+      worktree: cli.worktree,
+      onProgress: cli.json ? undefined : (line) => process.stderr.write(`${line}\n`),
+    });
+    if (cli.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    else process.stdout.write(formatHeadlessRunText(result));
+    app.exit(result.ok ? 0 : 1);
+  } catch (err) {
+    if (cli.json) process.stdout.write(`${JSON.stringify({ ok: false, error: (err as Error).message })}\n`);
+    else process.stderr.write(`agent-hq run failed: ${(err as Error).message}\n`);
+    app.exit(1);
+  }
+}
+
 if (cli.error) {
   process.stderr.write(`agent-hq: ${cli.error}\n`);
   process.exit(2);
@@ -156,6 +194,10 @@ if (cli.error) {
   displayManPage(cli.manTopic ?? '1');
 } else if (cli.action === 'serve') {
   void startHeadlessServe();
+} else if (cli.action === 'mcp') {
+  void startHeadlessMcp();
+} else if (cli.action === 'run') {
+  void startHeadlessRun();
 } else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

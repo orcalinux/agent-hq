@@ -1,0 +1,494 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface QueryParamSpec {
+  name: string;
+  required?: boolean;
+  description: string;
+  schema: Record<string, unknown>;
+}
+
+interface RouteSpec {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  path: string;
+  tag: string;
+  summary: string;
+  description?: string;
+  query?: QueryParamSpec[];
+  requestBody?: {
+    required?: boolean;
+    contentType?: string;
+    properties: Record<string, Record<string, unknown>>;
+    requiredProps?: string[];
+  };
+  responseContentType?: string;
+  responseDescription?: string;
+}
+
+const COMMON_ERRORS: Record<string, { description: string }> = {
+  '400': { description: 'Invalid request payload or parameters.' },
+  '403': { description: 'Request rejected by loopback or path/security policy.' },
+  '404': { description: 'Requested route or resource was not found.' },
+  '409': { description: 'Conflicting runtime or workspace state.' },
+  '413': { description: 'Payload exceeds maximum allowed size.' },
+  '415': { description: 'Unsupported media type (JSON expected).' },
+};
+
+const JSON_OBJECT = { type: 'object', additionalProperties: true };
+
+const ROUTE_SPECS: RouteSpec[] = [
+  // Health & Schema
+  { method: 'GET', path: '/api/health', tag: 'Health', summary: 'Check server liveness and active workspace root' },
+  { method: 'GET', path: '/api/openapi.json', tag: 'Health', summary: 'Retrieve OpenAPI 3.1.0 specification for all API endpoints' },
+
+  // Run Journal
+  { method: 'GET', path: '/api/runs/journal', tag: 'Run Journal', summary: 'Load the persisted run journal for the active workspace' },
+  {
+    method: 'PUT',
+    path: '/api/runs/journal',
+    tag: 'Run Journal',
+    summary: 'Save or update the active workspace run journal',
+    requestBody: { required: true, requiredProps: ['mission'], properties: { mission: JSON_OBJECT } },
+  },
+  { method: 'DELETE', path: '/api/runs/journal', tag: 'Run Journal', summary: 'Delete the persisted run journal for the active workspace' },
+
+  // Connections & Models
+  { method: 'GET', path: '/api/connections', tag: 'Connections & Models', summary: 'List supported providers, masked credentials, and discovered models' },
+  { method: 'GET', path: '/api/connections/detect', tag: 'Connections & Models', summary: 'Probe local CLIs, Ollama, Magpie gateway, and install guides' },
+  {
+    method: 'POST',
+    path: '/api/connections/test',
+    tag: 'Connections & Models',
+    summary: 'Verify provider credentials or endpoint without persisting config',
+    requestBody: {
+      required: true,
+      requiredProps: ['providerId', 'method'],
+      properties: {
+        providerId: { type: 'string' },
+        method: { type: 'string', enum: ['api_key', 'env_key', 'local_endpoint', 'cli'] },
+        apiKey: { type: 'string' },
+        endpointUrl: { type: 'string' },
+      },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/connections/connect',
+    tag: 'Connections & Models',
+    summary: 'Verify and store a provider connection',
+    requestBody: {
+      required: true,
+      requiredProps: ['providerId', 'method'],
+      properties: {
+        providerId: { type: 'string' },
+        method: { type: 'string', enum: ['api_key', 'env_key', 'local_endpoint', 'cli'] },
+        apiKey: { type: 'string' },
+        endpointUrl: { type: 'string' },
+      },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/connections/disconnect',
+    tag: 'Connections & Models',
+    summary: 'Remove stored credentials for a provider',
+    requestBody: { required: true, requiredProps: ['providerId'], properties: { providerId: { type: 'string' } } },
+  },
+  { method: 'POST', path: '/api/models/rescan', tag: 'Connections & Models', summary: 'Rescan available models across connected providers' },
+  {
+    method: 'POST',
+    path: '/api/connections/refresh',
+    tag: 'Connections & Models',
+    summary: 'Refresh model list and status for a single connected provider',
+    requestBody: { required: true, requiredProps: ['providerId'], properties: { providerId: { type: 'string' } } },
+  },
+
+  // Chat
+  {
+    method: 'POST',
+    path: '/api/chat',
+    tag: 'Chat',
+    summary: 'Stream a model completion as Server-Sent Events (SSE)',
+    responseContentType: 'text/event-stream',
+    responseDescription: 'SSE stream of start, delta, done, and error events',
+    requestBody: {
+      required: true,
+      requiredProps: ['model', 'messages'],
+      properties: {
+        model: { type: 'string', description: 'Model reference in <providerId>:<modelId> form' },
+        system: { type: 'string' },
+        maxTokens: { type: 'integer' },
+        messages: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['role', 'content'],
+            properties: {
+              role: { type: 'string', enum: ['user', 'assistant'] },
+              content: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
+
+  // Agents
+  { method: 'GET', path: '/api/agents/updates', tag: 'Agents', summary: 'Check agent runtime and CLI update availability' },
+
+  // Computer Use
+  { method: 'GET', path: '/api/computer/status', tag: 'Computer Use', summary: 'Get desktop automation permission mode and driver availability' },
+  {
+    method: 'PUT',
+    path: '/api/computer/access',
+    tag: 'Computer Use',
+    summary: 'Set desktop automation access level (off, read, or control)',
+    requestBody: { required: true, requiredProps: ['access'], properties: { access: { type: 'string', enum: ['off', 'read', 'control'] } } },
+  },
+  { method: 'GET', path: '/api/computer/tools', tag: 'Computer Use', summary: 'List available desktop automation tools' },
+  {
+    method: 'POST',
+    path: '/api/computer/call',
+    tag: 'Computer Use',
+    summary: 'Invoke a desktop automation tool',
+    requestBody: { required: true, requiredProps: ['name'], properties: { name: { type: 'string' }, arguments: JSON_OBJECT } },
+  },
+
+  // Workers
+  { method: 'GET', path: '/api/workers/settings', tag: 'Workers', summary: 'Read worker isolation setting (worktree or proposals)' },
+  {
+    method: 'PUT',
+    path: '/api/workers/settings',
+    tag: 'Workers',
+    summary: 'Update worker isolation setting (worktree or proposals)',
+    requestBody: { required: true, requiredProps: ['isolation'], properties: { isolation: { type: 'string', enum: ['worktree', 'proposals'] } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/workers/stage',
+    tag: 'Workers',
+    summary: 'Stage proposed files in an isolated detached Git worktree',
+    requestBody: {
+      required: true,
+      requiredProps: ['runId', 'taskId', 'attempt', 'files'],
+      properties: {
+        runId: { type: 'string' },
+        taskId: { type: 'string' },
+        attempt: { type: 'integer' },
+        files: {
+          type: 'array',
+          items: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: 'string' } } },
+        },
+      },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/workers/verify',
+    tag: 'Workers',
+    summary: 'Execute an allow-listed verification command inside a staged worker worktree',
+    requestBody: {
+      required: true,
+      requiredProps: ['worktreePath', 'command'],
+      properties: {
+        worktreePath: { type: 'string' },
+        command: { type: 'string' },
+        timeoutMs: { type: 'integer' },
+      },
+    },
+  },
+
+  // Magpie
+  { method: 'GET', path: '/api/magpie/quotas', tag: 'Magpie', summary: 'Query quota and failover status from the local Magpie gateway' },
+  {
+    method: 'POST',
+    path: '/api/magpie/groups',
+    tag: 'Magpie',
+    summary: 'Synchronize Agent HQ managed routing groups with Magpie',
+    requestBody: { required: true, requiredProps: ['groups'], properties: { groups: { type: 'array', items: JSON_OBJECT } } },
+  },
+  { method: 'POST', path: '/api/magpie/groups/remove', tag: 'Magpie', summary: 'Remove Agent HQ managed routing groups from Magpie' },
+
+  // Terminal
+  { method: 'GET', path: '/api/terminal/sessions', tag: 'Terminal', summary: 'List open integrated PTY terminal sessions' },
+  {
+    method: 'POST',
+    path: '/api/terminal/sessions',
+    tag: 'Terminal',
+    summary: 'Spawn a new PTY terminal session inside the active workspace',
+    requestBody: { properties: { cols: { type: 'integer' }, rows: { type: 'integer' } } },
+  },
+  {
+    method: 'GET',
+    path: '/api/terminal/stream',
+    tag: 'Terminal',
+    summary: 'Attach to live PTY terminal output via SSE',
+    responseContentType: 'text/event-stream',
+    query: [{ name: 'id', required: true, description: 'Terminal session ID', schema: { type: 'string' } }],
+  },
+  {
+    method: 'POST',
+    path: '/api/terminal/input',
+    tag: 'Terminal',
+    summary: 'Send UTF-8 input to an active PTY terminal session',
+    requestBody: { required: true, requiredProps: ['id', 'data'], properties: { id: { type: 'string' }, data: { type: 'string' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/terminal/resize',
+    tag: 'Terminal',
+    summary: 'Resize a PTY terminal session',
+    requestBody: { required: true, requiredProps: ['id', 'cols', 'rows'], properties: { id: { type: 'string' }, cols: { type: 'integer' }, rows: { type: 'integer' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/terminal/close',
+    tag: 'Terminal',
+    summary: 'Close a PTY terminal session',
+    requestBody: { required: true, requiredProps: ['id'], properties: { id: { type: 'string' } } },
+  },
+
+  // Memory
+  {
+    method: 'GET',
+    path: '/api/memory',
+    tag: 'Memory',
+    summary: 'List stored project memory lessons',
+    query: [{ name: 'agentId', description: 'Optional agent ID filter (plus shared team lessons)', schema: { type: 'string' } }],
+  },
+  { method: 'GET', path: '/api/memory/status', tag: 'Memory', summary: 'Inspect keyword vs hybrid Ollama embedding status' },
+  {
+    method: 'POST',
+    path: '/api/memory/lessons',
+    tag: 'Memory',
+    summary: 'Add or reinforce project memory lessons',
+    requestBody: { required: true, requiredProps: ['lessons'], properties: { lessons: { type: 'array', items: JSON_OBJECT } } },
+  },
+  {
+    method: 'PATCH',
+    path: '/api/memory/lesson',
+    tag: 'Memory',
+    summary: 'Update an existing project memory lesson',
+    requestBody: { required: true, requiredProps: ['id', 'patch'], properties: { id: { type: 'string' }, patch: JSON_OBJECT } },
+  },
+  {
+    method: 'DELETE',
+    path: '/api/memory/lesson',
+    tag: 'Memory',
+    summary: 'Delete a lesson from project memory',
+    requestBody: { required: true, requiredProps: ['id'], properties: { id: { type: 'string' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/memory/search',
+    tag: 'Memory',
+    summary: 'Search lessons using BM25 + optional embedding similarity',
+    requestBody: { required: true, requiredProps: ['query'], properties: { query: { type: 'string' }, agentId: { type: 'string' }, limit: { type: 'integer' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/memory/context',
+    tag: 'Memory',
+    summary: 'Select highest-value lessons for an agent within a character budget',
+    requestBody: { required: true, requiredProps: ['agentId'], properties: { agentId: { type: 'string' }, query: { type: 'string' }, budgetChars: { type: 'integer' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/memory/embedding',
+    tag: 'Memory',
+    summary: 'Configure Ollama embedding model for hybrid memory search',
+    requestBody: { required: true, properties: { model: { type: 'string' } } },
+  },
+  { method: 'POST', path: '/api/memory/reindex', tag: 'Memory', summary: 'Recompute lesson embeddings using the configured Ollama model' },
+  {
+    method: 'POST',
+    path: '/api/memory/embedding/pull',
+    tag: 'Memory',
+    summary: 'Pull an Ollama embedding model with SSE progress updates',
+    responseContentType: 'text/event-stream',
+    requestBody: { required: true, requiredProps: ['model'], properties: { model: { type: 'string' } } },
+  },
+
+  // Workspace
+  { method: 'GET', path: '/api/workspace', tag: 'Workspace', summary: 'Get active workspace root, name, env lock state, and recent list' },
+  {
+    method: 'POST',
+    path: '/api/workspace/root',
+    tag: 'Workspace',
+    summary: 'Switch the active workspace directory (unless locked by AGENT_HQ_WORKSPACE)',
+    requestBody: { required: true, requiredProps: ['path'], properties: { path: { type: 'string' } } },
+  },
+  {
+    method: 'GET',
+    path: '/api/fs/browse',
+    tag: 'Workspace',
+    summary: 'Browse directories on the local host for selecting a workspace',
+    query: [
+      { name: 'path', description: 'Starting directory (defaults to home directory)', schema: { type: 'string' } },
+      { name: 'hidden', description: 'Pass 1 to include hidden dotfiles', schema: { type: 'string' } },
+    ],
+  },
+  {
+    method: 'POST',
+    path: '/api/workspace/create',
+    tag: 'Workspace',
+    summary: 'Create a new workspace directory and optional Git repo / README',
+    requestBody: {
+      required: true,
+      requiredProps: ['name'],
+      properties: { name: { type: 'string' }, parent: { type: 'string' }, gitInit: { type: 'boolean' }, description: { type: 'string' } },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/workspace/clone',
+    tag: 'Workspace',
+    summary: 'Clone a repository into a local workspace directory',
+    requestBody: {
+      required: true,
+      requiredProps: ['url'],
+      properties: { url: { type: 'string' }, parent: { type: 'string' }, name: { type: 'string' } },
+    },
+  },
+  { method: 'GET', path: '/api/workspace/files', tag: 'Workspace', summary: 'List tracked and workspace files recursively' },
+  {
+    method: 'GET',
+    path: '/api/workspace/file',
+    tag: 'Workspace',
+    summary: 'Read a UTF-8 or binary-flagged file inside the active workspace',
+    query: [
+      { name: 'path', required: true, description: 'Workspace-relative file path', schema: { type: 'string' } },
+      { name: 'optional', description: 'Pass 1 to return exists:false instead of 404 when missing', schema: { type: 'string' } },
+    ],
+  },
+  {
+    method: 'PUT',
+    path: '/api/workspace/file',
+    tag: 'Workspace',
+    summary: 'Write or overwrite a file inside the active workspace',
+    requestBody: {
+      required: true,
+      requiredProps: ['path', 'content'],
+      properties: { path: { type: 'string' }, content: { type: 'string' }, overwrite: { type: 'boolean' } },
+    },
+  },
+  {
+    method: 'DELETE',
+    path: '/api/workspace/file',
+    tag: 'Workspace',
+    summary: 'Delete a file inside the active workspace',
+    requestBody: { required: true, requiredProps: ['path'], properties: { path: { type: 'string' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/workspace/upload',
+    tag: 'Workspace',
+    summary: 'Write multiple workspace files in a single batch',
+    requestBody: {
+      required: true,
+      requiredProps: ['files'],
+      properties: {
+        overwrite: { type: 'boolean' },
+        files: {
+          type: 'array',
+          items: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: 'string' } } },
+        },
+      },
+    },
+  },
+  { method: 'GET', path: '/api/workspace/git', tag: 'Workspace', summary: 'Get Git branch, ahead/behind, and working-tree status' },
+  { method: 'GET', path: '/api/workspace/allowed-commands', tag: 'Workspace', summary: 'List programs allow-listed for /api/workspace/execute' },
+  {
+    method: 'POST',
+    path: '/api/workspace/execute',
+    tag: 'Workspace',
+    summary: 'Execute an allow-listed non-shell command inside the active workspace',
+    requestBody: {
+      required: true,
+      requiredProps: ['command'],
+      properties: { command: { type: 'string' }, timeoutMs: { type: 'integer' } },
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/workspace/open-terminal',
+    tag: 'Workspace',
+    summary: 'Launch an external desktop terminal emulator in the active workspace',
+    requestBody: { properties: { install: { type: 'string' } } },
+  },
+];
+
+function readPackageVersion(): string {
+  for (const candidate of [path.resolve(__dirname, '..', 'package.json'), path.resolve(__dirname, 'package.json')]) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as { version?: string };
+      if (parsed.version) return parsed.version;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return '0.25.2';
+}
+
+/**
+ * Generates an OpenAPI 3.1.0 JSON schema document describing every HTTP and SSE route
+ * exposed by the Agent HQ local server (`server/api.ts`).
+ */
+export function buildOpenApiSpec(version = readPackageVersion()): Record<string, unknown> {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const route of ROUTE_SPECS) {
+    const op: Record<string, unknown> = {
+      tags: [route.tag],
+      summary: route.summary,
+      ...(route.description ? { description: route.description } : {}),
+      operationId: `${route.method.toLowerCase()}_${route.path.replace(/^\/api\//, '').replace(/[^A-Za-z0-9]+/g, '_')}`,
+      responses: {
+        '200': {
+          description: route.responseDescription ?? 'Successful response',
+          content: {
+            [route.responseContentType ?? 'application/json']: {
+              schema: route.responseContentType === 'text/event-stream' ? { type: 'string' } : JSON_OBJECT,
+            },
+          },
+        },
+        ...COMMON_ERRORS,
+      },
+    };
+    if (route.query?.length) {
+      op.parameters = route.query.map((q) => ({
+        name: q.name,
+        in: 'query',
+        required: Boolean(q.required),
+        description: q.description,
+        schema: q.schema,
+      }));
+    }
+    if (route.requestBody) {
+      op.requestBody = {
+        required: Boolean(route.requestBody.required),
+        content: {
+          [route.requestBody.contentType ?? 'application/json']: {
+            schema: {
+              type: 'object',
+              ...(route.requestBody.requiredProps ? { required: route.requestBody.requiredProps } : {}),
+              properties: route.requestBody.properties,
+            },
+          },
+        },
+      };
+    }
+    paths[route.path] ??= {};
+    paths[route.path][route.method.toLowerCase()] = op;
+  }
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Agent HQ Local API',
+      version,
+      description: 'Loopback-only HTTP & SSE API exposed by the Agent HQ desktop app and standalone server.',
+      license: { name: 'MIT' },
+    },
+    servers: [{ url: 'http://127.0.0.1:5173', description: 'Local Agent HQ runtime (loopback-only)' }],
+    paths,
+  };
+}

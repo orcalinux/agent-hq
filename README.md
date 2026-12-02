@@ -118,7 +118,7 @@ Turning on a more permissive mode asks for confirmation first. Auto mode never w
 
 ### Run limits and conflicts
 
-Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 60 model calls per agent). An optional **cost per agent** limit stops the run when one agent spends its share, and optional **monthly spend / token budgets** cap cumulative usage across runs in the same calendar month (Settings → Run limits). Temporary provider errors (a 5xx or a dropped connection) are retried up to twice with growing delays and jitter before a task fails; quota and rate-limit errors switch to another connected provider or pause with an opt-in **auto-resume at reset** schedule (global in Settings or per run from the paused banner). You are warned at 80% of any limit and the run stops at 100%, with the reason logged. If two agents propose changes to the same file, both are marked **conflict** in the Changes tab, auto-apply skips them and nothing is overwritten silently. Every proposal shows a line diff before you apply it.
+Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 60 model calls per agent). An optional **cost per agent** limit stops the run when one agent spends its share, and optional **monthly spend, per-agent monthly spend, and token budgets** cap cumulative usage across runs in the same calendar month (Settings → Run limits). You can also export run and per-agent cost telemetry as formula-safe CSV or JSON from **Reports**. Temporary provider errors (a 5xx or a dropped connection) are retried up to twice with growing delays and jitter before a task fails; quota and rate-limit errors switch to another connected provider or pause with an opt-in **auto-resume at reset** schedule (global in Settings or per run from the paused banner). You are warned at 80% of any limit and the run stops at 100%, with the reason logged. If two agents propose changes to the same file, both are marked **conflict** in the Changes tab, auto-apply skips them and nothing is overwritten silently. Every proposal shows a line diff before you apply it.
 
 ## Agent memory
 
@@ -178,7 +178,7 @@ Agents keep what they learn **per project**, in plain JSON you can read, edit an
 | **Connections & Models** | Detects installed CLIs, connects providers, discovers real models, and sets default models per role. Routes each task to a model by complexity within one subscription, and checks providers for new models. |
 | **Failover** | If a provider runs out of credit during a run, affected agents are rerouted to another connected provider and the switch is logged. |
 | **Tasks** | Kanban with the stages Briefing, Architecture, Implementation, Code Review & QA, Shipped, and the N+1 senior review. |
-| **Reports** | Usage, cost and run history from recorded data. |
+| **Reports** | Usage, cost and run history from recorded data, with one-click CSV and JSON exports. |
 
 ## Connecting models
 
@@ -224,19 +224,21 @@ npm run dev        # http://localhost:5173
 
 Other scripts: `npm start` (build once and serve on `127.0.0.1:5173` without Vite), `npm run build`, `npm run typecheck`, `npm test` (unit tests), `npm run test:e2e`, `npm run dev:lan` (also listen on the LAN).
 
-## CLI, man pages & local API
+## CLI, MCP, man pages & local API
 
-Both the desktop package and standalone server (`npm start -- ...`) accept CLI flags, bundle Unix manual pages, and expose all 54 loopback HTTP/SSE routes so you can inspect the runtime or build tools on top of Agent HQ:
+Both the desktop package and standalone server (`npm start -- ...`) accept CLI flags, run headless missions (`agent-hq run`), expose a built-in MCP stdio server (`agent-hq --mcp`), bundle Unix manual pages, and serve all 55 loopback HTTP/SSE routes plus an OpenAPI 3.1 schema (`GET /api/openapi.json`):
 
 ```bash
 agent-hq --help
 agent-hq --serve --port 0 --workspace /path/to/repo --json
+agent-hq run "Add tests" --mode build --verify "npm test" --apply --json
+agent-hq --mcp --workspace /path/to/repo
 agent-hq /path/to/repo --view tasks
 
 # Unix man pages (installed under /usr/share/man by .deb/.rpm packages, or read via --man):
-man agent-hq              # CLI options, deep links, chat commands, allowlisted execution, env vars
+man agent-hq              # CLI options, run, MCP, deep links, chat commands, allowlisted execution
 man 5 agent-hq-config     # config.json, secret.key, worktrees, lessons.json, run-journal.json
-man 7 agent-hq-api        # Complete 54-route HTTP/SSE API reference & Node/curl examples
+man 7 agent-hq-api        # Complete 55-route HTTP/SSE API reference, OpenAPI, MCP & examples
 agent-hq --man api        # Works on Linux, macOS, Windows, or via `npm start -- --man api`
 ```
 

@@ -43,7 +43,7 @@ function MonthlyLimitField({
   step,
   hint,
 }: {
-  field: 'monthlyCostUSD' | 'monthlyTokens';
+  field: 'monthlyCostUSD' | 'monthlyCostPerAgentUSD' | 'monthlyTokens';
   label: string;
   unit: string;
   step: number;
@@ -102,6 +102,13 @@ export function RunLimitSettings() {
             unit="USD"
             step={5}
             hint="Stops any run once cumulative priced spend this calendar month reaches this cap."
+          />
+          <MonthlyLimitField
+            field="monthlyCostPerAgentUSD"
+            label="Monthly spend per agent"
+            unit="USD"
+            step={2}
+            hint="Stops a run when any single agent's cumulative priced spend this calendar month reaches this cap."
           />
           <MonthlyLimitField
             field="monthlyTokens"

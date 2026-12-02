@@ -60,6 +60,51 @@ describe('CLI argument parser', () => {
     expect(parseCliArgs(['agent-hq', '--no-sandbox', '--user-data-dir=/tmp/profile'])).toEqual({ action: 'gui' });
   });
 
+  it('parses headless run, mcp subcommand, and validates run flags', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahq-cli-run-'));
+    try {
+      expect(parseCliArgs(['/usr/bin/agent-hq', '--mcp', '--workspace', tmpDir])).toEqual({
+        action: 'mcp',
+        workspace: path.resolve(tmpDir),
+      });
+      expect(parseCliArgs(['/usr/bin/agent-hq', 'mcp'])).toEqual({ action: 'mcp' });
+
+      expect(
+        parseCliArgs([
+          '/usr/bin/agent-hq',
+          'run',
+          'Add',
+          'tests',
+          '--mode',
+          'build',
+          '--model=openai:gpt-5.1',
+          '--verify',
+          'npm test',
+          '--apply',
+          '--worktree',
+          '--json',
+          '-w',
+          tmpDir,
+        ]),
+      ).toEqual({
+        action: 'run',
+        prompt: 'Add tests',
+        mode: 'build',
+        model: 'openai:gpt-5.1',
+        verify: 'npm test',
+        apply: true,
+        worktree: true,
+        json: true,
+        workspace: path.resolve(tmpDir),
+      });
+
+      expect(parseCliArgs(['/usr/bin/agent-hq', 'run']).error).toMatch(/requires a prompt/);
+      expect(parseCliArgs(['/usr/bin/agent-hq', 'run', 'hi', '--mode', 'bad']).error).toMatch(/Unknown mode/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('formats CLI help and resolves bundled or repo man page paths', () => {
     const help = formatCliHelp('0.25.2');
     expect(help).toContain('Agent HQ 0.25.2');

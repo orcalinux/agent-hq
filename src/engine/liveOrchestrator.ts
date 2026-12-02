@@ -41,7 +41,7 @@ import { interpretChatCommand, expandTaskMentions, parseChatCommand } from './ch
 import { abortableSleep, isTransientError, MAX_TRANSIENT_RETRIES, retryDelayMs } from './retry';
 import type { ViewMode } from '@/types';
 import { checkLimits, describeLimit, WARN_RATIO, type LimitKind, type LimitReading } from './runLimits';
-import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget, type BudgetKind } from './budgets';
+import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget } from './budgets';
 import { feedbackLessons, isMemoryPath, memoryBrief, noteFeedback, parseLessons, parseRemember, REFLECTION_INSTRUCTIONS, reflectionPrompt, shouldReflect, takeJournal } from './memory';
 import { compactToolHistory, computerInstructions, describeComputerAction, formatComputerResult, isComputerAction, MAX_COMPUTER_STEPS, parseComputerRequest } from './computerPolicy';
 import type { ComputerTool } from '@/types/computerUse';
@@ -74,8 +74,9 @@ interface RunGuard {
   startedAt: number;
   callsByAgent: Record<string, number>;
   costByAgent: Record<string, number>;
+  tokensByAgent: Record<string, number>;
   warned: Set<LimitKind>;
-  warnedBudgets: Set<BudgetKind>;
+  warnedBudgets: Set<string>;
   stopReason: string | null;
   providerLimit?: MissionState['providerLimit'];
   timers: Array<ReturnType<typeof setTimeout>>;
@@ -97,6 +98,17 @@ function enforceQuietly(guard: RunGuard) {
 
 function limitText(r: LimitReading): string {
   return describeLimit(r, r.agentId ? agentsState().agents[r.agentId]?.name : undefined);
+}
+
+function buildAgentSpend(guard: RunGuard): Record<string, { costUSD: number; tokens: number }> {
+  const out: Record<string, { costUSD: number; tokens: number }> = {};
+  for (const agentId of new Set([...Object.keys(guard.costByAgent), ...Object.keys(guard.tokensByAgent)])) {
+    out[agentId] = {
+      costUSD: guard.costByAgent[agentId] ?? 0,
+      tokens: guard.tokensByAgent[agentId] ?? 0,
+    };
+  }
+  return out;
 }
 
 /** Checks the run's per-run limits and cross-run monthly budgets; warns at 80% and stops the whole run at 100%. */
@@ -123,15 +135,19 @@ function enforceLimits(guard: RunGuard) {
     id: runId,
     costUSD: runTotals.costUSD,
     tokens: runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens,
+    agentSpend: buildAgentSpend(guard),
   });
   const budgetCheck = checkBudgetPolicy(agentsState().budgetPolicy ?? DEFAULT_BUDGET_POLICY, monthlyUsage);
   for (const w of budgetCheck.warnings) {
-    if (guard.warnedBudgets.has(w.kind)) continue;
-    guard.warnedBudgets.add(w.kind);
-    agentsState().logActivity({ kind: 'run', level: 'warn', runId, text: `Monthly budget at ${Math.round(w.ratio * 100)}%: ${describeBudget(w)}` });
+    const warnKey = w.agentId ? `${w.kind}:${w.agentId}` : w.kind;
+    if (guard.warnedBudgets.has(warnKey)) continue;
+    guard.warnedBudgets.add(warnKey);
+    const agentName = w.agentId ? agentsState().agents[w.agentId]?.name : undefined;
+    agentsState().logActivity({ kind: 'run', level: 'warn', runId, text: `Monthly budget at ${Math.round(w.ratio * 100)}%: ${describeBudget(w, agentName)}` });
   }
   if (budgetCheck.stop) {
-    stopForLimit(guard, describeBudget(budgetCheck.stop));
+    const stopAgentName = budgetCheck.stop.agentId ? agentsState().agents[budgetCheck.stop.agentId]?.name : undefined;
+    stopForLimit(guard, describeBudget(budgetCheck.stop, stopAgentName));
     throw limitStopError(guard.stopReason!);
   }
 }
@@ -266,7 +282,10 @@ async function callAgent(
     runTotals.otherTokens += total - prompt - completion;
     if (cost === null || !usage) runTotals.unpricedTokens += total;
     else runTotals.costUSD += cost;
-    if (guard && usage && cost !== null) guard.costByAgent[agent.id] = (guard.costByAgent[agent.id] ?? 0) + cost;
+    if (guard && usage) {
+      guard.tokensByAgent[agent.id] = (guard.tokensByAgent[agent.id] ?? 0) + total;
+      if (cost !== null) guard.costByAgent[agent.id] = (guard.costByAgent[agent.id] ?? 0) + cost;
+    }
   }
   if (guard) enforceLimits(guard);
   return { ...result, model: served };
@@ -1728,6 +1747,7 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
     if (['thinking', 'coding', 'reviewing', 'waiting'].includes(a.status)) store.setAgentStatus(a.id, 'idle');
   }
   const m = currentMission()!;
+  const agentSpend = runGuard ? buildAgentSpend(runGuard) : undefined;
   const record: RunRecord = {
     id: m.id,
     title: m.title,
@@ -1749,6 +1769,7 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
     certificateHash: m.qaCertificate?.sha256Hash,
     verification: m.verification,
     qaConcerns: m.qaConcerns,
+    ...(agentSpend && Object.keys(agentSpend).length ? { agentSpend } : {}),
   };
   store.finalizeRun(record);
   store.logActivity({
@@ -1786,7 +1807,16 @@ export async function executeRun() {
   runTotals.unpricedTokens = previous?.unpricedTokens ?? 0;
   store.setLiveRunning(true);
   store.updateMission({ status: 'running', error: undefined, interrupted: undefined, qaCertificate: undefined });
-  const guard: RunGuard = { startedAt: Date.now(), callsByAgent: {}, costByAgent: {}, warned: new Set(), warnedBudgets: new Set(), stopReason: null, timers: [] };
+  const guard: RunGuard = {
+    startedAt: Date.now(),
+    callsByAgent: {},
+    costByAgent: Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, s.costUSD])),
+    tokensByAgent: Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, s.tokens])),
+    warned: new Set(),
+    warnedBudgets: new Set(),
+    stopReason: null,
+    timers: [],
+  };
   runGuard = guard;
   const minutes = store.runLimits.maxMinutes;
   if (minutes !== null) {

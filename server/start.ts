@@ -3,6 +3,8 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { startStandaloneServer } from './standalone';
 import { getWorkspaceRoot } from './config';
+import { startMcpStdioServer } from './mcp';
+import { formatHeadlessRunText, runHeadlessMission } from './headlessRun';
 import { findManPageFile, formatCliHelp, parseCliArgs } from '../electron/cli';
 
 function readAppVersion(): string {
@@ -57,27 +59,57 @@ if (cli.action === 'man') {
 
 if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
 
-const port = cli.port ?? (Number(process.env.PORT) || 5173);
-const host = cli.lan || process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
-
-startStandaloneServer({ staticDir: path.resolve(__dirname, '..', 'dist'), host, ports: [port] })
-  .then((server) => {
-    const displayUrl = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${server.port}`;
-    if (cli.json) {
-      console.log(JSON.stringify({ ok: true, url: displayUrl, host, port: server.port, workspace: getWorkspaceRoot(), version }));
-    } else {
-      console.log(`Agent HQ is running at ${displayUrl}`);
-    }
-    let closing = false;
-    const close = () => {
-      if (closing) return;
-      closing = true;
-      void server.close().finally(() => { process.exitCode = 0; });
-    };
-    process.once('SIGTERM', close);
-    process.once('SIGINT', close);
+if (cli.action === 'mcp') {
+  startMcpStdioServer({ version, workspace: cli.workspace })
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error(`agent-hq mcp error: ${(err as Error).message}`);
+      process.exit(1);
+    });
+} else if (cli.action === 'run') {
+  runHeadlessMission({
+    prompt: cli.prompt ?? '',
+    mode: cli.mode,
+    model: cli.model,
+    workspace: cli.workspace,
+    verify: cli.verify,
+    apply: cli.apply,
+    worktree: cli.worktree,
+    onProgress: cli.json ? undefined : (line) => console.error(line),
   })
-  .catch((err) => {
-    console.error(`Agent HQ could not start: ${(err as Error).message}`);
-    process.exit(1);
-  });
+    .then((result) => {
+      if (cli.json) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      else process.stdout.write(formatHeadlessRunText(result));
+      process.exit(result.ok ? 0 : 1);
+    })
+    .catch((err) => {
+      if (cli.json) process.stdout.write(`${JSON.stringify({ ok: false, error: (err as Error).message })}\n`);
+      else console.error(`agent-hq run failed: ${(err as Error).message}`);
+      process.exit(1);
+    });
+} else {
+  const port = cli.port ?? (Number(process.env.PORT) || 5173);
+  const host = cli.lan || process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
+
+  startStandaloneServer({ staticDir: path.resolve(__dirname, '..', 'dist'), host, ports: [port] })
+    .then((server) => {
+      const displayUrl = `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${server.port}`;
+      if (cli.json) {
+        console.log(JSON.stringify({ ok: true, url: displayUrl, host, port: server.port, workspace: getWorkspaceRoot(), version }));
+      } else {
+        console.log(`Agent HQ is running at ${displayUrl}`);
+      }
+      let closing = false;
+      const close = () => {
+        if (closing) return;
+        closing = true;
+        void server.close().finally(() => { process.exitCode = 0; });
+      };
+      process.once('SIGTERM', close);
+      process.once('SIGINT', close);
+    })
+    .catch((err) => {
+      console.error(`Agent HQ could not start: ${(err as Error).message}`);
+      process.exit(1);
+    });
+}

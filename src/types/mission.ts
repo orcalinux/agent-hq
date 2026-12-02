@@ -469,6 +469,7 @@ export interface RunRecord {
   certificateHash?: string;
   verification?: VerificationResult;
   qaConcerns?: string;
+  agentSpend?: Record<string, { costUSD: number; tokens: number }>;
 }
 
 export interface ActivityEvent {

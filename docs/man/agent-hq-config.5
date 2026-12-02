@@ -153,8 +153,10 @@ Per-run and per-agent caps:
 .TP
 .B budgetPolicy
 Cross-run calendar-month caps
-.RB ( monthlyCostUSD ", " monthlyTokens )
-with 80% warnings and 100% hard stops, plus
+.RB ( monthlyCostUSD ", " monthlyCostPerAgentUSD ", " monthlyTokens )
+with 80% warnings and 100% hard stops (including per-agent spend tracking in
+.B RunRecord.agentSpend
+and CSV/JSON cost export from Reports), plus
 .B autoResumeOnQuotaReset
 for opt-in countdown resumption after provider rate-limit resets.
 .TP

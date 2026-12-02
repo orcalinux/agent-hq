@@ -48,6 +48,10 @@ Returns server health, active
 and epoch
 .BR time .
 .TP
+.B GET /api/openapi.json
+Returns an OpenAPI 3.1.0 JSON schema describing all local HTTP and SSE endpoints,
+parameters, request bodies, and response status codes.
+.TP
 .B GET /api/runs/journal
 Returns the persisted
 .B journal
@@ -389,6 +393,31 @@ curl \-sf \-X POST "$URL/api/workers/verify" \\
   \-H "Content-Type: application/json" \\
   \-d '{"worktreePath":"/home/user/.config/agent-hq/workers/...","command":"git status"}'
 .EE
+.SH MCP STDIO MODE
+Launch Agent HQ as a Model Context Protocol (MCP) server over newline-delimited
+stdin/stdout JSON-RPC 2.0
+.RB ( protocolVersion
+.BR 2024-11-05 ):
+.PP
+.EX
+agent-hq \-\-mcp \-\-workspace /path/to/repo
+npm start \-\- \-\-mcp \-w /path/to/repo
+.EE
+.PP
+Exposed tools:
+.BR agent_hq_workspace_info ,
+.BR agent_hq_list_files ,
+.BR agent_hq_read_file ,
+.BR agent_hq_write_file ,
+.BR agent_hq_execute ,
+.BR agent_hq_memory_search ,
+.BR agent_hq_memory_add ,
+.BR agent_hq_memory_context ,
+.BR agent_hq_worker_stage ,
+.BR agent_hq_worker_verify ,
+.BR agent_hq_list_models ,
+and
+.BR agent_hq_run_prompt .
 .SH SEE ALSO
 .BR agent-hq (1),
 .BR agent-hq-config (5)

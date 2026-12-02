@@ -5,6 +5,20 @@ import { memoryStats, useMemoryStore } from '@/store/useMemoryStore';
 import { TEAM_MEMORY } from '@/types';
 import { Badge, Button, EmptyState, PageTitle, Section } from '@/components/ui/primitives';
 import { fmtCost, fmtDateTime, fmtDuration, fmtRelative, fmtTokens, modelLabel, usageCostLabel } from '@/components/ui/helpers';
+import { computeMonthlyUsage } from '@/engine/budgets';
+import { buildRunsCsv, buildUsageExportJson } from '@/engine/reportExport';
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /**
  * Report tables keep every cell on one line. The first column takes the leftover width and ellipsises
@@ -68,11 +82,41 @@ export default function ReportsView() {
   const cert = mission?.source === 'live' ? mission.qaCertificate : undefined;
   const changes = mission?.source === 'live' ? (mission.proposedChanges ?? []) : [];
   const verification = mission?.source === 'live' ? mission.verification : undefined;
+  const monthly = useMemo(() => computeMonthlyUsage(runs), [runs]);
+  const dateStamp = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-line bg-surface/70 px-5 py-2 backdrop-blur">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface/70 px-5 py-2 backdrop-blur">
         <PageTitle group="Insights" title="Reports" subtitle="Measured from real runs. Values with no data source show a dash." />
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => triggerDownload(`agent-hq-runs-${dateStamp}.csv`, buildRunsCsv(runs), 'text/csv;charset=utf-8')}
+          >
+            Export CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              triggerDownload(
+                `agent-hq-report-${dateStamp}.json`,
+                buildUsageExportJson({
+                  exportedAt: new Date().toISOString(),
+                  monthKey: monthly.monthKey,
+                  monthly,
+                  runs,
+                  agents: Object.values(agents),
+                }),
+                'application/json;charset=utf-8',
+              )
+            }
+          >
+            Export JSON
+          </Button>
+        </div>
       </header>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-[12.5px] sm:grid-cols-3 lg:grid-cols-6">

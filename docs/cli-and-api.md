@@ -7,9 +7,9 @@ Agent HQ includes full Unix manual pages (`agent-hq(1)`, `agent-hq-config(5)`, a
 On Debian/Ubuntu (`.deb`) and Fedora/RHEL (`.rpm`) packages, the manual pages are installed directly into `/usr/share/man`:
 
 ```bash
-man agent-hq              # CLI options, deep links, chat commands, allow-listed execution, env vars
+man agent-hq              # CLI options, headless run, MCP stdio, deep links, chat commands
 man 5 agent-hq-config     # config.json, secret.key, worktrees, lessons.json, run-journal.json
-man 7 agent-hq-api        # All 54 loopback HTTP & SSE endpoints + integration examples
+man 7 agent-hq-api        # All 55 loopback HTTP & SSE endpoints, OpenAPI 3.1, MCP & examples
 ```
 
 You can also open any page directly from the binary, from source, or with `man -l`:
@@ -28,10 +28,12 @@ man -l docs/man/agent-hq.1
 
 ```text
 agent-hq [OPTIONS] [PROJECT_DIR | agenthq://...]
-npm start -- [OPTIONS]
+agent-hq run "<prompt>" [RUN OPTIONS]
+agent-hq mcp [--workspace <dir>]
+npm start -- [OPTIONS | run "<prompt>" | mcp]
 ```
 
-| Flag | Description |
+| Flag / Command | Description |
 | --- | --- |
 | `-h`, `--help` | Print command-line help and exit |
 | `-V`, `--version` | Print installed version and exit |
@@ -40,27 +42,47 @@ npm start -- [OPTIONS]
 | `--serve` | Run headless HTTP/SSE API + built UI server without GUI windows or tray |
 | `--port <n>` | HTTP port for `--serve` or `npm start` (`0` picks an ephemeral free port) |
 | `--lan` | Bind listener to `0.0.0.0` (`/api/*` still requires loopback `127.0.0.1` / `::1`) |
-| `--json` | Output startup metadata (`ok`, `url`, `host`, `port`, `workspace`, `version`) as JSON |
+| `--json` | Output structured JSON (`--serve` startup metadata or `run` result) |
+| `mcp`, `--mcp` | Run a zero-dependency JSON-RPC 2.0 MCP stdio server (`2024-11-05`) |
+| `run "<prompt>"` | Execute a single prompt or orchestrated multi-task build headlessly |
+| `--mode <ask\|plan\|build>` | Headless `run` execution mode (`ask` default, `plan` JSON, `build` DAG waves) |
+| `--model <provider:model>` | Explicit model reference for `run` (uses first connected model when omitted) |
+| `--verify <cmd>` | Allow-listed command run inside an isolated detached Git worktree before `--apply` |
+| `--apply` | Write verified non-conflicting changes into the workspace in headless `build` mode |
+| `--worktree` | Force isolated detached Git worktree staging in headless `build` mode |
 | `--man [topic]` | Render man page (`1`/`cli`, `5`/`config`, `7`/`api`) |
 
 ## Building on Top of Agent HQ
 
-Run the backend headlessly on an ephemeral port and inspect its JSON startup line:
+### OpenAPI 3.1 & Headless HTTP/SSE API
+
+Run the backend headlessly on an ephemeral port, inspect its OpenAPI 3.1 schema, or drive endpoints from scripts:
 
 ```bash
 INFO=$(agent-hq --serve --port 0 --workspace /path/to/repo --json)
 URL=$(printf '%s' "$INFO" | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).url)")
 
 curl -sf "$URL/api/health"
+curl -sf "$URL/api/openapi.json"
 curl -sf "$URL/api/connections"
 curl -sf -X POST "$URL/api/workspace/execute" \
   -H "Content-Type: application/json" \
   -d '{"command":"git status"}'
 ```
 
+### Headless CLI Runner (`run`) & MCP Stdio Server (`--mcp`)
+
+```bash
+# Headless build with worktree verification and guarded apply:
+agent-hq run "Add input validation" --mode build --verify "npm test" --apply --json
+
+# Expose Agent HQ tools over Model Context Protocol (MCP) stdio:
+agent-hq --mcp --workspace /path/to/repo
+```
+
 ### API Surface Overview (see `man 7 agent-hq-api` for full schemas)
 
-- **Health & Crash Recovery**: `GET /api/health`, `GET/PUT/DELETE /api/runs/journal`
+- **Health, Schema & Crash Recovery**: `GET /api/health`, `GET /api/openapi.json`, `GET/PUT/DELETE /api/runs/journal`
 - **Providers & Streaming Chat**: `GET /api/connections`, `GET /api/connections/detect`, `GET /api/agents/updates`, `POST /api/connections/{test,connect,disconnect,refresh}`, `POST /api/models/rescan`, `POST /api/chat` (`text/event-stream`)
 - **Workspace & Safe Execution**: `GET /api/workspace`, `POST /api/workspace/root`, `GET /api/fs/browse`, `POST /api/workspace/{create,clone,upload,execute,open-terminal}`, `GET /api/workspace/{files,git,allowed-commands}`, `GET/PUT/DELETE /api/workspace/file`
 - **Isolated Worker Worktrees**: `GET/PUT /api/workers/settings`, `POST /api/workers/{stage,verify}`

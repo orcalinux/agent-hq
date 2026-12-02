@@ -4,8 +4,10 @@ import type { ViewMode } from '../src/types';
 
 export type ManTopic = '1' | '5' | '7';
 
+export type CliRunMode = 'ask' | 'plan' | 'build';
+
 export interface ParsedCliArgs {
-  action: 'gui' | 'help' | 'version' | 'man' | 'serve';
+  action: 'gui' | 'help' | 'version' | 'man' | 'serve' | 'mcp' | 'run';
   manTopic?: ManTopic;
   workspace?: string;
   view?: ViewMode;
@@ -13,10 +15,17 @@ export interface ParsedCliArgs {
   port?: number;
   lan?: boolean;
   json?: boolean;
+  prompt?: string;
+  mode?: CliRunMode;
+  model?: string;
+  verify?: string;
+  apply?: boolean;
+  worktree?: boolean;
   error?: string;
 }
 
 const VALID_VIEWS: readonly ViewMode[] = ['workspace', 'agents', 'tasks', 'reports', 'growth', 'connections', 'settings'];
+const VALID_RUN_MODES: readonly CliRunMode[] = ['ask', 'plan', 'build'];
 
 function defaultExistsDir(target: string): boolean {
   try {
@@ -62,6 +71,7 @@ export function parseCliArgs(
   const args = argv.slice(skipTwo ? 2 : 1);
 
   const out: ParsedCliArgs = { action: 'gui' };
+  const promptParts: string[] = [];
 
   const takeValue = (flag: string, i: number, inline?: string): { value?: string; nextIndex: number; missing?: boolean } => {
     if (inline !== undefined) return { value: inline, nextIndex: i };
@@ -75,6 +85,10 @@ export function parseCliArgs(
     if (!arg) continue;
 
     if (arg === '--') {
+      if (out.action === 'run') {
+        promptParts.push(...args.slice(i + 1).filter(Boolean));
+        break;
+      }
       const rest = args[i + 1];
       if (rest && !out.workspace && existsDir(path.resolve(cwd, rest))) out.workspace = path.resolve(cwd, rest);
       break;
@@ -92,12 +106,59 @@ export function parseCliArgs(
       out.action = 'serve';
       continue;
     }
+    if (arg === '--mcp' || (arg === 'mcp' && out.action === 'gui')) {
+      out.action = 'mcp';
+      continue;
+    }
+    if (arg === 'run' && out.action === 'gui') {
+      out.action = 'run';
+      continue;
+    }
     if (arg === '--lan') {
       out.lan = true;
       continue;
     }
     if (arg === '--json') {
       out.json = true;
+      continue;
+    }
+    if (arg === '--apply') {
+      out.apply = true;
+      continue;
+    }
+    if (arg === '--worktree') {
+      out.worktree = true;
+      continue;
+    }
+
+    if (arg === '--mode' || arg.startsWith('--mode=')) {
+      const inline = arg.startsWith('--mode=') ? arg.slice('--mode='.length) : undefined;
+      const picked = takeValue('--mode', i, inline);
+      if (picked.missing || !picked.value) return { ...out, error: `--mode requires one of: ${VALID_RUN_MODES.join(', ')}.` };
+      const mode = picked.value.trim().toLowerCase() as CliRunMode;
+      if (!(VALID_RUN_MODES as readonly string[]).includes(mode)) {
+        return { ...out, error: `Unknown mode "${picked.value}". Use one of: ${VALID_RUN_MODES.join(', ')}.` };
+      }
+      out.mode = mode;
+      i = picked.nextIndex;
+      continue;
+    }
+
+    if (arg === '--model' || arg.startsWith('--model=')) {
+      const inline = arg.startsWith('--model=') ? arg.slice('--model='.length) : undefined;
+      const picked = takeValue('--model', i, inline);
+      if (picked.missing || !picked.value?.trim()) return { ...out, error: '--model requires a <provider:model> reference.' };
+      out.model = picked.value.trim();
+      i = picked.nextIndex;
+      continue;
+    }
+
+    if (arg === '--verify' || arg.startsWith('--verify=')) {
+      const inline = arg.startsWith('--verify=') ? arg.slice('--verify='.length) : undefined;
+      const picked = takeValue('--verify', i, inline);
+      if (picked.missing || !picked.value?.trim()) return { ...out, error: '--verify requires a command string.' };
+      out.verify = picked.value.trim();
+      i = picked.nextIndex;
       continue;
     }
 
@@ -158,9 +219,17 @@ export function parseCliArgs(
       continue;
     }
 
-    if (!out.workspace && existsDir(path.resolve(cwd, arg))) {
+    if (out.action === 'run') {
+      promptParts.push(arg);
+    } else if (!out.workspace && existsDir(path.resolve(cwd, arg))) {
       out.workspace = path.resolve(cwd, arg);
     }
+  }
+
+  if (out.action === 'run') {
+    const joined = promptParts.join(' ').trim();
+    if (!joined) return { ...out, error: 'run requires a prompt string.' };
+    out.prompt = joined;
   }
 
   return out;
@@ -191,7 +260,9 @@ export function formatCliHelp(version: string): string {
 
 Usage:
   agent-hq [OPTIONS] [PROJECT_DIR | agenthq://...]
-  npm start -- [OPTIONS]
+  agent-hq run "<prompt>" [RUN OPTIONS]
+  agent-hq mcp [--workspace <dir>]
+  npm start -- [OPTIONS | run "<prompt>" | mcp]
 
 Options:
   -h, --help                Show this help text and exit
@@ -202,7 +273,13 @@ Options:
       --serve               Start the standalone local HTTP/SSE API and UI server without GUI
       --port <n>            Port for --serve (0 picks a free port; default: 5173 or PORT env)
       --lan                 Bind --serve to 0.0.0.0 (API still accepts loopback requests only)
-      --json                Print server startup metadata as JSON when using --serve
+      --json                Print structured JSON output for --serve or run
+      --mcp                 Start a JSON-RPC 2.0 MCP server over stdio (same as "mcp")
+      --mode <mode>         Headless run mode: ask (default), plan, or build
+      --model <provider:id> Model reference for headless "run" (e.g. openai:gpt-5.1)
+      --verify <cmd>        Run allow-listed verification command in isolated worktree during "run"
+      --apply               Write verified non-conflicting changes to workspace in headless "build" mode
+      --worktree            Stage candidate changes in an isolated Git worktree during headless "run"
       --man [topic]         Show manual page: 1|cli (default), 5|config, or 7|api
 
 Environment:

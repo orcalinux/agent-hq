@@ -84,7 +84,7 @@ Checked against this repository's code and tests, not only the changelog.
 | --- | --- | --- | --- |
 | Run limits with 80% warning and hard stop | Paperclip, MetaGPT | Built (0.15.0) | `src/engine/runLimits.ts`, called from `enforceLimits` in `liveOrchestrator.ts`; `tests/unit/runLimits.test.ts` runs a real run to the limit |
 | Cost cap per agent | Paperclip | Built (0.19.0), per run, off by default | same files; a real-run test stops the run on one agent's spend |
-| Monthly budgets that persist across runs | Paperclip | Built (0.25.0, project/app-wide spend & token caps; per-agent monthly caps still open) | `src/engine/budgets.ts`, `src/store/useAgentStore.ts`, `tests/unit/budgetsAndAutoResume.test.ts` |
+| Monthly budgets that persist across runs | Paperclip | Built (0.25.0+, workspace/token & per-agent monthly caps + CSV/JSON export) | `src/engine/budgets.ts`, `src/engine/reportExport.ts`, `src/store/useAgentStore.ts`, `tests/unit/budgetsAndAutoResume.test.ts` |
 | Retry with backoff for temporary errors | Maestro, Agent Teams AI | Built (0.19.0) | `src/engine/retry.ts`; `tests/e2e/retry.spec.ts` drives the real call path |
 | Quota-reset scheduled retry | Agent Teams AI | Built (0.25.0, opt-in per-policy or per-run countdown auto-resume) | `scheduleQuotaAutoResume` in `liveOrchestrator.ts`, `tests/unit/budgetsAndAutoResume.test.ts` |
 | Diff preview and conflict flags | Agent Teams AI, Agent Orchestrator | Built (0.15.0) | `BottomPanel.tsx`; `tests/unit/conflicts.test.ts`, `tests/e2e/safety.spec.ts` |
@@ -101,7 +101,7 @@ Gaps confirmed in this repository, listed so the roadmap is honest:
 
 - **Run ownership.** `src/engine/liveOrchestrator.ts` keeps run controllers in the renderer process, though active state is journaled to the server and `resumeRun` / `resumeInterruptedRun` recover finished work.
 - **Sandbox boundary.** Worker edits are staged into isolated Git worktrees (`server/taskWorkspaces.ts`) and verified there via allow-listed commands (`POST /api/workers/verify`), while CLI models themselves still run in text/read-only mode without raw shell access.
-- **Per-agent monthly split.** `src/engine/runLimits.ts` (per run and per agent) and `src/engine/budgets.ts` (cross-run monthly spend/token caps) enforce limits at 80%/100%; unknown pricing is shown as unpriced, never as free. Breakdown caps per individual agent across months remain open.
+- **Per-agent monthly split.** `src/engine/runLimits.ts` (per run and per agent) and `src/engine/budgets.ts` (cross-run monthly spend, per-agent monthly spend, and token caps) enforce limits at 80%/100%; unknown pricing is shown as unpriced, never as free, and Reports exports CSV and JSON summaries.
 - **Credentials at rest.** API keys are stored in a JSON file with mode 0600 in a 0700 directory, written atomically. Secrets are sealed with AES-256-GCM (`encryptSecret` in `server/config.ts`), with the key protected by the OS credential store through Electron safeStorage.
 - **Unsigned installers.** Releases are built with signing discovery turned off; the README says so.
 

@@ -32,7 +32,7 @@ Parallel agents must not overwrite each other.
 
 ## 4. Spending and loop limits
 
-Status: **done with cross-run monthly budgets and opt-in quota-reset auto-resume (0.25.0).** Per-run and per-agent caps (with 80% warnings and 100% stops) plus persistent calendar-month spend/token caps and an opt-in automatic resume scheduler when provider quotas reset, in Settings → Run limits and the paused run banner.
+Status: **done with cross-run workspace & per-agent monthly budgets, CSV/JSON export, and opt-in quota-reset auto-resume (0.25.0+).** Per-run and per-agent caps (with 80% warnings and 100% stops), persistent calendar-month workspace and per-agent spend caps, CSV/JSON usage exports in Reports, and an opt-in automatic resume scheduler when provider quotas reset, in Settings → Run limits and the paused run banner.
 
 - Hard caps per run, per agent, and across runs per calendar month for tokens, cost and wall time, plus a loop guard.
 - Models with unknown pricing count against a token cap and are never treated as free.
