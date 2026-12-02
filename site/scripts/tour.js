@@ -1,20 +1,17 @@
 import { onSchemeChange } from './theme.js';
 
 export function attachScrollFadeFallback(tablist) {
-  if (CSS.supports('animation-timeline', 'scroll()')) return;
-  const first = tablist.firstElementChild;
-  const last = tablist.lastElementChild;
-  if (!first || !last) return;
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const { target, intersectionRatio } of entries) {
-        tablist.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1);
-      }
-    },
-    { root: tablist, threshold: 1, rootMargin: '1px' },
-  );
-  observer.observe(first);
-  observer.observe(last);
+  const sync = () => {
+    const maxScroll = tablist.scrollWidth - tablist.clientWidth;
+    tablist.classList.toggle('more-start', maxScroll > 2 && tablist.scrollLeft > 2);
+    tablist.classList.toggle('more-end', maxScroll > 2 && tablist.scrollLeft < maxScroll - 2);
+  };
+  sync();
+  tablist.addEventListener('scroll', sync, { passive: true });
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(sync).observe(tablist);
+  }
+  window.addEventListener('resize', sync, { passive: true });
 }
 
 export function bindTablist({ tablist, onBeforeMatch }) {

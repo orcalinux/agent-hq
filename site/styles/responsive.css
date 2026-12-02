@@ -111,12 +111,8 @@
       padding: 32px 24px;
     }
 
-    .open-section .button {
+    .open-actions {
       grid-column: 1;
-    }
-
-    .license-stamp {
-      display: none;
     }
   }
 

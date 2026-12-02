@@ -1069,26 +1069,32 @@
     margin-block: 14px 0;
   }
 
-  .open-section .button {
-    justify-self: start;
+  .open-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
     grid-column: 2;
   }
 
-  .license-stamp {
-    position: absolute;
-    inset-inline-end: 16px;
-    inset-block-end: -10px;
-    font: 700 5.5rem/0.9 var(--mono);
-    letter-spacing: -0.06em;
-    color: var(--line);
-    pointer-events: none;
+  .license-pill {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 42px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-recessed);
+    color: var(--fg-muted);
+    font: 500 var(--text-xs) var(--mono);
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    transition: border-color var(--duration-fast), color var(--duration-fast);
   }
 
-  .license-stamp span {
-    display: block;
-    font-size: 1rem;
-    letter-spacing: 0.24em;
-    text-align: center;
+  .license-pill:hover {
+    border-color: var(--accent);
+    color: var(--fg);
   }
 
   .open-section > div,

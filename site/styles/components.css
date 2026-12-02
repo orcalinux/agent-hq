@@ -155,18 +155,7 @@
     overflow-x: auto;
     scrollbar-width: none;
     scroll-snap-type: inline proximity;
-    scroll-padding-inline: 2.5rem;
-    --fade-size: 2.5rem;
-    --fade-dir: right;
-    --fade-start-pos: 0;
-    --fade-end-pos: 100%;
-    mask:
-      linear-gradient(black, black) no-clip subtract,
-      linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
-      linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
-    animation: reveal-fade-start linear both, hide-fade-end linear both;
-    animation-timeline: scroll(self inline);
-    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    scroll-padding-inline: 28px;
   }
 
   .tablist-scroller::-webkit-scrollbar {
@@ -174,23 +163,18 @@
   }
 
   .tablist-scroller.more-start {
-    --fade-start: var(--fade-size);
+    -webkit-mask-image: linear-gradient(to right, transparent 0, black 28px, black 100%);
+    mask-image: linear-gradient(to right, transparent 0, black 28px, black 100%);
   }
 
   .tablist-scroller.more-end {
-    --fade-end: var(--fade-size);
+    -webkit-mask-image: linear-gradient(to right, black 0, black calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, black 0, black calc(100% - 28px), transparent 100%);
   }
 
-  @keyframes reveal-fade-start {
-    to {
-      --fade-start: var(--fade-size);
-    }
-  }
-
-  @keyframes hide-fade-end {
-    from {
-      --fade-end: var(--fade-size);
-    }
+  .tablist-scroller.more-start.more-end {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, black 28px, black calc(100% - 28px), transparent 100%);
   }
 
   .tablist-scroller [role="tab"] {

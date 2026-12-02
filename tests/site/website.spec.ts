@@ -104,10 +104,16 @@ test('header theme toggle overrides system color-scheme, syncs storage cleanly, 
 
 test('developer workbench switches CLI/MCP/OpenAPI/Man tabs and copy button announces status without disabling', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
 
   const workbench = page.getByRole('tablist', { name: 'Developer tools and APIs' });
+  await expect(workbench).not.toHaveClass(/more-start|more-end/);
+  const maskImage = await workbench.evaluate((el) => getComputedStyle(el).maskImage);
+  expect(maskImage).toBe('none');
   await expect(page.locator('#panel-wb-cli')).toContainText('agent-hq run --continue');
+  await expect(page.locator('.license-stamp')).toHaveCount(0);
+  await expect(page.locator('.license-pill')).toHaveAttribute('href', /\/LICENSE$/);
 
   const copyBtn = page.locator('#panel-wb-cli .copy-button');
   await copyBtn.click();
