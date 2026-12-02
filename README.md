@@ -224,6 +224,24 @@ npm run dev        # http://localhost:5173
 
 Other scripts: `npm start` (build once and serve on `127.0.0.1:5173` without Vite), `npm run build`, `npm run typecheck`, `npm test` (unit tests), `npm run test:e2e`, `npm run dev:lan` (also listen on the LAN).
 
+## CLI, man pages & local API
+
+Both the desktop package and standalone server (`npm start -- ...`) accept CLI flags, bundle Unix manual pages, and expose all 54 loopback HTTP/SSE routes so you can inspect the runtime or build tools on top of Agent HQ:
+
+```bash
+agent-hq --help
+agent-hq --serve --port 0 --workspace /path/to/repo --json
+agent-hq /path/to/repo --view tasks
+
+# Unix man pages (installed under /usr/share/man by .deb/.rpm packages, or read via --man):
+man agent-hq              # CLI options, deep links, chat commands, allowlisted execution, env vars
+man 5 agent-hq-config     # config.json, secret.key, worktrees, lessons.json, run-journal.json
+man 7 agent-hq-api        # Complete 54-route HTTP/SSE API reference & Node/curl examples
+agent-hq --man api        # Works on Linux, macOS, Windows, or via `npm start -- --man api`
+```
+
+See [docs/cli-and-api.md](docs/cli-and-api.md) and [docs/man/](docs/man/) for complete references.
+
 ## Desktop app
 
 Download the installer for your system from [Releases](https://github.com/orcalinux/agent-hq/releases), then:
@@ -328,6 +346,8 @@ Paradev (`2.0.11`) launched to `#/sign-in` on Linux but remained gated behind in
 
 ## Project
 
+- [docs/cli-and-api.md](docs/cli-and-api.md): CLI options, headless `--serve` mode, Unix man pages, environment variables and local HTTP/SSE API overview.
+- [docs/man/](docs/man/): troff Unix man pages (`agent-hq(1)`, `agent-hq-config(5)`, `agent-hq-api(7)`).
 - [docs/github-administration.md](docs/github-administration.md): saved GitHub settings, branch protection, security, Pages and release checklist.
 - [docs/security-review.md](docs/security-review.md): dependency and code-scanning alert review, fixes and verification boundaries.
 - [ROADMAP.md](ROADMAP.md): what is planned and the criteria for each item.

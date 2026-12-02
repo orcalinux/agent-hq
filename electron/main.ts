@@ -1,6 +1,9 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { spawnSync } from 'child_process';
 import { createStateStorage } from './stateStorage';
+import { findManPageFile, formatCliHelp, parseCliArgs, type ManTopic } from './cli';
 import {
   app,
   BrowserWindow,
@@ -60,7 +63,8 @@ let quitting = false;
 let toldAboutTray = false;
 let theme: 'dark' | 'light' = 'dark';
 const CANVAS = { dark: '#131316', light: '#f6f6f8' };
-let pendingLink: string | undefined = deepLinkFromArgv(process.argv);
+const cli = parseCliArgs(process.argv, { isDefaultApp: Boolean(process.defaultApp) });
+let pendingLink: string | undefined = cli.deepLink ?? deepLinkFromArgv(process.argv) ?? (cli.view ? `${PROTOCOL}://view/${cli.view}` : undefined);
 const updater = createUpdater({
   onState: (state) => {
     mainWindow?.webContents.send('desktop:update', state);
@@ -84,13 +88,88 @@ const updater = createUpdater({
   },
 });
 
-if (!app.requestSingleInstanceLock()) {
+function displayManPage(topic: ManTopic): never {
+  const file = findManPageFile(topic, [
+    path.join(__dirname, 'man'),
+    path.join(app.getAppPath(), 'dist-electron', 'man'),
+    path.join(app.getAppPath(), 'docs', 'man'),
+    path.resolve(__dirname, '..', 'docs', 'man'),
+  ]);
+  if (!file) {
+    process.stderr.write(`agent-hq: manual page for topic "${topic}" was not found.\n`);
+    process.exit(1);
+  }
+  if (process.stdout.isTTY && process.platform !== 'win32') {
+    const paged = spawnSync('man', ['-l', file], { stdio: 'inherit' });
+    if (paged.status === 0) process.exit(0);
+  }
+  const rendered = process.platform !== 'win32'
+    ? spawnSync('groff', ['-man', '-Tutf8', file], { encoding: 'utf8' })
+    : { status: 1, stdout: '' };
+  if (rendered.status === 0 && rendered.stdout) {
+    process.stdout.write(rendered.stdout);
+  } else {
+    process.stdout.write(fs.readFileSync(file, 'utf8'));
+  }
+  process.exit(0);
+}
+
+async function startHeadlessServe(): Promise<void> {
+  if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
+  process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  const host = cli.lan ? '0.0.0.0' : '127.0.0.1';
+  const fallbackPort = Number(process.env.PORT) || 5173;
+  const ports = cli.port !== undefined ? [cli.port] : [fallbackPort, 0];
+  try {
+    const srv = await startStandaloneServer({ staticDir: path.join(app.getAppPath(), 'dist'), host, ports });
+    const { getWorkspaceRoot } = await import('../server/config');
+    const displayUrl = host === '0.0.0.0' ? `http://127.0.0.1:${srv.port}` : srv.url;
+    if (cli.json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, url: displayUrl, host, port: srv.port, workspace: getWorkspaceRoot(), version: app.getVersion() })}\n`);
+    } else {
+      process.stdout.write(`Agent HQ ${app.getVersion()} listening on ${displayUrl} (workspace: ${getWorkspaceRoot()})\n`);
+    }
+    let closing = false;
+    const shutdown = () => {
+      if (closing) return;
+      closing = true;
+      void srv.close().finally(() => app.exit(0));
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  } catch (err) {
+    process.stderr.write(`Agent HQ server could not start: ${(err as Error).message}\n`);
+    app.exit(1);
+  }
+}
+
+if (cli.error) {
+  process.stderr.write(`agent-hq: ${cli.error}\n`);
+  process.exit(2);
+} else if (cli.action === 'help') {
+  process.stdout.write(formatCliHelp(app.getVersion()));
+  process.exit(0);
+} else if (cli.action === 'version') {
+  process.stdout.write(`agent-hq ${app.getVersion()}\n`);
+  process.exit(0);
+} else if (cli.action === 'man') {
+  displayManPage(cli.manTopic ?? '1');
+} else if (cli.action === 'serve') {
+  void startHeadlessServe();
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
   app.on('second-instance', (_event, argv) => {
     showWindow();
-    const link = deepLinkFromArgv(argv);
-    if (link) void handleDeepLink(link);
+    const incoming = parseCliArgs(argv, { isDefaultApp: Boolean(process.defaultApp) });
+    if (incoming.workspace) {
+      void handleDeepLink(`${PROTOCOL}://open?path=${encodeURIComponent(incoming.workspace)}`);
+    } else {
+      const link = incoming.deepLink ?? deepLinkFromArgv(argv);
+      if (link) void handleDeepLink(link);
+    }
+    if (incoming.view) send({ type: 'navigate', view: incoming.view });
   });
   app.on('open-url', (event, url) => {
     event.preventDefault();

@@ -1,6 +1,7 @@
 // Bundles the desktop main process, its preload script and the standalone server into dist-electron/.
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { build } from 'esbuild';
 
@@ -29,6 +30,13 @@ await Promise.all([
 ]);
 
 fs.cpSync(path.join(root, 'electron/assets'), path.join(out, 'assets'), { recursive: true });
-console.log('dist-electron: main.cjs, preload.cjs, server.cjs, assets/');
+const manOut = path.join(out, 'man');
+fs.mkdirSync(manOut, { recursive: true });
+for (const page of ['agent-hq.1', 'agent-hq-config.5', 'agent-hq-api.7']) {
+  const raw = fs.readFileSync(path.join(root, 'docs', 'man', page));
+  fs.writeFileSync(path.join(manOut, page), raw);
+  fs.writeFileSync(path.join(manOut, `${page}.gz`), zlib.gzipSync(raw, { level: 9 }));
+}
+console.log('dist-electron: main.cjs, preload.cjs, server.cjs, assets/, man/');
 // The installed version's release notes, for What's new after an update, offline.
 fs.copyFileSync(path.join(root, 'CHANGELOG.md'), path.join(out, 'CHANGELOG.md'));

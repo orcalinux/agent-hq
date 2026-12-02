@@ -1,0 +1,401 @@
+.TH AGENT-HQ 1 "2026-12-02" "Agent HQ 0.25.2" "User Commands"
+.SH NAME
+agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding agents
+.SH SYNOPSIS
+.B agent-hq
+.RI [ OPTIONS ]
+.RI [ PROJECT_DIR | agenthq://... ]
+.br
+.B agent-hq
+.B \-\-serve
+.RB [ \-\-port
+.IR PORT ]
+.RB [ \-\-lan ]
+.RB [ \-\-json ]
+.RB [ \-w
+.IR DIR ]
+.br
+.B agent-hq
+.B \-\-man
+.RI [ 1 | 5 | 7 | cli | config | api ]
+.br
+.B npm start
+.B \-\-
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B Agent HQ
+is an open-source (MIT) desktop workspace and loopback HTTP/SSE server for
+coordinating teams of AI coding agents across connected providers (Anthropic,
+OpenAI, Google Gemini, OpenRouter, Ollama, and Magpie gateways).
+.PP
+An orchestrator agent
+.RB ( Sovereign )
+plans multi-task work, delegates parallel implementation waves to specialist and
+mentored junior agents, validates isolated per-task Git worktree snapshots via
+allow-listed commands, runs automated N+1 and Sentinel QA review, and writes
+project changes strictly under your chosen approval mode.
+.PP
+When invoked with no mode flags,
+.B agent-hq
+starts the single-instance Electron desktop shell (or focuses an already running
+instance and opens the requested project or view). When invoked with
+.B \-\-serve
+(or via
+.BR "npm start" ),
+it starts the standalone Node HTTP/SSE server and web UI without opening a desktop window,
+making it suitable for headless automation, IDE plugins, and wrapper CLIs built
+on top of the Agent HQ local API (see
+.BR agent-hq-api (7)).
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print concise command-line usage, options, environment variables, and manual
+page topics to standard output and exit with status 0.
+.TP
+.BR \-V ", " \-\-version
+Print the application name and version string and exit with status 0.
+.TP
+.BR \-w " " \fIDIR\fR ", " \-\-workspace " " \fIDIR\fR ", " \-\-open " " \fIDIR\fR
+Resolve
+.I DIR
+and use it as the active workspace folder. On a fresh GUI launch or
+.B \-\-serve
+process, this pins
+.B AGENT_HQ_WORKSPACE
+to
+.IR DIR .
+When another desktop instance is already running, it focuses that window and
+prompts to open
+.IR DIR .
+Passing an existing directory as a positional argument has the same effect.
+.TP
+.BR \-\-view " " \fINAME\fR
+Navigate to a specific workspace view on startup or inside an existing instance.
+Valid values are
+.BR workspace ,
+.BR agents ,
+.BR tasks ,
+.BR reports ,
+.BR growth ,
+.BR connections ,
+and
+.BR settings .
+.TP
+.B \-\-serve
+Run the headless local HTTP/SSE API and built UI server without creating a
+desktop window, tray icon, or GUI single-instance lock. Ideal for scripting,
+local integrations, and building external CLIs on top of Agent HQ.
+.TP
+.BI \-\-port " PORT"
+Port for
+.B \-\-serve
+or
+.B npm start
+(integer 0\-65535; pass
+.B 0
+for an ephemeral free port). Defaults to
+.B PORT
+environment variable, else 5173 (falling back to a free port in
+.BR \-\-serve ).
+The Electron desktop GUI tries ports 47821, 47822, 47823, then 0 to preserve
+origin-scoped storage.
+.TP
+.B \-\-lan
+Bind the HTTP server listener to
+.B 0.0.0.0
+when serving statically. Note that
+.B /api/*
+routes still enforce loopback client addresses
+.RB ( 127.0.0.1 " / " ::1 )
+and return HTTP 403 to non-loopback callers.
+.TP
+.B \-\-json
+With
+.BR \-\-serve ,
+emit startup metadata as a single JSON line containing
+.BR ok ,
+.BR url ,
+.BR host ,
+.BR port ,
+.BR workspace ,
+and
+.BR version .
+.TP
+.BR \-\-man " [" \fITOPIC\fR ]
+Display a manual page and exit.
+.I TOPIC
+may be
+.BR 1 ", " cli ", or " agent-hq
+(default);
+.BR 5 ", " config ", or " agent-hq-config ;
+or
+.BR 7 ", " api ", or " agent-hq-api .
+Uses
+.BR man (1)
+when standard output is an interactive terminal, otherwise formats with
+.BR groff (1)
+or prints troff source.
+.SH DEEP LINKS
+Agent HQ registers the
+.B agenthq://
+URL scheme on desktop platforms and accepts deep links on the command line:
+.TP
+.BI agenthq://open?path= /abs/project
+Opens or switches to an absolute project directory after confirmation in the app.
+.TP
+.BI agenthq://view/ VIEW
+Focuses a view
+.RB ( workspace ", " agents ", " tasks ", " reports ", " growth ", " connections ", " settings ).
+.SH CHAT COMMANDS AND MENTIONS
+In the Workspace orchestrator input, typing
+.B /
+completes built-in and custom commands,
+.B @
+completes agents by name, title, or unique ID, and
+.B #
+completes tasks from the active mission and expands structured task status,
+descriptions, errors, and QA feedback into prompts.
+.TP
+.B /help
+List built-in commands and any user-defined custom slash commands.
+.TP
+.B /status
+Print current mode, approval policy, team strategy, Sovereign model, and run status.
+.TP
+.BI /model " " [ REF " | @" AGENT " " REF ]
+Show or change Sovereign's model, or a specific agent's model using connected
+model autocomplete or substring matching.
+.TP
+.BI /btw " " QUESTION
+Ask Sovereign a quick side question without altering the main conversation
+history or triggering a build plan.
+.TP
+.BI /consult " @" AGENT " " QUESTION
+Send a direct single-turn consultation to a specialist agent using its own
+system prompt, model, and read-only
+.B project-call
+tools.
+.TP
+.BR /ask ", " /plan ", " /build " [" \fITEXT\fR ]
+Switch orchestrator mode, or send
+.I TEXT
+immediately in that mode.
+.TP
+.BI /approval " " < ask | auto | full >
+Tighten the approval mode from chat. Loosening approvals from chat is blocked and
+requires interactive confirmation in the approval picker.
+.TP
+.BI /team " " < adaptive | fixed >
+Toggle whether Sovereign creates specialists automatically or uses only the
+existing roster.
+.TP
+.BI /open " " < view >
+Navigate to another view.
+.TP
+.BR /clear ", " /new ", " /stop ", " /resume
+Clear conversation, stop an active run/reply, or resume unfinished tasks.
+.TP
+.BI /remember " " [ @\fIAGENT\fR ] " " LESSON
+Persist a permanent team or per-agent project convention to
+.IR <project>/.agent-hq/memory/lessons.json .
+.SS Custom Slash Command Templates
+Users can define custom
+.BI / command
+templates in
+.B Settings \-> Chat commands
+without overriding built-in commands or loosening approvals. Templates expand in
+a single pass using:
+.TP
+.BR {{input}} ", " $ARGUMENTS
+Full argument string after
+.BI / command\fR.
+.TP
+.BR $1 " .. " $9
+Whitespace or quote-delimited positional arguments.
+.TP
+.BR {{file}} ", " {{project}}
+Currently open editor file path and workspace root folder name.
+.PP
+If a template contains no input placeholder, any trailing text is appended after
+a blank line.
+.SH ALLOWED EXECUTION COMMANDS
+Neither AI agents nor
+.B POST /api/workspace/execute
+or
+.B POST /api/workers/verify
+run an arbitrary shell. Commands execute via
+.B execFile/spawn
+with
+.BR shell=false ,
+reject shell metacharacters, reject path escapes outside the project root, and
+restrict executables to:
+.TP
+.B git
+Subcommands:
+.BR status ", " log ", " diff ", " branch ", " show ", " rev-parse
+(blocks write/exec flags such as
+.BR \-\-output ", " \-\-ext\-diff ", " \-\-exec ).
+.TP
+.B ls ", " pwd ", " echo
+Basic workspace listing and path inspection.
+.TP
+.B node
+Subcommands:
+.BR \-v ", " \-\-version .
+.TP
+.B npm
+Subcommands:
+.BR \-v ", " \-\-version ", " test ", " run ", " ls .
+.TP
+.B npx
+Subcommands:
+.BR tsc ", " vitest ", " eslint ", " prettier
+(installed packages only; never auto-fetches).
+.TP
+.BR python ", " python3
+Allowed with
+.B \-m pytest
+or
+.B \-m unittest
+(prefers project
+.I .venv
+or
+.I venv
+automatically).
+.TP
+.B pytest
+Runs Python test suite inside the workspace or worktree.
+.TP
+.BR cargo ", " go
+Rust
+.RB ( test ", " check )
+and Go
+.RB ( test ", " vet ", " build )
+checks with output/exec flags blocked.
+.SH ENVIRONMENT
+.TP
+.B AGENT_HQ_WORKSPACE
+Absolute path to the workspace folder; locks project switching in the UI and API
+(returns HTTP 409 on root changes).
+.TP
+.B AGENT_HQ_CONFIG_DIR
+Override persistent config directory (default:
+.IR ~/.config/agent-hq ).
+.TP
+.B AGENT_HQ_USER_DATA
+Override Electron desktop userData directory for profiles, update preferences,
+and crash recovery backups.
+.TP
+.B AGENT_HQ_ALLOWED_ENDPOINTS
+Comma-separated list of allowed remote origins (scheme + host + port only) for
+Ollama or Magpie gateways beyond loopback.
+.TP
+.B AGENT_HQ_NO_UPDATES
+When set, disables automatic background checks against GitHub Releases.
+.TP
+.B AGENT_HQ_NO_KEYCHAIN
+When set to
+.BR 1 ,
+disables sealing
+.I secret.key
+with Electron
+.BR safeStorage .
+.TP
+.B AGENT_HQ_HIDDEN
+When set in the Electron desktop app, skips showing the main window on startup
+(keeps tray active).
+.TP
+.B AGENT_HQ_SKIP_QUIT_CONFIRM
+When set to
+.BR 1 ,
+skips the quit confirmation prompt while a run is active.
+.TP
+.B AGENT_HQ_FALLBACK_WORKSPACE
+Fallback workspace directory created when no prior project is configured.
+.TP
+.B AGENT_HQ_DEV_URL
+Directs the Electron main window to a Vite dev server URL during development.
+.TP
+.B AGENT_HQ_SIMULATE_UPDATE
+Simulates an available desktop update version in UI/desktop testing without
+contacting GitHub.
+.TP
+.B MAGPIE_GATEWAY
+Explicit base URL for a local Magpie gateway (default read from Magpie's
+.I gateway.json
+or
+.IR http://127.0.0.1:3425 ).
+.TP
+.B MAGPIE_API_KEY
+Optional caller bearer token sent to the Magpie gateway.
+.TP
+.B OLLAMA_HOST
+Ollama endpoint base URL (default:
+.IR http://127.0.0.1:11434 ).
+.TP
+.BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY ", " GOOGLE_API_KEY ", " OPENROUTER_API_KEY
+Optional provider API keys read from the process environment when selected via
+.B env_key
+connections.
+.TP
+.B PORT
+Default HTTP listening port when running
+.B npm start
+without
+.B \-\-port
+(default: 5173).
+.TP
+.B TERMINAL
+Preferred Linux terminal binary for
+.BR "Open in terminal" .
+.SH FILES
+Manual pages are installed by
+.B .deb
+and
+.B .rpm
+packages under
+.I /usr/share/man/man{1,5,7}/
+and bundled offline inside desktop builds. See
+.BR agent-hq-config (5)
+for every configuration file, secret format, memory store, and backup path.
+.SH EXIT STATUS
+.TP
+.B 0
+Clean exit or successful manual/help output.
+.TP
+.B 1
+Runtime startup failure or missing requested manual file.
+.TP
+.B 2
+Invalid command-line argument or unknown option value.
+.SH EXAMPLES
+Start Agent HQ GUI focused on an existing repository:
+.PP
+.EX
+agent-hq /path/to/project \-\-view tasks
+.EE
+.PP
+Run headless API + UI server pinned to a project with machine-readable JSON output:
+.PP
+.EX
+agent-hq \-\-serve \-\-port 0 \-\-workspace /path/to/repo \-\-json
+.EE
+.PP
+Verify a Linux release download against published SHA-256 checksums:
+.PP
+.EX
+sha256sum \-c SHA256SUMS.txt \-\-ignore\-missing
+.EE
+.PP
+Read the local HTTP/SSE API specification offline from any terminal:
+.PP
+.EX
+man 7 agent-hq-api
+agent-hq \-\-man api
+.EE
+.SH SEE ALSO
+.BR agent-hq-config (5),
+.BR agent-hq-api (7)
+.PP
+Online repository and guides:
+.I https://github.com/orcalinux/agent-hq

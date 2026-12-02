@@ -1,0 +1,193 @@
+.TH AGENT-HQ-CONFIG 5 "2026-12-02" "Agent HQ 0.25.2" "File Formats"
+.SH NAME
+agent-hq-config \- configuration files, encrypted secrets, memory, journals, and state storage for Agent HQ
+.SH DESCRIPTION
+Agent HQ separates global provider configuration and worktree staging from
+desktop UI state and per-project knowledge. All sensitive files use restrictive
+directory permissions
+.RB ( 0700 )
+and file permissions
+.RB ( 0600 )
+with atomic temporary-file renames on write.
+.SH FILES
+.SS Global Configuration and Secrets
+.TP
+.I ~/.config/agent-hq/config.json
+(Override root via
+.BR AGENT_HQ_CONFIG_DIR .)
+Stores workspace selection and provider connections:
+.RS
+.PP
+.EX
+{
+  "workspaceRoot": "/abs/path/to/project",
+  "recentWorkspaces": ["/abs/path/to/project"],
+  "workerIsolation": "worktree",
+  "computerAccess": "off",
+  "memory": { "embeddingModel": "auto" },
+  "connections": {
+    "anthropic": {
+      "providerId": "anthropic",
+      "method": "api_key",
+      "apiKey": "enc:v1:<base64(iv|tag|ciphertext)>",
+      "connectedAt": "2026-12-02T00:00:00.000Z"
+    }
+  }
+}
+.EE
+.PP
+.B workerIsolation
+is either
+.B worktree
+(default; detached Git snapshot + verification before integration) or
+.BR proposals .
+.B computerAccess
+is
+.BR off ,
+.BR read ,
+or
+.BR control .
+.RE
+.TP
+.I ~/.config/agent-hq/secret.key
+32-byte symmetric key used for AES-256-GCM API key encryption in
+.IR config.json .
+When the desktop app detects an available OS credential store (GNOME Keyring or
+KWallet on Linux, Keychain on macOS, DPAPI on Windows via Electron
+.BR safeStorage ),
+this file is sealed with prefix
+.B keychain:v1:
+and base64 ciphertext. If no keychain is available, it stores a 64-character hex
+key with mode
+.BR 0600 .
+If an existing
+.B keychain:v1:
+key cannot be unsealed, saving new keys is refused to avoid silently wiping
+stored secrets.
+.SS Per-Worker Isolated Worktrees
+.TP
+.I ~/.config/agent-hq/workers/<sha256-prefix>/
+Detached Git worktree created per task attempt when
+.B workerIsolation
+is
+.BR worktree ,
+the workspace is a clean or dirty Git repository root with at least one commit,
+and uncommitted changes plus staged proposals fit within the 32 MiB snapshot
+limit.
+.TP
+.I ~/.config/agent-hq/workers/<sha256-prefix>.json
+Sidecar metadata binding each worker worktree to its originating
+.BR root ,
+.BR runId ,
+.BR taskId ,
+.BR attempt ,
+and
+.BR files .
+.B POST /api/workers/verify
+refuses worktree paths lacking a matching sidecar inside the managed workers
+directory.
+.SS Desktop Shell State
+.TP
+.I ~/.config/Agent HQ/window-state.json
+Remembered window coordinates, dimensions, and maximized state clamped to
+connected display work areas.
+.TP
+.I ~/.config/Agent HQ/update-prefs.json
+Update polling interval
+.RB ( everyHours ": 1|6|12|24),"
+.BR auto ,
+.BR autoDownload ,
+.BR autoRestart ,
+.BR showButton ,
+and snooze metadata
+.RB ( hiddenUntil ", " hiddenVersion ).
+.TP
+.I ~/.config/Agent HQ/last-version
+Last launched semantic version; triggers the offline
+.B What's new
+changelog modal once after upgrading.
+.TP
+.I ~/.config/Agent HQ/desktop-state/*.json
+Profile-scoped atomic backups of Chromium
+.I localStorage
+stores
+.RB ( agent-hq.state ", " agent-hq.layout ,
+etc.) so switching ephemeral local ports preserves UI state, agents, monthly
+budgets, custom slash commands, and active runs.
+.SS Project Memory and Crash Recovery
+.TP
+.I <project>/.agent-hq/memory/lessons.json
+Commit-friendly JSON array of project-scoped lessons taught via
+.B /remember
+or post-run Sovereign reflection:
+.RS
+.PP
+.EX
+{
+  "id": "lesson-...",
+  "agentId": "team",
+  "kind": "convention",
+  "text": "Keep CLI flags backward-compatible.",
+  "source": "user",
+  "pinned": false,
+  "uses": 3,
+  "confirmations": 1,
+  "createdAt": 1796000000000,
+  "lastUsedAt": 1796000000000
+}
+.EE
+.RE
+.TP
+.I <project>/.agent-hq/memory/.gitignore
+Excludes generated local search embedding caches from Git.
+.TP
+.I <project>/.agent-hq/run-journal.json
+Mirror of the active mission written atomically during runs so an unexpected
+app crash or window reload recovers finished tasks and pending approvals on
+restart.
+.SS UI Persisted Store Settings (agent-hq.state)
+.TP
+.B runLimits
+Per-run and per-agent caps:
+.BR maxCostUSD ", " maxCostPerAgentUSD ", " maxTokens ", " maxMinutes ", " maxCallsPerAgent .
+.TP
+.B budgetPolicy
+Cross-run calendar-month caps
+.RB ( monthlyCostUSD ", " monthlyTokens )
+with 80% warnings and 100% hard stops, plus
+.B autoResumeOnQuotaReset
+for opt-in countdown resumption after provider rate-limit resets.
+.TP
+.B customCommands
+Array of user-defined slash command objects:
+.RB { " id, name, description, template, mode? " }.
+Sanitized on hydration so built-in command names and invalid slugs are dropped.
+.SH SECURITY NOTES
+.IP \(bu 2
+The HTTP server binds
+.B 127.0.0.1
+for API traffic and rejects non-loopback requests with HTTP 403.
+.IP \(bu 2
+Outbound provider requests reject redirects and URL credentials, limiting
+remote origins to built-in cloud APIs, loopback addresses, or explicit entries in
+.BR AGENT_HQ_ALLOWED_ENDPOINTS .
+.IP \(bu 2
+Workspace file operations resolve symlinks via
+.B realpathSync
+and refuse reads/writes outside the workspace root as well as writes to
+.I .git
+or
+.IR .agent-hq/memory .
+.IP \(bu 2
+On Linux systems enforcing kernel
+.B NoNewPrivs: 1
+on Electron processes, Agent HQ routes
+.BR pkexec (1)
+updates, terminal installers, external terminals, and post-update relaunches
+through
+.B systemd-run \-\-user
+so privilege elevation succeeds cleanly without disabling AppArmor user
+namespaces.
+.SH SEE ALSO
+.BR agent-hq (1),
+.BR agent-hq-api (7)

@@ -14,6 +14,11 @@
   },
   "type": "module",
   "main": "dist-electron/main.cjs",
+  "man": [
+    "docs/man/agent-hq.1",
+    "docs/man/agent-hq-config.5",
+    "docs/man/agent-hq-api.7"
+  ],
   "scripts": {
     "dev": "vite --port 5173",
     "dev:lan": "vite --port 5173 --host",

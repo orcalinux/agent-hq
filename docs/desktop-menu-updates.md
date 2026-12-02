@@ -20,7 +20,10 @@ fails. An available update can be downloaded there. A downloaded update offers
 Closing the window leaves a download running.
 
 On Linux, installing a `.deb` or `.rpm` requires administrator authentication.
-If the graphical authentication step fails, the release-notes dialog offers
+Since **0.25.2**, Agent HQ launches `pkexec`, **Install in terminal**, and the
+post-update app relaunch through `systemd-run --user` when a user systemd
+session is available so Chromium/AppArmor `NoNewPrivs: 1` does not block `setuid`
+authentication. If the graphical authentication step fails, the release-notes dialog offers
 **Install in terminal** as well as a command to copy. Enter your password in
 the terminal that opens. Agent HQ stays open and restarts only after the
 installer reports success. If installation fails, the dialog remains available

@@ -57,7 +57,7 @@ The harder Tier 3 Python study (`tabsplit` 3.0, 241 hidden checks) compares Agen
 
 ## 7. Trust and distribution
 
-Status: **checksums, private reporting and secret protection enabled; signing remains open.** Release 0.24.7 published installers and checksums; the Linux `.deb` checksum and local installation were verified. API keys are encrypted at rest with AES-256-GCM; the key is sealed with the OS keychain (Electron `safeStorage`) when one is available, with the fallback described in SECURITY.md. Real keyring validation and installer code signing remain open. Repository settings are recorded in [docs/github-administration.md](docs/github-administration.md); the security review is in [docs/security-review.md](docs/security-review.md).
+Status: **checksums, private reporting and secret protection enabled; signing remains open.** Release 0.25.2 published installers and checksums (including Linux `systemd-run --user` `NoNewPrivs` escape for in-app `.deb`/`.rpm` updates); the Linux `.deb` checksum and local installation were verified. API keys are encrypted at rest with AES-256-GCM; the key is sealed with the OS keychain (Electron `safeStorage`) when one is available, with the fallback described in SECURITY.md. Real keyring validation and installer code signing remain open. Repository settings are recorded in [docs/github-administration.md](docs/github-administration.md); the security review is in [docs/security-review.md](docs/security-review.md).
 
 - Signed installers and published checksums.
 - A private way to report vulnerabilities (GitHub private reporting is enabled; validate the reporting flow without submitting a fabricated vulnerability).

@@ -1,0 +1,394 @@
+.TH AGENT-HQ-API 7 "2026-12-02" "Agent HQ 0.25.2" "Miscellaneous"
+.SH NAME
+agent-hq-api \- local HTTP and Server-Sent Events (SSE) API for building tools on top of Agent HQ
+.SH DESCRIPTION
+Agent HQ exposes its entire backend runtime over a local HTTP/1.1 API at
+.I http://127.0.0.1:<port>/api/*
+(ports 47821\-47823 in desktop mode, or 5173 /
+.B \-\-port
+in
+.B \-\-serve
+and
+.B npm start
+mode).
+Developers can build external CLIs, custom UIs, editor plugins, or automation
+scripts directly against these endpoints.
+.SH TRANSPORT AND SECURITY MODEL
+.IP \(bu 2
+.B Loopback-only access:
+Every
+.B /api/*
+request is checked with
+.BR isLoopbackRequest() ;
+non-loopback remote addresses fail with HTTP 403.
+.IP \(bu 2
+.B JSON responses:
+Standard endpoints return
+.B application/json
+with
+.B { "ok": true, ... }
+on success or
+.B { "ok": false, "error": "..." }
+with HTTP 400, 403, 404, 409, 413, 415, or 500 on error.
+.IP \(bu 2
+.B Server-Sent Events (SSE):
+Streaming routes
+.RB ( "POST /api/chat" ,
+.BR "POST /api/memory/embedding/pull" ,
+.BR "GET /api/terminal/stream" )
+flush standard
+.B text/event-stream
+frames and abort underlying CLI/HTTP subprocesses immediately when the client
+closes the socket.
+.SH HEALTH AND RUN JOURNAL
+.TP
+.B GET /api/health
+Returns server health, active
+.BR workspace ,
+and epoch
+.BR time .
+.TP
+.B GET /api/runs/journal
+Returns the persisted
+.B journal
+mission snapshot (or null) from
+.IR <workspace>/.agent-hq/run-journal.json .
+.TP
+.B PUT /api/runs/journal
+Body:
+.BR "{ ""mission"": { ... } }" .
+Atomically saves active mission state (HTTP 413 if serialized size exceeds limit).
+.TP
+.B DELETE /api/runs/journal
+Removes the saved run journal file from the active workspace.
+.SH PROVIDERS, CONNECTIONS, AND CHAT STREAMING
+.TP
+.B GET /api/connections
+Lists all providers with masked credentials, capabilities, and discovered
+.B models
+(each having a model
+.B ref
+such as
+.IR anthropic:cli:claude-haiku-5-5 ).
+.TP
+.B GET /api/connections/detect
+Probes local CLIs
+.RB ( claude ", " codex ", " gemini ),
+Ollama reachability, Magpie gateway availability, and OS install hints.
+.TP
+.B GET /api/agents/updates
+Checks provider model catalogs for newly released or deprecated models.
+.TP
+.B POST /api/connections/test
+Body:
+.BR "{ ""providerId"": ""..."", ""method"": ""api_key|env_key|cli|local_endpoint"", ""apiKey""?: ""..."", ""endpointUrl""?: ""..."" }" .
+Verifies connectivity without saving credentials.
+.TP
+.B POST /api/connections/connect
+Same body as
+.BR /api/connections/test ;
+verifies and encrypts/persists the connection into
+.IR config.json .
+.TP
+.B POST /api/connections/disconnect
+Body:
+.BR "{ ""providerId"": ""..."" }" .
+Removes stored credentials and clears cached models.
+.TP
+.B POST /api/models/rescan
+Refreshes model discovery across all currently connected providers with zero
+inference calls.
+.TP
+.B POST /api/connections/refresh
+Body:
+.BR "{ ""providerId"": ""..."" }" .
+Re-verifies one connected provider and updates its model cache.
+.TP
+.B POST /api/chat
+Body:
+.BR "{ ""model"": ""<ref>"", ""messages"": [{""role"": ""user|assistant"", ""content"": ""...""}], ""system""?: ""..."", ""maxTokens""?: number }" .
+Streams SSE lines in order:
+.RS
+.PP
+.EX
+data: {"type":"start","model":"...","via":"cli|api_key|..."}
+data: {"type":"delta","text":"..."}
+data: {"type":"done","usage":{...},"latencyMs":123,"servedModel"?: "..."}
+data: {"type":"error","message":"..."}
+.EE
+.RE
+.SH WORKSPACE, FILES, GIT, AND EXECUTION
+.TP
+.B GET /api/workspace
+Returns
+.BR root ,
+.BR name ,
+.BR lockedByEnv ,
+and
+.B recent
+workspaces.
+.TP
+.B POST /api/workspace/root
+Body:
+.BR "{ ""path"": ""/abs/dir"" }" .
+Switches active workspace (returns HTTP 409 if
+.B AGENT_HQ_WORKSPACE
+is set).
+.TP
+.B GET /api/fs/browse?path=<dir>&hidden=<0|1>
+Safe host directory listing returning up to 500 subdirectories and
+.B isProject
+project-marker flags.
+.TP
+.B POST /api/workspace/create
+Body:
+.BR "{ ""name"": ""..."", ""parent""?: ""..."", ""gitInit""?: boolean, ""description""?: ""..."" }" .
+Creates a new workspace folder and selects it.
+.TP
+.B POST /api/workspace/clone
+Body:
+.BR "{ ""url"": ""https://..."", ""parent""?: ""..."", ""name""?: ""..."" }" .
+Clones a Git repository safely and selects it as active root.
+.TP
+.B GET /api/workspace/files
+Returns workspace file tree
+.RB ( files ", " truncated ).
+.TP
+.B GET /api/workspace/file?path=<rel>&optional=<0|1>
+Reads a workspace-contained file (resolves symlinks; rejects escapes). With
+.BR optional=1 ,
+returns
+.B { "exists": false }
+instead of HTTP 404.
+.TP
+.B PUT /api/workspace/file
+Body:
+.BR "{ ""path"": ""..."", ""content"": ""..."", ""overwrite""?: boolean }" .
+Writes a file inside the workspace (blocks protected memory files).
+.TP
+.B DELETE /api/workspace/file
+Body:
+.BR "{ ""path"": ""..."" }" .
+Deletes a file inside the workspace.
+.TP
+.B POST /api/workspace/upload
+Body:
+.BR "{ ""files"": [{""path"": ""..."", ""content"": ""...""}], ""overwrite""?: boolean }" .
+Batch-writes files into the workspace, returning
+.B saved
+and
+.B errors
+lists.
+.TP
+.B GET /api/workspace/git
+Returns Git branch, clean/dirty status, ahead/behind counts, and repository metadata.
+.TP
+.B GET /api/workspace/allowed-commands
+Returns the active command allow-list policy (see
+.BR agent-hq (1)).
+.TP
+.B POST /api/workspace/execute
+Body:
+.BR "{ ""command"": ""npm test"", ""timeoutMs""?: number }" .
+Executes one allow-listed command inside the workspace root with
+.BR shell=false
+and bounded stdout/stderr. Returns
+.B rejected: true
+if disallowed by policy.
+.TP
+.B POST /api/workspace/open-terminal
+Body:
+.BR "{ ""install""?: ""claude|codex|gemini|ollama|magpie"" }" .
+Opens the user's native OS terminal in the workspace directory (escaped from
+.B NoNewPrivs
+via
+.B systemd-run \-\-user
+on Linux when needed).
+.SH ISOLATED WORKER WORKTREES
+.TP
+.B GET /api/workers/settings
+Returns
+.BR "{ ""isolation"": ""worktree"" | ""proposals"" }" .
+.TP
+.B PUT /api/workers/settings
+Body:
+.BR "{ ""isolation"": ""worktree"" | ""proposals"" }" .
+Persists worker isolation policy.
+.TP
+.B POST /api/workers/stage
+Body:
+.BR "{ ""runId"": ""..."", ""taskId"": ""..."", ""attempt"": number, ""files"": [{""path"": ""..."", ""content"": ""...""}] }" .
+Stages a detached Git worktree containing HEAD + uncommitted workspace changes
++ proposed worker edits and returns
+.B { "kind": "worktree", "path": "..." }
+or
+.B { "kind": "proposals", "reason": "..." }
+when Git isolation is unavailable or disabled.
+.TP
+.B POST /api/workers/verify
+Body:
+.BR "{ ""worktreePath"": ""..."", ""command"": ""npm test"", ""timeoutMs""?: number }" .
+Validates worktree ownership against the active Git repo and executes an
+allow-listed verification command directly inside
+.IR worktreePath .
+.SH PROJECT MEMORY AND EMBEDDINGS
+.TP
+.B GET /api/memory?agentId=<id>
+Loads lessons from
+.IR <workspace>/.agent-hq/memory/lessons.json ,
+optionally filtered by
+.IR agentId .
+.TP
+.B GET /api/memory/status
+Returns Ollama hybrid embedding availability and mode
+.RB ( hybrid " vs " keyword ).
+.TP
+.B POST /api/memory/lessons
+Body:
+.BR "{ ""lessons"": [{""agentId"": ""team|..."", ""kind"": ""..."", ""text"": ""..."", ""source"": ""...""}] }" .
+Adds or reinforces project lessons.
+.TP
+.B PATCH /api/memory/lesson
+Body:
+.BR "{ ""id"": ""..."", ""patch"": { ""pinned""?: boolean, ""text""?: ""..."", ""kind""?: ""..."" } }" .
+Updates an existing lesson.
+.TP
+.B DELETE /api/memory/lesson
+Body:
+.BR "{ ""id"": ""..."" }" .
+Deletes a lesson by ID.
+.TP
+.B POST /api/memory/search
+Body:
+.BR "{ ""query"": ""..."", ""agentId""?: ""..."", ""limit""?: number }" .
+Searches project memory using hybrid vector + keyword ranking.
+.TP
+.B POST /api/memory/context
+Body:
+.BR "{ ""agentId"": ""..."", ""query"": ""..."", ""budgetChars""?: number }" .
+Selects the highest-signal lessons within character budget and records usage.
+.TP
+.B POST /api/memory/embedding
+Body:
+.BR "{ ""model"": ""auto|off|<ollama-model>"" }" .
+Configures the embedding model and refreshes status.
+.TP
+.B POST /api/memory/reindex
+Recomputes embeddings for all lessons in the active workspace.
+.TP
+.B POST /api/memory/embedding/pull
+Body:
+.BR "{ ""model"": ""nomic-embed-text"" }" .
+Streams Ollama model download progress over SSE.
+.SH INTERACTIVE PTY TERMINALS
+All state-mutating terminal POST routes require
+.BR "Content-Type: application/json"
+(returns HTTP 415 otherwise).
+.TP
+.B GET /api/terminal/sessions
+Lists active interactive terminal sessions and active workspace
+.BR root .
+.TP
+.B POST /api/terminal/sessions
+Body:
+.BR "{ ""cols""?: number, ""rows""?: number }" .
+Spawns a pseudo-terminal shell in the workspace directory.
+.TP
+.B GET /api/terminal/stream?id=<sessionId>
+SSE stream emitting named events:
+.BR replay ,
+.BR data ,
+and
+.BR exit .
+.TP
+.B POST /api/terminal/input
+Body:
+.BR "{ ""id"": ""..."", ""data"": ""..."" }" .
+Writes raw keystrokes to the PTY session.
+.TP
+.B POST /api/terminal/resize
+Body:
+.BR "{ ""id"": ""..."", ""cols"": number, ""rows"": number }" .
+Resizes the PTY columns and rows.
+.TP
+.B POST /api/terminal/close
+Body:
+.BR "{ ""id"": ""..."" }" .
+Terminates the PTY session.
+.SH MAGPIE GATEWAY AND COMPUTER ACCESS
+.TP
+.B GET /api/magpie/quotas
+Reads live subscription quota windows from the connected Magpie gateway.
+.TP
+.B POST /api/magpie/groups
+Body:
+.BR "{ ""groups"": [{""id"": ""agenthq-simple|agenthq-standard|agenthq-complex"", ""routing"": ""usage|pace|rotation|weight"", ""models"": [...], ""weights""?: {...}}] }" .
+Synchronizes complexity-tier model routing groups on Magpie.
+.TP
+.B POST /api/magpie/groups/remove
+Removes Agent HQ managed routing groups from Magpie.
+.TP
+.B GET /api/computer/status
+Returns current desktop computer-use driver availability and access mode.
+.TP
+.B PUT /api/computer/access
+Body:
+.BR "{ ""access"": ""off"" | ""read"" | ""control"" }" .
+Sets computer-use permission mode.
+.TP
+.B GET /api/computer/tools
+Lists exposed computer-use tool schemas when enabled.
+.TP
+.B POST /api/computer/call
+Body:
+.BR "{ ""name"": ""..."", ""arguments""?: { ... } }" .
+Invokes a computer-use tool on the loopback host with request abort propagation.
+.SH INTEGRATION EXAMPLES
+.SS Building a Wrapper CLI on Top of Headless Agent HQ
+Launch the server on a dynamically allocated port and parse its startup JSON:
+.PP
+.EX
+INFO=$(agent-hq \-\-serve \-\-port 0 \-\-workspace /path/to/repo \-\-json)
+URL=$(printf '%s' "$INFO" | node \-e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).url)")
+curl \-sf "$URL/api/health"
+curl \-sf \-X POST "$URL/api/workspace/execute" \\
+  \-H "Content-Type: application/json" \-d '{"command":"git status"}'
+.EE
+.SS Streaming a Single Model Prompt via SSE (Node.js)
+.PP
+.EX
+const res = await fetch(\`${URL}/api/chat\`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    model: "anthropic:cli:claude-haiku-5-5",
+    messages: [{ role: "user", content: "Summarize server/api.ts routes." }],
+  }),
+});
+const reader = res.body.getReader();
+const dec = new TextDecoder();
+for (let buf = "";;) {
+  const { value, done } = await reader.read();
+  if (done) break;
+  buf += dec.decode(value, { stream: true });
+  for (const line of buf.split("\\n\\n")) {
+    if (!line.startsWith("data: ")) continue;
+    const ev = JSON.parse(line.slice(6));
+    if (ev.type === "delta") process.stdout.write(ev.text);
+  }
+  buf = buf.slice(buf.lastIndexOf("\\n\\n") + 2);
+}
+.EE
+.SS Querying and Staging Isolated Verification (curl)
+.PP
+.EX
+curl \-sf \-X POST "$URL/api/workers/stage" \\
+  \-H "Content-Type: application/json" \\
+  \-d '{"runId":"cli-1","taskId":"t1","attempt":1,"files":[{"path":"a.txt","content":"ok\\n"}]}'
+curl \-sf \-X POST "$URL/api/workers/verify" \\
+  \-H "Content-Type: application/json" \\
+  \-d '{"worktreePath":"/home/user/.config/agent-hq/workers/...","command":"git status"}'
+.EE
+.SH SEE ALSO
+.BR agent-hq (1),
+.BR agent-hq-config (5)
