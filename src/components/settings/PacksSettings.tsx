@@ -366,10 +366,10 @@ export function PacksSettings() {
                     </div>
                     <p className="text-[12px] text-fg-muted">{pack.description}</p>
                     <div className="flex flex-wrap gap-1.5 text-[11px] text-fg-subtle">
-                      {pack.agents?.length ? <Badge tone="neutral">{pack.agents.length} agents</Badge> : null}
-                      {pack.lessons?.length ? <Badge tone="neutral">{pack.lessons.length} lessons</Badge> : null}
-                      {pack.commands?.length ? <Badge tone="neutral">{pack.commands.length} commands</Badge> : null}
-                      {pack.goalBlueprints?.length ? <Badge tone="neutral">{pack.goalBlueprints.length} blueprints</Badge> : null}
+                      {pack.agents?.length ? <Badge tone="neutral">{pack.agents.length} {pack.agents.length === 1 ? 'agent' : 'agents'}</Badge> : null}
+                      {pack.lessons?.length ? <Badge tone="neutral">{pack.lessons.length} {pack.lessons.length === 1 ? 'lesson' : 'lessons'}</Badge> : null}
+                      {pack.commands?.length ? <Badge tone="neutral">{pack.commands.length} {pack.commands.length === 1 ? 'command' : 'commands'}</Badge> : null}
+                      {pack.goalBlueprints?.length ? <Badge tone="neutral">{pack.goalBlueprints.length} {pack.goalBlueprints.length === 1 ? 'blueprint' : 'blueprints'}</Badge> : null}
                     </div>
                   </div>
                   <div className="flex justify-end pt-1">

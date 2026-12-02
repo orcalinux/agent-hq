@@ -170,7 +170,11 @@
 }
 
 @layer base {
-  html, body, #root { height: 100%; }
+  html, body, #root {
+    height: 100%;
+    overflow: hidden;
+    overflow: clip;
+  }
   body {
     margin: 0;
     background: var(--glow), var(--canvas);
@@ -181,7 +185,6 @@
     font-feature-settings: "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overflow: hidden;
   }
   ::selection { background: var(--accent-soft); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

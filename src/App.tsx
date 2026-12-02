@@ -58,11 +58,11 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col bg-canvas text-fg">
+    <div className="flex h-full flex-col overflow-hidden bg-canvas text-fg">
       <TitleBar />
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col" aria-label={activeView}>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={activeView}>
           <ErrorBoundary key={activeView} scope={activeView.charAt(0).toUpperCase() + activeView.slice(1)}>
             {activeView === 'workspace' ? (
               <WorkspaceView />

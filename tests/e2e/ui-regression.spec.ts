@@ -140,6 +140,31 @@ test('Settings follows system appearance, persists explicit choices, saves QA an
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  await nav.getByRole('button', { name: 'Chat commands' }).click();
+  await expect(page.locator('#settings-commands')).toBeVisible();
+  await page.waitForTimeout(350);
+  const shellState = await page.evaluate(() => ({
+    docScrollTop: document.documentElement.scrollTop,
+    bodyScrollTop: document.body.scrollTop,
+    headerTop: document.querySelector('main header')?.getBoundingClientRect().top ?? -1,
+    sidebarTop: document.querySelector('nav[aria-label="Primary"]')?.getBoundingClientRect().top ?? -1,
+    footerBottomDelta: Math.abs((document.querySelector('footer')?.getBoundingClientRect().bottom ?? 0) - window.innerHeight),
+  }));
+  expect(shellState.docScrollTop).toBe(0);
+  expect(shellState.bodyScrollTop).toBe(0);
+  expect(shellState.headerTop).toBeGreaterThanOrEqual(0);
+  expect(shellState.sidebarTop).toBeGreaterThanOrEqual(0);
+  expect(shellState.footerBottomDelta).toBeLessThanOrEqual(1);
+
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-settings-scroll]');
+    const packs = document.getElementById('settings-packs');
+    if (!scroller || !packs) return;
+    scroller.scrollTop += packs.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+  });
+  await expect(nav.getByRole('button', { name: 'Modular packs' })).toHaveAttribute('aria-current', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
+
   await nav.getByRole('button', { name: 'QA verification' }).click();
   const qa = page.getByRole('region', { name: 'QA verification' });
   await qa.getByRole('textbox').fill('npm test');

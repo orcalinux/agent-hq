@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, Brain, CircleArrowUp, Cpu, Database, FolderOpen, Gauge, Keyboard, Package, Palette, ShieldCheck, Terminal, TestTube2, Users, type LucideIcon } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
@@ -111,14 +111,47 @@ function TeamSettings() {
 }
 
 export default function SettingsView() {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState('project');
   const updatesRequested = useUpdateStore((store) => store.settingsRequested);
+
+  const scrollToSection = useCallback((id: string, behavior: ScrollBehavior = 'smooth') => {
+    const container = scrollRef.current;
+    const target = document.getElementById(`settings-${id}`);
+    if (!container || !target) return;
+    const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16;
+    container.scrollTo({ top: Math.max(0, top), behavior });
+  }, []);
+
   useEffect(() => {
     if (!updatesRequested) return;
     setActive('updates');
-    document.getElementById('settings-updates')?.scrollIntoView({ block: 'start' });
+    scrollToSection('updates', 'auto');
     useUpdateStore.setState({ settingsRequested: false });
-  }, [updatesRequested]);
-  const [active, setActive] = useState('project');
+  }, [updatesRequested, scrollToSection]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const syncActive = () => {
+      if (container.scrollHeight - container.scrollTop - container.clientHeight <= 8) {
+        setActive(SECTIONS[SECTIONS.length - 1].id);
+        return;
+      }
+      const threshold = container.getBoundingClientRect().top + 48;
+      let current = SECTIONS[0].id;
+      for (const sec of SECTIONS) {
+        const el = document.getElementById(`settings-${sec.id}`);
+        if (el && el.getBoundingClientRect().top <= threshold) {
+          current = sec.id;
+        }
+      }
+      setActive((prev) => (prev === current ? prev : current));
+    };
+    container.addEventListener('scroll', syncActive, { passive: true });
+    return () => container.removeEventListener('scroll', syncActive);
+  }, []);
+
   const openNotes = useUpdateStore((s) => s.openNotes);
   const themePreference = useAgentStore((s) => s.themePreference);
   const setThemePreference = useAgentStore((s) => s.setThemePreference);
@@ -156,7 +189,7 @@ export default function SettingsView() {
       <header className="flex min-h-14 shrink-0 items-center border-b border-line bg-surface/70 px-5 py-2 backdrop-blur">
         <PageTitle group="App" title="Settings" subtitle="Project folder, agent permissions, memory, appearance and QA." />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div ref={scrollRef} data-settings-scroll="" className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="mx-auto flex max-w-5xl items-start gap-8">
           <nav aria-label="Settings sections" className="sticky top-0 hidden w-52 shrink-0 space-y-0.5 lg:block">
             {SECTIONS.map((sec) => {
@@ -167,7 +200,7 @@ export default function SettingsView() {
                   key={sec.id}
                   type="button"
                   aria-current={on || undefined}
-                  onClick={() => { setActive(sec.id); document.getElementById(`settings-${sec.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                  onClick={() => { setActive(sec.id); scrollToSection(sec.id, 'smooth'); }}
                   className={`relative flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-colors ${on ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg'}`}
                 >
                   <span aria-hidden className={`absolute left-0 h-4 w-0.5 rounded-full bg-gradient-to-b from-accent to-accent-2 transition-opacity ${on ? 'opacity-100' : 'opacity-0'}`} />
