@@ -186,6 +186,7 @@ test('editor saves with button and keyboard, reverts, switches tabs and survives
   const errors = trapErrors(page);
   await mockProvider(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' }).click();
   await page.getByRole('textbox', { name: 'Search files', exact: true }).fill('greeting');
   await page.getByRole('treeitem').filter({ hasText: 'src/greeting.ts' }).click();
   const editor = page.getByRole('textbox', { name: 'Editing src/greeting.ts', exact: true });
@@ -223,6 +224,7 @@ test('install helpers and system terminal send the intended requests without run
     await route.fulfill({ json: { ok: true, terminal: 'mock-terminal', cwd: E2E_WORKSPACE, command: null } });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' }).click();
   await page.getByRole('button', { name: 'Open in external terminal app', exact: true }).click();
   await expect.poll(() => bodies).toEqual([{}]);
   await go(page, 'Connections');
@@ -378,5 +380,33 @@ test('opening the workspace with the Changes tab saved and no mission does not c
   await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
   await expect(page.getByTestId('integrated-terminal')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('workspace opens Chat-first, opens right code/diff workbench on demand, and toggles Code IDE', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page);
+  await page.goto('/');
+
+  await expect(page.getByRole('button', { name: 'Chat', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('region', { name: 'Code and diffs panel' })).toHaveCount(0);
+  await expect(page.locator('#orchestrator-input')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' }).click();
+  const workbench = page.getByRole('region', { name: 'Code and diffs panel' });
+  await expect(workbench).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search files', exact: true }).fill('greeting');
+  await page.getByRole('treeitem').filter({ hasText: 'src/greeting.ts' }).click();
+  await expect(workbench.getByRole('tab', { name: 'greeting.ts', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#orchestrator-input')).toBeVisible();
+
+  await workbench.getByRole('button', { name: 'Close code panel' }).click();
+  await expect(workbench).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await expect(page.getByRole('tree', { name: 'Project files' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Problems' })).toBeVisible();
+  await expect(page.locator('#orchestrator-input')).toBeVisible();
   expect(errors).toEqual([]);
 });

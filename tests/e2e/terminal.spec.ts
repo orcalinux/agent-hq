@@ -29,6 +29,7 @@ test('integrated terminal is a real shell in the project folder with tabs, resiz
   const errors = trapErrors(page);
   await mockProvider(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' }).click();
   const terminal = page.getByTestId('integrated-terminal');
   await expect(terminal.getByRole('tab')).toHaveCount(1);
 
@@ -90,6 +91,8 @@ test('a terminal that starts late does not steal focus from what the user is typ
     await route.continue();
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' }).click();
+  await page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' }).click();
   const search = page.getByRole('textbox', { name: 'Search files', exact: true });
   await search.click();
   await search.fill('greeting');
@@ -117,12 +120,14 @@ test('terminal API only accepts JSON requests from this machine and bounded inpu
 test('Ctrl+` opens the terminal and shell keys are not hijacked', async ({ page }) => {
   await mockProvider(page);
   await page.goto('/');
-  await page.getByRole('tab', { name: 'Problems' }).click();
+  await page.getByRole('button', { name: 'Toggle changes' }).click();
+  await expect(page.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Control+`');
   await expect(page.getByTestId('integrated-terminal')).toBeVisible();
   await typeLine(page, 'echo keys');
+  await expect(page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' })).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+B');
-  await expect(page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' })).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Control+L');
   await expect(page.locator('#orchestrator-input')).not.toBeFocused();
 });

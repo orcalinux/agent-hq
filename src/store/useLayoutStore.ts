@@ -12,6 +12,10 @@ interface LayoutState {
   bottomVisible: boolean;
   chatVisible: boolean;
   workspaceLayout: WorkspaceLayout;
+  workbenchOpen: boolean;
+  workbenchWidth: number;
+  workbenchExplorerVisible: boolean;
+  workbenchBottomVisible: boolean;
   explorerWidth: number;
   chatWidth: number;
   bottomHeight: number;
@@ -23,7 +27,7 @@ interface LayoutState {
   graphPositions: Record<string, { x: number; y: number }>;
 
   set: (patch: Partial<Omit<LayoutState, 'set' | 'toggle' | 'reset'>>) => void;
-  toggle: (key: 'sidebarCollapsed' | 'explorerVisible' | 'bottomVisible' | 'chatVisible' | 'activityOpen') => void;
+  toggle: (key: 'sidebarCollapsed' | 'explorerVisible' | 'bottomVisible' | 'chatVisible' | 'activityOpen' | 'workbenchOpen' | 'workbenchExplorerVisible' | 'workbenchBottomVisible') => void;
   reset: () => void;
 }
 
@@ -32,7 +36,11 @@ const DEFAULTS = {
   explorerVisible: true,
   bottomVisible: true,
   chatVisible: true,
-  workspaceLayout: 'code' as WorkspaceLayout,
+  workspaceLayout: 'chat' as WorkspaceLayout,
+  workbenchOpen: false,
+  workbenchWidth: 560,
+  workbenchExplorerVisible: false,
+  workbenchBottomVisible: false,
   explorerWidth: 248,
   chatWidth: 400,
   bottomHeight: 220,
@@ -54,7 +62,24 @@ export const useLayoutStore = create<LayoutState>()(
     }),
     {
       name: 'agent-hq.layout',
+      version: 1,
       storage: safeStorage,
+      migrate: (persisted, version) => {
+        const p = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<LayoutState>;
+        if (version < 1) {
+          const keepChangesOpen = p.bottomTab === 'changes' && p.bottomVisible === true;
+          return {
+            ...DEFAULTS,
+            ...p,
+            workspaceLayout: 'chat' as WorkspaceLayout,
+            workbenchWidth: typeof p.workbenchWidth === 'number' ? p.workbenchWidth : DEFAULTS.workbenchWidth,
+            workbenchExplorerVisible: false,
+            workbenchOpen: keepChangesOpen,
+            workbenchBottomVisible: keepChangesOpen,
+          };
+        }
+        return { ...DEFAULTS, ...p };
+      },
       partialize: ({ set: _s, toggle: _t, reset: _r, ...rest }) => rest,
     }
   )

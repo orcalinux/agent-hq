@@ -15,8 +15,23 @@ const LONG_AGENT = 'Embedded Firmware And Over-The-Air Update Reliability Specia
 const toggleSidebar = (page: Page) => page.getByRole('button', { name: /(Collapse|Expand) sidebar/ }).click();
 
 const SCREENS: Array<{ name: string; open: (page: Page) => Promise<unknown>; close?: (page: Page) => Promise<unknown> }> = [
-  { name: 'workspace', open: (p) => nav(p, 'Workspace') },
-  { name: 'workspace changes', open: async (p) => { await nav(p, 'Workspace'); await p.getByRole('tab', { name: /Changes/ }).click(); } },
+  {
+    name: 'workspace',
+    open: async (p) => {
+      await nav(p, 'Workspace');
+      const closeBtn = p.getByRole('button', { name: 'Close code panel' });
+      if (await closeBtn.isVisible()) await closeBtn.click();
+    },
+  },
+  {
+    name: 'workspace changes',
+    open: async (p) => {
+      await nav(p, 'Workspace');
+      const changesTab = p.getByRole('tab', { name: /Changes/ });
+      if (!(await changesTab.isVisible())) await p.getByRole('button', { name: 'Toggle changes' }).click();
+      await changesTab.click();
+    },
+  },
   { name: 'agents list', open: async (p) => { await nav(p, 'Agents'); await p.getByRole('tab', { name: 'List', exact: true }).click(); } },
   { name: 'agent details', open: async (p) => { await nav(p, 'Agents'); await p.getByRole('tab', { name: 'List', exact: true }).click(); await p.getByRole('button', { name: 'Configure Pulse', exact: true }).click(); } },
   { name: 'agents graph', open: async (p) => { await nav(p, 'Agents'); await p.getByRole('tab', { name: 'Graph', exact: true }).click(); } },
@@ -28,7 +43,25 @@ const SCREENS: Array<{ name: string; open: (page: Page) => Promise<unknown>; clo
   { name: 'models', open: async (p) => { await nav(p, 'Connections'); await p.getByRole('tab', { name: 'Models' }).click(); } },
   { name: 'role defaults', open: async (p) => { await nav(p, 'Connections'); await p.getByRole('tab', { name: 'Role defaults' }).click(); } },
   { name: 'settings', open: (p) => nav(p, 'Settings') },
-  { name: 'editor with a file', open: async (p) => { await nav(p, 'Workspace'); await p.getByRole('treeitem', { name: 'README.md', exact: true }).click(); } },
+  {
+    name: 'editor with a file',
+    open: async (p) => {
+      await nav(p, 'Workspace');
+      const filesBtn = p.getByRole('button', { name: 'Toggle explorer (Ctrl+B)' });
+      if ((await filesBtn.getAttribute('aria-pressed')) !== 'true') await filesBtn.click();
+      await p.getByRole('treeitem', { name: 'README.md', exact: true }).click();
+    },
+  },
+  {
+    name: 'workspace code',
+    open: async (p) => {
+      await nav(p, 'Workspace');
+      await p.getByRole('button', { name: 'Code', exact: true }).click();
+    },
+    close: async (p) => {
+      await p.getByRole('button', { name: 'Chat', exact: true }).click();
+    },
+  },
   { name: 'task detail', open: async (p) => { await nav(p, 'Tasks'); await p.locator('main section[aria-label] button').first().click(); } },
   { name: 'project switcher', open: async (p) => { await nav(p, 'Workspace'); await p.evaluate(() => window.dispatchEvent(new Event('agent-hq:open-project'))); } },
   { name: 'connection wizard', open: async (p) => { await nav(p, 'Connections'); await p.getByRole('button', { name: 'Connect provider' }).click(); } },

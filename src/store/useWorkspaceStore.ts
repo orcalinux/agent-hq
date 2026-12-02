@@ -4,6 +4,7 @@ import { api, type ExecuteResult, type RepoDetails } from '@/api/client';
 import type { EditorBuffer, EditorProblemEntry, WorkspaceTreeEntry } from '@/types';
 import { languageFromPath } from '@/utils/diffParser';
 import { safeStorage } from './storage';
+import { useLayoutStore } from './useLayoutStore';
 
 export interface TerminalEntry extends Partial<ExecuteResult> {
   id: string;
@@ -45,7 +46,7 @@ interface WorkspaceState {
   setRoot: (path: string) => Promise<void>;
   createProject: (p: { parent: string; name: string; gitInit: boolean; description?: string }) => Promise<string>;
   cloneRepo: (p: { url: string; parent: string; name?: string }) => Promise<void>;
-  openFile: (path: string) => Promise<void>;
+  openFile: (path: string, options?: { reveal?: boolean }) => Promise<void>;
   closeTab: (path: string) => void;
   setActive: (path: string) => void;
   editBuffer: (path: string, content: string) => void;
@@ -121,7 +122,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           });
           await get().refreshTree();
           const tabs = get().openTabs;
-          await Promise.all(tabs.map((p) => get().openFile(p)));
+          await Promise.all(tabs.map((p) => get().openFile(p, { reveal: false })));
           if (tabs.length && !get().activePath) set({ activePath: tabs[0] });
           void get().loadGit();
         } catch (err) {
@@ -159,7 +160,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         await get().load();
       },
 
-      openFile: async (path) => {
+      openFile: async (path, options) => {
+        if (options?.reveal !== false) {
+          const layout = useLayoutStore.getState();
+          if (layout.workspaceLayout === 'chat' && !layout.workbenchOpen) {
+            layout.set({ workbenchOpen: true });
+          }
+        }
         set((s) => ({
           openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
           activePath: path,
@@ -277,7 +284,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
       setEditorMode: (mode) => set({ editorMode: mode }),
 
-      showDiff: (target) => set({ diffTarget: target, editorMode: target ? 'diff' : get().editorMode }),
+      showDiff: (target) => {
+        set({ diffTarget: target, editorMode: target ? 'diff' : get().editorMode });
+        if (target) {
+          const layout = useLayoutStore.getState();
+          if (layout.workspaceLayout === 'chat' && !layout.workbenchOpen) {
+            layout.set({ workbenchOpen: true });
+          }
+        }
+      },
 
       writeAndReload: async (path, content) => {
         await api.writeFile(path, content);

@@ -26,6 +26,7 @@ test('agent command runner runs allow-listed commands and refuses shell syntax',
   const errors = trapErrors(page);
   await mockProvider(page);
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' }).click();
   await page.getByRole('tab', { name: 'Agent commands' }).click();
   const input = page.getByRole('textbox', { name: 'Terminal command' });
   await input.fill('ls src');

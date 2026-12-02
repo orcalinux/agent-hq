@@ -7,7 +7,7 @@ import { stopChat } from '@/engine/liveOrchestrator';
 import { api } from '@/api/client';
 import { cn } from '@/utils/cn';
 import { Kbd } from '@/components/ui/primitives';
-import { openIntegratedTerminal } from '@/utils/terminalActions';
+import { openIntegratedTerminal, openWorkspaceBottomTab, toggleWorkspaceBottom, toggleWorkspaceExplorer } from '@/utils/terminalActions';
 import type { ViewMode } from '@/types';
 
 interface Command {
@@ -39,11 +39,11 @@ function buildCommands(): Command[] {
     { id: 'terminal-open', group: 'View', label: 'Open integrated terminal', hint: 'Ctrl+`', run: () => openIntegratedTerminal() },
     { id: 'terminal-external', group: 'View', label: 'Open project in external terminal app', run: () => void api.openTerminal().catch(() => undefined) },
     { id: 'sidebar', group: 'View', label: 'Toggle sidebar', run: () => layout().toggle('sidebarCollapsed') },
-    { id: 'explorer', group: 'View', label: 'Toggle explorer', hint: 'Ctrl+B', run: inWorkspace(() => layout().toggle('explorerVisible')) },
-    { id: 'bottom', group: 'View', label: 'Toggle bottom panel', hint: 'Ctrl+J', run: inWorkspace(() => layout().toggle('bottomVisible')) },
+    { id: 'explorer', group: 'View', label: 'Toggle explorer', hint: 'Ctrl+B', run: inWorkspace(() => toggleWorkspaceExplorer()) },
+    { id: 'bottom', group: 'View', label: 'Toggle bottom panel', hint: 'Ctrl+J', run: inWorkspace(() => toggleWorkspaceBottom()) },
     { id: 'chat', group: 'View', label: 'Toggle orchestrator chat', hint: 'Ctrl+L', run: inWorkspace(() => layout().toggle('chatVisible')) },
-    { id: 'layout-code', group: 'View', label: 'Layout: code focused', run: inWorkspace(() => layout().set({ workspaceLayout: 'code', chatVisible: true })) },
-    { id: 'layout-chat', group: 'View', label: 'Layout: chat focused', run: inWorkspace(() => layout().set({ workspaceLayout: 'chat', chatVisible: true })) },
+    { id: 'layout-chat', group: 'View', label: 'Layout: chat first (default)', run: inWorkspace(() => layout().set({ workspaceLayout: 'chat', chatVisible: true })) },
+    { id: 'layout-code', group: 'View', label: 'Layout: classic IDE (code)', run: inWorkspace(() => layout().set({ workspaceLayout: 'code', chatVisible: true })) },
     { id: 'activity', group: 'View', label: 'Toggle activity monitor', run: () => layout().toggle('activityOpen') },
     { id: 'layout-reset', group: 'View', label: 'Reset panel layout', run: () => layout().reset() },
     { id: 'mode-ask', group: 'Orchestrator', label: 'Mode: Ask', run: inWorkspace(() => agent().setOrchestratorMode('ask')) },
@@ -51,7 +51,7 @@ function buildCommands(): Command[] {
     { id: 'mode-build', group: 'Orchestrator', label: 'Mode: Build', run: inWorkspace(() => agent().setOrchestratorMode('build')) },
     { id: 'chat-stop', group: 'Orchestrator', label: 'Stop current reply', run: () => stopChat() },
     { id: 'chat-clear', group: 'Orchestrator', label: 'Clear conversation', run: () => agent().clearChat() },
-    { id: 'typecheck', group: 'Workspace', label: 'Run type check (Problems)', run: inWorkspace(() => { layout().set({ bottomVisible: true, bottomTab: 'problems' }); void ws().runTypeCheck(); }) },
+    { id: 'typecheck', group: 'Workspace', label: 'Run type check (Problems)', run: inWorkspace(() => { openWorkspaceBottomTab('problems', false); void ws().runTypeCheck(); }) },
     { id: 'refresh', group: 'Workspace', label: 'Refresh files and git status', run: () => { void ws().refreshTree(); void ws().loadGit(); } },
     { id: 'detect', group: 'Connections', label: 'Re-detect CLIs and Ollama', run: () => { goto('connections')(); void useConnectionsStore.getState().detect(); } },
   ];

@@ -3,7 +3,7 @@ import { useAgentStore } from '@/store/useAgentStore';
 import { useLayoutStore } from '@/store/useLayoutStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import type { ViewMode } from '@/types';
-import { openIntegratedTerminal } from '@/utils/terminalActions';
+import { openIntegratedTerminal, toggleWorkspaceBottom, toggleWorkspaceExplorer } from '@/utils/terminalActions';
 
 const ALT_VIEWS: Record<string, ViewMode> = { '1': 'workspace', '2': 'agents', '3': 'tasks', '4': 'reports', '5': 'connections', '6': 'growth' };
 
@@ -45,16 +45,20 @@ export function useShortcuts() {
       } else if (mod && key === 'b') {
         e.preventDefault();
         agent.setActiveView('workspace');
-        layout.toggle('explorerVisible');
+        toggleWorkspaceExplorer();
       } else if (mod && key === 'j') {
         e.preventDefault();
         agent.setActiveView('workspace');
-        layout.toggle('bottomVisible');
+        toggleWorkspaceBottom();
       } else if (mod && key === 'l') {
         e.preventDefault();
         agent.setActiveView('workspace');
         if (!layout.chatVisible) layout.toggle('chatVisible');
-        if (!document.getElementById('orchestrator-input')?.getClientRects().length) layout.set({ workspaceLayout: 'chat' });
+        if (layout.workspaceLayout === 'chat' && layout.workbenchOpen && !document.getElementById('orchestrator-input')?.getClientRects().length) {
+          layout.set({ workbenchOpen: false });
+        } else if (!document.getElementById('orchestrator-input')?.getClientRects().length) {
+          layout.set({ workspaceLayout: 'chat', workbenchOpen: false });
+        }
         requestAnimationFrame(() => document.getElementById('orchestrator-input')?.focus());
       } else if (mod && key === 's') {
         const ws = useWorkspaceStore.getState();

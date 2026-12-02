@@ -9,6 +9,7 @@ import { api } from '@/api/client';
 import { Badge, Button, EmptyState, IconButton, Spinner, Tabs } from '@/components/ui/primitives';
 import { fmtDuration } from '@/components/ui/helpers';
 import { describeRepo } from '@/utils/repoSummary';
+import { hideWorkspaceBottom } from '@/utils/terminalActions';
 const TerminalPane = lazy(() => import('./TerminalPane').then((m) => ({ default: m.TerminalPane })));
 import type { KanbanTaskCard, ProposedFileChange } from '@/types';
 import { cn } from '@/utils/cn';
@@ -291,7 +292,6 @@ function ChangesTab() {
 export function BottomPanel() {
   const tab = useLayoutStore((s) => s.bottomTab);
   const setLayout = useLayoutStore((s) => s.set);
-  const toggle = useLayoutStore((s) => s.toggle);
   const problemCount = useWorkspaceStore((s) => s.problems.length);
   const pendingChanges = useAgentStore((s) => (s.activeMission?.proposedChanges ?? []).filter((p) => p.status === 'pending').length);
   return (
@@ -311,7 +311,7 @@ export function BottomPanel() {
         />
         <div className="flex shrink-0 items-center gap-0.5">
           <IconButton icon={SquareTerminal} label="Open in external terminal app" size="sm" onClick={() => void api.openTerminal().catch(() => undefined)} />
-          <IconButton icon={X} label="Hide panel" size="sm" onClick={() => toggle('bottomVisible')} />
+          <IconButton icon={X} label="Hide panel" size="sm" onClick={hideWorkspaceBottom} />
         </div>
       </div>
       <div className="min-h-0 flex-1">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, Paperclip, Square, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, FileDiff, Paperclip, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { useAgentStore, resolveAgentModel } from '@/store/useAgentStore';
 import { useConnectionsStore, isModelAvailable } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
@@ -11,9 +11,17 @@ import { ModelSelect, fmtTokens, modelLabel } from '@/components/ui/helpers';
 import { ApprovalModeSelect } from '@/components/shell/ApprovalMode';
 import { useRouting } from '@/components/models/useRouting';
 import { COMPLEXITIES, COMPLEXITY_LABEL, SOURCE_HINT, SOURCE_LABEL, isGroupRef, taskComplexity } from '@/engine/modelRouting';
+import { cn } from '@/utils/cn';
+import { openWorkspaceBottomTab } from '@/utils/terminalActions';
 import { Markdown } from './Markdown';
 import { ChatInput } from './ChatInput';
 import { parseChatCommand } from '@/engine/chatCommands';
+
+const STARTER_PROMPTS = [
+  'Explain this codebase architecture',
+  'Plan a new feature with tests',
+  '/progress',
+];
 
 /** Local commands such as /help, /stop or /model work without a current model; prompts sent to an agent do need one. */
 function draftNeedsModel(text: string, customCommands: CustomChatCommand[]): boolean {
@@ -205,8 +213,9 @@ function PlanCard({ message }: { message: ManagerChatMessage }) {
   );
 }
 
-function Message({ message }: { message: ManagerChatMessage }) {
+function Message({ message, projectFiles }: { message: ManagerChatMessage; projectFiles: Set<string> }) {
   const providers = useConnectionsStore((s) => s.providers);
+  const openFile = useWorkspaceStore((s) => s.openFile);
   if (message.sender === 'system') {
     if (message.text.includes('\n')) {
       return <div data-testid="chat-system-note" className="whitespace-pre-line break-words rounded-xl border border-line bg-surface-2 px-3 py-2 text-left text-[11.5px] leading-relaxed text-fg-muted">{message.text}</div>;
@@ -221,7 +230,17 @@ function Message({ message }: { message: ManagerChatMessage }) {
           {message.sideQuestion || message.attachedFiles?.length ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {message.sideQuestion ? <Badge>side question</Badge> : null}
-              {message.attachedFiles?.map((f) => <Badge key={f}>{f}</Badge>)}
+              {message.attachedFiles?.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => void openFile(f)}
+                  title={`Open ${f}`}
+                  className="inline-flex max-w-full items-center truncate rounded-md border border-accent/30 bg-surface/80 px-1.5 py-0.5 font-mono text-[11px] text-accent hover:border-accent hover:bg-surface"
+                >
+                  {f}
+                </button>
+              ))}
             </div>
           ) : null}
         </div>
@@ -239,7 +258,7 @@ function Message({ message }: { message: ManagerChatMessage }) {
         {message.mode && !message.sideQuestion ? <span>{message.mode}</span> : null}
         {message.model ? <span className="min-w-0 truncate font-mono">{modelLabel(providers, message.model)}</span> : null}
       </div>
-      {showText && text ? <Markdown text={text} /> : null}
+      {showText && text ? <Markdown text={text} projectFiles={projectFiles} onOpenFile={(p) => void openFile(p)} /> : null}
       {message.streaming && !text ? <p className="text-[12.5px] text-fg-subtle">Thinking…</p> : null}
       {message.planError ? <p className="text-[12px] text-warning">{message.planError}</p> : null}
       {message.error ? <p className="flex items-start gap-1.5 text-[12.5px] text-danger" role="alert"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{message.error}</p> : null}
@@ -310,7 +329,8 @@ function AttachPicker({ onPick }: { onPick: (path: string) => void }) {
   );
 }
 
-export function ChatPanel() {
+export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar' }) {
+  const isMain = variant === 'main';
   const messages = useAgentStore((s) => s.managerChatMessages);
   const mode = useAgentStore((s) => s.orchestratorMode);
   const setMode = useAgentStore((s) => s.setOrchestratorMode);
@@ -327,11 +347,23 @@ export function ChatPanel() {
   const setView = useAgentStore((s) => s.setActiveView);
   const providers = useConnectionsStore((s) => s.providers);
   const loaded = useConnectionsStore((s) => s.loaded);
+  const tree = useWorkspaceStore((s) => s.tree);
+  const openFile = useWorkspaceStore((s) => s.openFile);
+  const showDiff = useWorkspaceStore((s) => s.showDiff);
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<string[]>([]);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+
+  const projectFiles = useMemo(() => new Set(tree.filter((e) => e.type === 'file').map((e) => e.path)), [tree]);
+  const proposals = mission?.proposedChanges ?? [];
+  const pendingProposals = useMemo(() => proposals.filter((p) => p.status === 'pending'), [proposals]);
+  const uniqueProposalFiles = useMemo(() => {
+    const byPath = new Map<string, (typeof proposals)[number]>();
+    for (const p of proposals) byPath.set(p.path, p);
+    return Array.from(byPath.values());
+  }, [proposals]);
 
   const model = resolveAgentModel(sovereign, roleDefaults);
   const modelOk = isModelAvailable(providers, model);
@@ -362,55 +394,90 @@ export function ChatPanel() {
     void sendToOrchestrator(text, files);
   };
 
+  const inspectProposal = (p: (typeof proposals)[number]) => {
+    if (projectFiles.has(p.path)) {
+      showDiff({ path: p.path, content: p.content, label: 'agent proposal' });
+      void openFile(p.path);
+    } else {
+      openWorkspaceBottomTab('changes', false);
+    }
+  };
+
   return (
-    <div className="flex h-full min-w-0 flex-col bg-surface">
-      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line px-1.5">
-        <Tabs<OrchestratorMode> label="Orchestrator mode" value={mode} onChange={setMode} items={MODES.map((m) => ({ id: m.id, label: m.label }))} />
-        <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={clearChat} />
-      </div>
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
-        <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Sovereign model</span>
-        <ModelSelect value={model} onChange={(ref) => reassign('agent-manager', ref)} emptyLabel="Choose a model" className="h-6 flex-1" aria-label="Sovereign model" />
-      </div>
-      {mode !== 'ask' ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
-          <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Team</span>
-          <Select value={teamStrategy} onChange={(e) => setTeamStrategy(e.target.value as TeamStrategy)} aria-label="Team strategy" className="h-6 flex-1">
-            <option value="adaptive">Sovereign designs the team for this project</option>
-            <option value="fixed">Only use my existing agents</option>
-          </Select>
-        </div>
-      ) : null}
-      {mode !== 'ask' ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
-          <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Approval</span>
-          <ApprovalModeSelect className="h-6 flex-1" />
-        </div>
-      ) : null}
-      {live && (liveRunning || live.status === 'paused' || live.status === 'failed' || live.status === 'cancelled') ? (
-        <div className="shrink-0 space-y-1 border-b border-line bg-surface-2 px-3 py-1.5">
-          <div className="flex items-center justify-between gap-2 text-[12px]">
-            <span className="min-w-0 truncate">{live.title}</span>
-            <span className="shrink-0 text-fg-muted">{done}/{live.tasks.length} · {live.status}</span>
+    <div className={cn('flex h-full min-w-0 flex-col', isMain ? 'bg-canvas' : 'bg-surface')}>
+      {isMain ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line bg-surface/80 px-4 py-1.5">
+          <Tabs<OrchestratorMode> label="Orchestrator mode" value={mode} onChange={setMode} items={MODES.map((m) => ({ id: m.id, label: m.label }))} />
+          <div className="flex min-w-[170px] max-w-[260px] flex-1 items-center gap-1.5">
+            <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Model</span>
+            <ModelSelect value={model} onChange={(ref) => reassign('agent-manager', ref)} emptyLabel="Choose a model" className="h-6 min-w-0 flex-1" aria-label="Sovereign model" />
           </div>
-          <ProgressBar value={live.tasks.length ? (done / live.tasks.length) * 100 : 0} />
-          {live.providerLimit && live.error ? <p role="status" className="text-[12px] text-warning">{live.error}</p> : null}
-          {!liveRunning && live.status === 'paused' && live.providerLimit && quotaAutoResumeAt ? (
-            <p className="text-[11.5px] text-fg-muted">
-              Auto-resuming in {Math.max(0, Math.ceil((quotaAutoResumeAt - nowTick) / 1000))}s ({new Date(quotaAutoResumeAt).toLocaleTimeString()})
-            </p>
+          {mode !== 'ask' ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Select value={teamStrategy} onChange={(e) => setTeamStrategy(e.target.value as TeamStrategy)} aria-label="Team strategy" className="h-6 w-48 max-w-full">
+                <option value="adaptive">Sovereign designs the team for this project</option>
+                <option value="fixed">Only use my existing agents</option>
+              </Select>
+              <ApprovalModeSelect className="h-6 w-36 shrink-0" />
+            </div>
           ) : null}
-          <div className="flex flex-wrap gap-2">
-            {liveRunning ? <Button size="sm" variant="danger" icon={Square} onClick={stopRun}>Stop run</Button> : null}
-            {!liveRunning && (live.status === 'cancelled' || live.status === 'failed' || live.status === 'paused') ? <Button size="sm" onClick={() => void resumeRun()}>Resume run</Button> : null}
-            {!liveRunning && live.status === 'paused' && live.providerLimit ? (
-              quotaAutoResumeAt ? (
-                <Button size="sm" variant="ghost" onClick={cancelQuotaAutoResume}>Cancel auto-resume</Button>
-              ) : (
-                <Button size="sm" variant="ghost" onClick={() => enableQuotaAutoResumeForCurrentMission()}>Auto-resume at reset</Button>
-              )
+          <div className="ml-auto shrink-0">
+            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={clearChat} />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line px-1.5">
+            <Tabs<OrchestratorMode> label="Orchestrator mode" value={mode} onChange={setMode} items={MODES.map((m) => ({ id: m.id, label: m.label }))} />
+            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={clearChat} />
+          </div>
+          <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+            <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Sovereign model</span>
+            <ModelSelect value={model} onChange={(ref) => reassign('agent-manager', ref)} emptyLabel="Choose a model" className="h-6 flex-1" aria-label="Sovereign model" />
+          </div>
+          {mode !== 'ask' ? (
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+              <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Team</span>
+              <Select value={teamStrategy} onChange={(e) => setTeamStrategy(e.target.value as TeamStrategy)} aria-label="Team strategy" className="h-6 flex-1">
+                <option value="adaptive">Sovereign designs the team for this project</option>
+                <option value="fixed">Only use my existing agents</option>
+              </Select>
+            </div>
+          ) : null}
+          {mode !== 'ask' ? (
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
+              <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Approval</span>
+              <ApprovalModeSelect className="h-6 flex-1" />
+            </div>
+          ) : null}
+        </>
+      )}
+      {live && (liveRunning || live.status === 'paused' || live.status === 'failed' || live.status === 'cancelled') ? (
+        <div className="shrink-0 border-b border-line bg-surface-2 px-4 py-1.5">
+          <div className={cn('space-y-1', isMain && 'mx-auto w-full max-w-3xl')}>
+            <div className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="min-w-0 truncate">{live.title}</span>
+              <span className="shrink-0 text-fg-muted">{done}/{live.tasks.length} · {live.status}</span>
+            </div>
+            <ProgressBar value={live.tasks.length ? (done / live.tasks.length) * 100 : 0} />
+            {live.providerLimit && live.error ? <p role="status" className="text-[12px] text-warning">{live.error}</p> : null}
+            {!liveRunning && live.status === 'paused' && live.providerLimit && quotaAutoResumeAt ? (
+              <p className="text-[11.5px] text-fg-muted">
+                Auto-resuming in {Math.max(0, Math.ceil((quotaAutoResumeAt - nowTick) / 1000))}s ({new Date(quotaAutoResumeAt).toLocaleTimeString()})
+              </p>
             ) : null}
-            <Button size="sm" variant="ghost" onClick={() => setView('tasks')}>Open tasks</Button>
+            <div className="flex flex-wrap gap-2">
+              {liveRunning ? <Button size="sm" variant="danger" icon={Square} onClick={stopRun}>Stop run</Button> : null}
+              {!liveRunning && (live.status === 'cancelled' || live.status === 'failed' || live.status === 'paused') ? <Button size="sm" onClick={() => void resumeRun()}>Resume run</Button> : null}
+              {!liveRunning && live.status === 'paused' && live.providerLimit ? (
+                quotaAutoResumeAt ? (
+                  <Button size="sm" variant="ghost" onClick={cancelQuotaAutoResume}>Cancel auto-resume</Button>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => enableQuotaAutoResumeForCurrentMission()}>Auto-resume at reset</Button>
+                )
+              ) : null}
+              <Button size="sm" variant="ghost" onClick={() => setView('tasks')}>Open tasks</Button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -420,50 +487,107 @@ export function ChatPanel() {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3"
+        className={cn('min-h-0 flex-1 overflow-y-auto', isMain ? 'px-5 py-4' : 'px-3 py-3')}
         aria-live="polite"
       >
-        {messages.length === 0 ? (
-          <EmptyState title="Talk to Sovereign">
-            Describe what you want built or changed. Use Ask to discuss, Plan to get a task breakdown with agent assignments, and approve it to run. Type /remember to teach the team something it should always know.
-          </EmptyState>
-        ) : null}
-        {messages.map((m) => <Message key={m.id} message={m} />)}
+        <div className={cn(isMain ? 'mx-auto w-full max-w-3xl space-y-4' : 'space-y-3')}>
+          {messages.length === 0 ? (
+            <div className="space-y-3">
+              <EmptyState title="Talk to Sovereign">
+                Describe what you want built or changed. Use Ask to discuss, Plan to get a task breakdown with agent assignments, and approve it to run. Click any file path or diff to inspect it on the right.
+              </EmptyState>
+              {isMain ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {STARTER_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => {
+                        setDraft(prompt);
+                        requestAnimationFrame(() => document.getElementById('orchestrator-input')?.focus());
+                      }}
+                      className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-3 py-1 text-[12px] text-fg-muted shadow-card transition-colors hover:border-accent/50 hover:text-fg"
+                    >
+                      <Sparkles className="h-3 w-3 shrink-0 text-accent" />
+                      <span className="truncate">{prompt}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {messages.map((m) => <Message key={m.id} message={m} projectFiles={projectFiles} />)}
+        </div>
       </div>
-      <div className="shrink-0 border-t border-line p-2">
-        {loaded && !modelOk ? (
-          <div className="mb-2 flex items-center gap-2 rounded-md border border-warning/30 bg-warning-soft px-2 py-1.5 text-[12px] text-warning">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{model ? 'The selected model is not available.' : 'Pick a model for Sovereign to start.'}</span>
-            <Button size="sm" onClick={() => setView('connections')}>Connections</Button>
-          </div>
-        ) : null}
-        {attachments.length ? (
-          <div className="mb-1.5 flex flex-wrap gap-1">
-            {attachments.map((a) => (
-              <Badge key={a} tone="accent" className="gap-1">
-                <span className="min-w-0 truncate">{a}</span>
-                <button type="button" className="shrink-0" aria-label={`Remove ${a}`} onClick={() => setAttachments((x) => x.filter((p) => p !== a))}><X className="h-3 w-3" /></button>
-              </Badge>
+      {isMain && uniqueProposalFiles.length > 0 ? (
+        <div className="shrink-0 border-t border-line bg-surface/60 px-5 py-2">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5">
+            <span className="flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-fg-muted">
+              <FileDiff className="h-3.5 w-3.5 text-accent" />
+              Changed files
+            </span>
+            {uniqueProposalFiles.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => inspectProposal(p)}
+                title={`Inspect ${p.path} (${p.status})`}
+                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-[11.5px] text-fg hover:border-accent/60 hover:text-accent"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                    p.status === 'pending' ? 'bg-warning' : p.status === 'applied' ? 'bg-success' : 'bg-fg-subtle',
+                  )}
+                />
+                <span className="min-w-0 truncate">{p.path}</span>
+              </button>
             ))}
+            <div className="ml-auto shrink-0">
+              <Button size="sm" onClick={() => openWorkspaceBottomTab('changes', false)}>
+                Review changes{pendingProposals.length ? ` (${pendingProposals.length})` : ''}
+              </Button>
+            </div>
           </div>
-        ) : null}
-        <div className="rounded-xl border border-line bg-surface-2 shadow-card transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft">
-          <ChatInput
-            value={draft}
-            onChange={setDraft}
-            onSend={send}
-            placeholder={mode === 'ask' ? 'Ask about the project…' : 'Describe what to build or change…'}
-          />
-          <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
-            <AttachPicker onPick={(p) => setAttachments((x) => (x.includes(p) ? x : [...x, p]))} />
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-[11px] text-fg-subtle" title={hint}>{hint?.split('.')[0]}</span>
-              {streaming ? (
-                <Button size="sm" variant="danger" icon={Square} onClick={stopChat}>Stop</Button>
-              ) : (
-                <Button size="sm" variant="primary" icon={ArrowUp} disabled={!draft.trim() || (draftNeedsModel(draft, customCommands) && !modelOk)} onClick={send}>Send</Button>
-              )}
+        </div>
+      ) : null}
+      <div className={cn('shrink-0 border-t border-line', isMain ? 'bg-surface/40 px-5 py-3' : 'p-2')}>
+        <div className={cn(isMain && 'mx-auto w-full max-w-3xl')}>
+          {loaded && !modelOk ? (
+            <div className="mb-2 flex items-center gap-2 rounded-md border border-warning/30 bg-warning-soft px-2 py-1.5 text-[12px] text-warning">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{model ? 'The selected model is not available.' : 'Pick a model for Sovereign to start.'}</span>
+              <Button size="sm" onClick={() => setView('connections')}>Connections</Button>
+            </div>
+          ) : null}
+          {attachments.length ? (
+            <div className="mb-1.5 flex flex-wrap gap-1">
+              {attachments.map((a) => (
+                <Badge key={a} tone="accent" className="gap-1">
+                  <span className="min-w-0 truncate">{a}</span>
+                  <button type="button" className="shrink-0" aria-label={`Remove ${a}`} onClick={() => setAttachments((x) => x.filter((p) => p !== a))}><X className="h-3 w-3" /></button>
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+          <div className="rounded-xl border border-line bg-surface-2 shadow-card transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft">
+            <ChatInput
+              value={draft}
+              onChange={setDraft}
+              onSend={send}
+              placeholder={mode === 'ask' ? 'Ask about the project…' : 'Describe what to build or change…'}
+            />
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+              <AttachPicker onPick={(p) => setAttachments((x) => (x.includes(p) ? x : [...x, p]))} />
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate text-[11px] text-fg-subtle" title={hint}>{hint?.split('.')[0]}</span>
+                {streaming ? (
+                  <Button size="sm" variant="danger" icon={Square} onClick={stopChat}>Stop</Button>
+                ) : (
+                  <Button size="sm" variant="primary" icon={ArrowUp} disabled={!draft.trim() || (draftNeedsModel(draft, customCommands) && !modelOk)} onClick={send}>Send</Button>
+                )}
+              </div>
             </div>
           </div>
         </div>

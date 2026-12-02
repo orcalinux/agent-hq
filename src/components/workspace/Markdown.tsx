@@ -2,17 +2,49 @@ import { Fragment, memo, type ReactNode } from 'react';
 
 const FENCE = /\u0060{3}/;
 
-function inline(text: string): ReactNode[] {
+function matchProjectFile(token: string, projectFiles?: Set<string>): string | null {
+  if (!projectFiles?.size) return null;
+  if (projectFiles.has(token)) return token;
+  const stripped = token.replace(/:\d+(?::\d+)?$/, '');
+  return projectFiles.has(stripped) ? stripped : null;
+}
+
+function inline(text: string, projectFiles?: Set<string>, onOpenFile?: (path: string) => void): ReactNode[] {
   const parts = text.split(/(\u0060[^\u0060]+\u0060|\*\*[^*]+\*\*)/g);
   return parts.map((part, i) => {
-    if (part.startsWith('\u0060') && part.endsWith('\u0060') && part.length > 1) return <code key={i}>{part.slice(1, -1)}</code>;
+    if (part.startsWith('\u0060') && part.endsWith('\u0060') && part.length > 1) {
+      const inner = part.slice(1, -1);
+      const matched = matchProjectFile(inner, projectFiles);
+      if (matched && onOpenFile) {
+        return (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onOpenFile(matched)}
+            title={`Open ${matched}`}
+            className="rounded border border-accent/25 bg-accent-soft/60 px-1 py-px font-mono text-[0.9em] text-accent transition-colors hover:bg-accent-soft hover:underline"
+          >
+            {inner}
+          </button>
+        );
+      }
+      return <code key={i}>{inner}</code>;
+    }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>;
     return <Fragment key={i}>{part}</Fragment>;
   });
 }
 
 /** Small, safe markdown renderer for chat: fenced code, headings, lists, inline code and bold. No raw HTML. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  projectFiles,
+  onOpenFile,
+}: {
+  text: string;
+  projectFiles?: Set<string>;
+  onOpenFile?: (path: string) => void;
+}) {
   const blocks: ReactNode[] = [];
   const segments = text.split(FENCE);
   segments.forEach((segment, i) => {
@@ -33,14 +65,14 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       if (lines.length === 0) return;
       const key = `p${i}-${j}`;
       if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
-        blocks.push(<ul key={key}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*[-*]\s+/, ''))}</li>)}</ul>);
+        blocks.push(<ul key={key}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*[-*]\s+/, ''), projectFiles, onOpenFile)}</li>)}</ul>);
       } else if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) {
-        blocks.push(<ol key={key}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*\d+[.)]\s+/, ''))}</li>)}</ol>);
+        blocks.push(<ol key={key}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*\d+[.)]\s+/, ''), projectFiles, onOpenFile)}</li>)}</ol>);
       } else if (/^#{1,3}\s/.test(lines[0])) {
-        blocks.push(<h3 key={key}>{inline(lines[0].replace(/^#{1,3}\s+/, ''))}</h3>);
-        if (lines.length > 1) blocks.push(<p key={`${key}b`}>{inline(lines.slice(1).join(' '))}</p>);
+        blocks.push(<h3 key={key}>{inline(lines[0].replace(/^#{1,3}\s+/, ''), projectFiles, onOpenFile)}</h3>);
+        if (lines.length > 1) blocks.push(<p key={`${key}b`}>{inline(lines.slice(1).join(' '), projectFiles, onOpenFile)}</p>);
       } else {
-        blocks.push(<p key={key}>{inline(lines.join('\n'))}</p>);
+        blocks.push(<p key={key}>{inline(lines.join('\n'), projectFiles, onOpenFile)}</p>);
       }
     });
   });
