@@ -145,3 +145,87 @@ test('command palette accessibility/escape, deterministic settings-packs jump, a
 
   expect(errors).toEqual([]);
 });
+
+test('chat composer auto-grows to max height, scrolls cleanly, shrinks on clear, and keeps completion popover above', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page, 100);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  const composer = page.getByRole('textbox', { name: 'Message Sovereign' });
+  await expect(composer).toBeVisible();
+
+  const initialBox = await composer.boundingBox();
+  expect(initialBox).toBeTruthy();
+  const initialH = initialBox!.height;
+  expect(initialH).toBeGreaterThanOrEqual(48);
+  expect(initialH).toBeLessThanOrEqual(68);
+
+  const midLines = Array.from({ length: 5 }, (_, i) => `Line ${i + 1}`).join('\n');
+  await composer.fill(midLines);
+  const midBox = await composer.boundingBox();
+  expect(midBox).toBeTruthy();
+  expect(midBox!.height).toBeGreaterThan(initialH + 35);
+  expect(midBox!.height).toBeLessThanOrEqual(225);
+  const midMetrics = await composer.evaluate((el) => ({ scrollH: el.scrollHeight, clientH: el.clientHeight }));
+  expect(midMetrics.scrollH).toBeLessThanOrEqual(midMetrics.clientH + 2);
+
+  const longLines = Array.from({ length: 25 }, (_, i) => `Long prompt line ${i + 1} with detail`).join('\n');
+  await composer.fill(longLines);
+  const maxBox = await composer.boundingBox();
+  expect(maxBox).toBeTruthy();
+  expect(maxBox!.height).toBeLessThanOrEqual(225);
+  expect(maxBox!.height).toBeGreaterThanOrEqual(200);
+
+  const scrollMetrics = await composer.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    el.scrollTop = el.scrollHeight;
+    return {
+      overflowY: cs.overflowY,
+      scrollH: el.scrollHeight,
+      clientH: el.clientHeight,
+      scrollTop: el.scrollTop,
+      docOverflowX: document.documentElement.scrollWidth - window.innerWidth,
+      docOverflowY: document.documentElement.scrollHeight - window.innerHeight,
+    };
+  });
+  expect(scrollMetrics.overflowY).toBe('auto');
+  expect(scrollMetrics.scrollH).toBeGreaterThan(scrollMetrics.clientH + 50);
+  expect(scrollMetrics.scrollTop).toBeGreaterThan(0);
+  expect(scrollMetrics.docOverflowX).toBeLessThanOrEqual(0);
+  expect(scrollMetrics.docOverflowY).toBeLessThanOrEqual(0);
+
+  await composer.click();
+  await composer.press('Control+End');
+  await composer.press('Shift+Enter');
+  await page.keyboard.type('@');
+  const popover = page.getByTestId('chat-completions');
+  await expect(popover).toBeVisible();
+  const [popBox, areaBox] = await Promise.all([popover.boundingBox(), composer.boundingBox()]);
+  expect(popBox && areaBox).toBeTruthy();
+  expect(popBox!.y).toBeGreaterThanOrEqual(0);
+  expect(popBox!.y + popBox!.height).toBeLessThanOrEqual(areaBox!.y + 2);
+
+  await composer.press('Escape');
+  await expect(popover).toBeHidden();
+  await composer.fill('');
+  const resetBox = await composer.boundingBox();
+  expect(Math.abs(resetBox!.height - initialH)).toBeLessThanOrEqual(2);
+  const resetScroll = await composer.evaluate((el) => el.scrollTop);
+  expect(resetScroll).toBe(0);
+
+  // Switch to Code layout and verify compact composer sizing
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  const compactComposer = page.getByRole('textbox', { name: 'Message Sovereign' });
+  await expect(compactComposer).toBeVisible();
+  const wrapAttr = await compactComposer.evaluate((el) => el.parentElement?.getAttribute('data-compact'));
+  expect(wrapAttr).toBe('true');
+
+  const compactInitialBox = await compactComposer.boundingBox();
+  expect(compactInitialBox!.height).toBeLessThanOrEqual(56);
+  await compactComposer.fill(longLines);
+  const compactMaxBox = await compactComposer.boundingBox();
+  expect(compactMaxBox!.height).toBeLessThanOrEqual(176);
+
+  expect(errors).toEqual([]);
+});

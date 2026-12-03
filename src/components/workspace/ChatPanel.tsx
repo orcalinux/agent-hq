@@ -393,6 +393,16 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const send = () => {
     const text = draft.trim();
     if (!text || (draftNeedsModel(text, customCommands) && (streaming || !modelOk))) return;
@@ -580,14 +590,15 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               ))}
             </div>
           ) : null}
-          <div className="rounded-xl border border-line bg-surface-2 shadow-card transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft">
+          <div className={cn('shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft', isMain ? 'rounded-2xl border border-line-strong/80 bg-surface' : 'rounded-xl border border-line bg-surface-2')}>
             <ChatInput
               value={draft}
               onChange={setDraft}
               onSend={send}
               placeholder={mode === 'ask' ? 'Ask about the project…' : 'Describe what to build or change…'}
+              compact={!isMain}
             />
-            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+            <div className={cn('flex items-center justify-between gap-2', isMain ? 'px-2.5 pb-2 pt-0.5' : 'px-1.5 pb-1.5')}>
               <AttachPicker onPick={(p) => setAttachments((x) => (x.includes(p) ? x : [...x, p]))} />
               <div className="flex min-w-0 items-center gap-2">
                 <span className="min-w-0 truncate text-[11px] text-fg-subtle" title={hint}>{hint?.split('.')[0]}</span>

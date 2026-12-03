@@ -11,6 +11,12 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.27.1] — 2026-12-03
+
+### Improved
+- **Auto-growing chat composer**: The orchestrator prompt box now expands smoothly with multi-line input up to a viewport-safe ceiling (`min(220px, 32vh)` in Chat layout, `min(168px, 26vh)` in compact Code layout), transitions into clean internal vertical scrolling with accessible thin scrollbars, shrinks back on clear/send, keeps the message list pinned above the growing composer, and supports automatic `dir="auto"` text direction.
+- **Tests**: Added Playwright E2E coverage in `tests/e2e/audit-hardening.spec.ts` verifying composer growth, scroll capping, completion popover positioning above expanded input, reset-on-clear, and compact Code-layout sizing.
+
 ## [0.27.0] — 2026-12-03
 
 ### Added

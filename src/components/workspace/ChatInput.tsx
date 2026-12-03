@@ -13,9 +13,10 @@ interface ChatInputProps {
   onChange: (value: string) => void;
   onSend: () => void;
   placeholder: string;
+  compact?: boolean;
 }
 
-export function ChatInput({ value, onChange, onSend, placeholder }: ChatInputProps) {
+export function ChatInput({ value, onChange, onSend, placeholder, compact = false }: ChatInputProps) {
   const agents = useAgentStore((store) => store.agents);
   const mission = useAgentStore((store) => store.activeMission);
   const customCommands = useAgentStore((store) => store.customCommands);
@@ -110,12 +111,18 @@ export function ChatInput({ value, onChange, onSend, placeholder }: ChatInputPro
   }, [open]);
 
   useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (input && value === '') input.scrollTop = 0;
+  }, [value]);
+
+  useLayoutEffect(() => {
     const pending = pendingCaret.current;
     const input = inputRef.current;
     if (!pending || !input || input.value !== pending.text) return;
     pendingCaret.current = null;
     if (document.activeElement !== input) input.focus();
     input.setSelectionRange(pending.cursor, pending.cursor);
+    if (pending.cursor === pending.text.length) input.scrollTop = input.scrollHeight;
   });
 
   const choose = (suggestion: ChatSuggestion) => {
@@ -156,33 +163,40 @@ export function ChatInput({ value, onChange, onSend, placeholder }: ChatInputPro
 
   return (
     <>
-      <textarea
-        ref={inputRef}
-        id="orchestrator-input"
-        value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-          syncSelection();
-          setDismissed(false);
-        }}
-        onFocus={() => {
-          setFocused(true);
-          syncSelection();
-        }}
-        onBlur={() => setFocused(false)}
-        onCompositionStart={() => setComposing(true)}
-        onCompositionEnd={() => setComposing(false)}
-        onKeyDown={onKeyDown}
-        rows={3}
-        placeholder={placeholder}
-        aria-label="Message Sovereign"
-        aria-autocomplete="list"
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
-        aria-describedby={hintId}
-        className="block w-full resize-none bg-transparent px-2.5 pt-2 text-[13px] placeholder:text-fg-subtle focus:outline-none"
-      />
-      <div id={hintId} className="px-2.5 py-1 text-[10.5px] text-fg-subtle">Type / for commands · @ for agents · # for tasks</div>
+      <div
+        className={cn('ahq-chat-input-wrap', compact ? 'text-[13px] leading-[1.45]' : 'text-[13.5px] leading-[1.5]')}
+        data-compact={compact ? 'true' : undefined}
+        data-replicated-value={value}
+      >
+        <textarea
+          ref={inputRef}
+          id="orchestrator-input"
+          value={value}
+          onChange={(event) => {
+            onChange(event.target.value);
+            syncSelection();
+            setDismissed(false);
+          }}
+          onFocus={() => {
+            setFocused(true);
+            syncSelection();
+          }}
+          onBlur={() => setFocused(false)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onKeyDown={onKeyDown}
+          rows={2}
+          dir="auto"
+          placeholder={placeholder}
+          aria-label="Message Sovereign"
+          aria-autocomplete="list"
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
+          aria-describedby={hintId}
+          className="ahq-chat-textarea bg-transparent placeholder:text-fg-subtle focus:outline-none"
+        />
+      </div>
+      <div id={hintId} className={cn(compact ? 'px-2.5 py-0.5' : 'px-3 pb-1 pt-0.5', 'text-[10.5px] text-fg-subtle')}>Type / for commands · @ for agents · # for tasks</div>
       <span role="status" className="sr-only">
         {open ? `${suggestions.length} ${token?.kind === 'agent' ? 'agents' : token?.kind === 'task' ? 'tasks' : token?.kind === 'argument' ? 'options' : 'commands'} found. Use up and down arrows to choose, Tab or Enter to insert, Escape to dismiss.` : ''}
       </span>
