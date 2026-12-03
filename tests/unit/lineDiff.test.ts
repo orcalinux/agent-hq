@@ -51,4 +51,10 @@ describe('lineDiff', () => {
     expect(view.at(-1)).toEqual({ kind: 'gap', count: 17 });
     expect(view.filter((o) => o.kind !== 'gap')).toHaveLength(6);
   });
+
+  it('normalizes CRLF line endings identically to LF', () => {
+    const ops = lineDiff('a\r\nb\r\nc\r\n', 'a\nb2\nc\n');
+    expect(diffStats(ops)).toEqual({ added: 1, removed: 1 });
+    expect(ops.every((o) => !o.text.includes('\r'))).toBe(true);
+  });
 });

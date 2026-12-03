@@ -15,34 +15,38 @@ export function stripThinking(text: string): string {
 /** Extracts the first JSON object from a model response (fenced or bare). */
 export function extractJson(text: string): unknown {
   const clean = stripThinking(text);
-  const fence = clean.match(/```(?:json)?\s*\n([\s\S]*?)```/i);
-  const candidates = fence ? [fence[1], clean] : [clean];
+  const fences = Array.from(clean.matchAll(/```(?:json)?\s*\r?\n([\s\S]*?)```/gi), (m) => m[1]);
+  const candidates = [...fences, clean];
   for (const candidate of candidates) {
-    const start = candidate.indexOf('{');
-    if (start < 0) continue;
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let i = start; i < candidate.length; i++) {
-      const ch = candidate[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if (ch === '"') inString = false;
-        continue;
-      }
-      if (ch === '"') inString = true;
-      else if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) {
-          try {
-            return JSON.parse(candidate.slice(start, i + 1));
-          } catch {
-            break;
+    let offset = 0;
+    while (offset < candidate.length) {
+      const start = candidate.indexOf('{', offset);
+      if (start < 0) break;
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      for (let i = start; i < candidate.length; i++) {
+        const ch = candidate[i];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === '\\') escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            try {
+              return JSON.parse(candidate.slice(start, i + 1));
+            } catch {
+              break;
+            }
           }
         }
       }
+      offset = start + 1;
     }
   }
   throw new Error('The response did not contain valid JSON.');
@@ -64,6 +68,7 @@ function slug(s: string): string {
 function parseNewAgents(raw: unknown, agents: Record<string, AgentProfile>, models: Set<string> | undefined): ProposedAgent[] {
   if (!Array.isArray(raw)) return [];
   const taken = new Set(Object.values(agents).map((a) => a.name.toLowerCase()));
+  const usedKeys = new Set<string>();
   const out: ProposedAgent[] = [];
   for (const item of raw as Array<Record<string, unknown>>) {
     if (!item || typeof item !== 'object') continue;
@@ -73,8 +78,13 @@ function parseNewAgents(raw: unknown, agents: Record<string, AgentProfile>, mode
     const role = NEW_AGENT_ROLES.includes(item.role as (typeof NEW_AGENT_ROLES)[number]) ? (item.role as ProposedAgent['role']) : 'backend';
     const title = String(item.title ?? '').trim().slice(0, 80) || `${role} specialist`;
     const model = typeof item.model === 'string' && (!models || models.has(item.model)) ? item.model : undefined;
+    const baseSlug = slug(String(item.key ?? item.id ?? name)) || slug(name) || String(out.length + 1);
+    let key = `new:${baseSlug}`;
+    let n = 2;
+    while (usedKeys.has(key)) key = `new:${baseSlug}-${n++}`;
+    usedKeys.add(key);
     out.push({
-      key: 'new:' + (slug(String(item.key ?? item.id ?? name)) || slug(name) || String(out.length + 1)),
+      key,
       name,
       role,
       title,
@@ -121,10 +131,13 @@ export function parsePlan(text: string, agents: Record<string, AgentProfile>, av
     newByRef.set(n.key.slice(4), n);
     newByRef.set(n.name.toLowerCase(), n);
   });
-  const usedIds = new Set<string>();
+  const usedIds = new Set<string>(['qa-review']);
+  const renamed = new Map<string, string>();
   const tasks: PlanTask[] = raw.tasks.map((t: Record<string, unknown>, idx: number) => {
-    let id = String(t.id ?? `t${idx + 1}`).trim() || `t${idx + 1}`;
-    while (usedIds.has(id)) id = `${id}-${idx}`;
+    const rawId = String(t.id ?? `t${idx + 1}`).trim() || `t${idx + 1}`;
+    let id = rawId;
+    while (usedIds.has(id)) id = `${id}-${idx + 1}`;
+    if (id !== rawId) renamed.set(rawId, id);
     usedIds.add(id);
     const agentRef = String(t.agentId ?? t.agent ?? t.assignee ?? '').trim();
     const proposed = newByRef.get(agentRef) ?? newByRef.get(agentRef.toLowerCase()) ?? newByRef.get(slug(agentRef.replace(/^new:/, '')));
@@ -142,7 +155,7 @@ export function parsePlan(text: string, agents: Record<string, AgentProfile>, av
       stage: stage === 'qa_review' || stage === 'shipped' ? 'implementation' : stage,
       agentId,
       priority,
-      dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : [],
+      dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map((d) => renamed.get(String(d)) ?? String(d)) : [],
       ...(model ? { model } : {}),
       ...(complexity ? { complexity } : {}),
       ...(modelReason ? { modelReason } : {}),
@@ -184,17 +197,22 @@ export interface FileBlock {
   content: string;
 }
 
-const FILE_BLOCK = /```[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\n([\s\S]*?)```/g;
+const FILE_BLOCK_FOUR = /````[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\r?\n([\s\S]*?)````/g;
+const FILE_BLOCK = /```[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\r?\n([\s\S]*?)```/g;
 
-/** Extracts proposed files written as ```lang path=relative/file.ext blocks. */
+/** Extracts proposed files written as ```lang path=relative/file.ext (or ```` outer fence) blocks. */
 export function extractFileBlocks(text: string): FileBlock[] {
+  const clean = stripThinking(text);
   const out = new Map<string, string>();
-  for (const m of stripThinking(text).matchAll(FILE_BLOCK)) {
-    if (m[1].startsWith('/')) continue;
-    const path = m[1].replace(/^(\.\/+)+/, '');
-    if (!path || path.split('/').includes('..')) continue;
-    out.set(path, m[2]);
-  }
+  const consume = (raw: string, content: string) => {
+    if (raw.startsWith('/') || raw.startsWith('\\') || /^[A-Za-z]:/.test(raw)) return;
+    const normalized = raw.replace(/\\/g, '/').replace(/^(\.\/+)+/, '');
+    if (!normalized || normalized.split('/').includes('..')) return;
+    out.set(normalized, content);
+  };
+  for (const m of clean.matchAll(FILE_BLOCK_FOUR)) consume(m[1], m[2]);
+  const stripped = clean.replace(FILE_BLOCK_FOUR, '');
+  for (const m of stripped.matchAll(FILE_BLOCK)) consume(m[1], m[2]);
   return Array.from(out, ([path, content]) => ({ path, content }));
 }
 
@@ -255,10 +273,11 @@ export function truncate(text: string, max: number): string {
 
 /** Replaces fenced path=... file bodies with compact summaries to avoid duplicating file contents in downstream task/QA context. */
 export function compactFileOutputs(text: string, maxChars: number): string {
-  const compacted = stripThinking(text).replace(FILE_BLOCK, (_match, rawPath: string, body: string) => {
+  const summarize = (_match: string, rawPath: string, body: string) => {
     const lines = body ? body.split('\n').length : 0;
     return `[wrote path=${rawPath} (${lines} lines) — see current file contents or project-call]`;
-  });
+  };
+  const compacted = stripThinking(text).replace(FILE_BLOCK_FOUR, summarize).replace(FILE_BLOCK, summarize);
   return truncate(compacted, maxChars);
 }
 

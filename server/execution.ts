@@ -38,10 +38,35 @@ export function resolveSpawnTarget(
   }
   const script = `${program}-cli.js`;
   const pathEntries = (env.PATH ?? env.Path ?? '').split(';').filter(Boolean);
+  const findNodeExe = (extraDir?: string) => {
+    for (const dir of extraDir ? [extraDir, ...pathEntries] : pathEntries) {
+      const nodeExe = path.join(dir, 'node.exe');
+      if (fs.existsSync(nodeExe)) return nodeExe;
+    }
+    return undefined;
+  };
+  const baseIsNode = path.basename(execPath).toLowerCase() === 'node.exe';
+  const nodeProgram = baseIsNode ? execPath : findNodeExe() ?? execPath;
   const dirs = [path.dirname(execPath), path.resolve(path.dirname(execPath), '..'), ...pathEntries];
   for (const dir of dirs) {
     const cliJs = path.join(dir, 'node_modules', 'npm', 'bin', script);
-    if (fs.existsSync(cliJs)) return { program: execPath, args: [cliJs, ...args] };
+    if (fs.existsSync(cliJs)) {
+      const resolvedNode = baseIsNode ? execPath : findNodeExe(dir) ?? nodeProgram;
+      return { program: resolvedNode, args: [cliJs, ...args] };
+    }
   }
   return { program, args };
+}
+
+/** Ensures packaged Electron binaries act as plain Node when spawned for CLI scripts on Windows. */
+export function executableEnv(
+  targetProgram: string,
+  env: NodeJS.ProcessEnv = process.env,
+  execPath = process.execPath,
+  isElectron = Boolean(process.versions.electron),
+): NodeJS.ProcessEnv {
+  if (isElectron && targetProgram === execPath && path.basename(execPath).toLowerCase() !== 'node.exe') {
+    return { ...env, ELECTRON_RUN_AS_NODE: '1' };
+  }
+  return env;
 }

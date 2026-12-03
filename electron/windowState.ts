@@ -36,10 +36,13 @@ export function loadWindowState(file: string): WindowState {
 }
 
 export function saveWindowState(file: string, state: WindowState): void {
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(state, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+    fs.renameSync(tmp, file);
   } catch {
+    fs.rmSync(tmp, { force: true });
     // not worth failing over
   }
 }

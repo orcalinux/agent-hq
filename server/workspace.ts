@@ -63,12 +63,57 @@ export function readFile(root: string, rel: string): { content: string; size: nu
   return { content: binary ? '' : buf.toString('utf8'), size, binary };
 }
 
+function hasGitMetadataSegment(root: string, target: string): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  return rel.split(/[\\/]/).some((part) => part.toLowerCase() === '.git');
+}
+
+function symlinkEntersGit(root: string, full: string): boolean {
+  const realRoot = fs.realpathSync(root);
+  const rel = path.relative(path.resolve(root), path.resolve(full));
+  if (hasGitMetadataSegment(root, full)) return true;
+  let cur = realRoot;
+  for (const seg of rel.split(/[\\/]/).filter(Boolean)) {
+    cur = path.join(cur, seg);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(cur);
+    } catch {
+      return false;
+    }
+    if (st.isSymbolicLink()) {
+      try {
+        const real = fs.realpathSync(cur);
+        if (hasGitMetadataSegment(realRoot, real)) return true;
+        cur = real;
+      } catch {
+        try {
+          const linkTarget = path.resolve(fs.realpathSync(path.dirname(cur)), fs.readlinkSync(cur));
+          if (hasGitMetadataSegment(realRoot, linkTarget)) return true;
+          return false;
+        } catch {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function writeFile(root: string, rel: string, content: string, opts: { overwrite: boolean }): { size: number; created: boolean } {
   const full = resolveInside(root, rel);
   if (!full) throw new Error('Path must be inside the workspace.');
-  const exists = fs.existsSync(full);
+  if (symlinkEntersGit(root, full)) throw new Error('Path cannot target Git metadata.');
+  let lstat: fs.Stats | null = null;
+  try {
+    lstat = fs.lstatSync(full);
+  } catch {
+    lstat = null;
+  }
+  if (lstat?.isSymbolicLink()) throw new Error(`${rel} is a symbolic link.`);
+  const exists = lstat !== null;
   if (exists && !opts.overwrite) throw new Error(`${rel} already exists.`);
-  if (exists && !fs.statSync(full).isFile()) throw new Error(`${rel} is not a file.`);
+  if (exists && !lstat!.isFile()) throw new Error(`${rel} is not a file.`);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content, 'utf8');
   return { size: Buffer.byteLength(content), created: !exists };
@@ -77,8 +122,14 @@ export function writeFile(root: string, rel: string, content: string, opts: { ov
 export function deleteFile(root: string, rel: string): void {
   const full = resolveInside(root, rel);
   if (!full) throw new Error('Path must be inside the workspace.');
-  if (!fs.existsSync(full)) return;
-  if (!fs.lstatSync(full).isFile()) throw new Error(`${rel} is not a file.`);
+  if (symlinkEntersGit(root, full)) throw new Error('Path cannot target Git metadata.');
+  let lstat: fs.Stats | null = null;
+  try {
+    lstat = fs.lstatSync(full);
+  } catch {
+    return;
+  }
+  if (!lstat.isFile()) throw new Error(`${rel} is not a file.`);
   fs.unlinkSync(full);
 }
 

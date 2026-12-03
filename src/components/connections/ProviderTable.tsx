@@ -144,7 +144,7 @@ export function LocalTools() {
                   <StatusDot tone={detection?.ollama.reachable ? 'success' : 'neutral'} />
                   <span className="max-w-64 truncate">{detection
                     ? detection.ollama.reachable
-                      ? 'Running at ' + detection.ollama.endpoint + ' · ' + (detection.ollama.models ?? 0) + ' models installed'
+                      ? 'Running at ' + detection.ollama.endpoint + ' · ' + (detection.ollama.models ?? 0) + ' ' + ((detection.ollama.models ?? 0) === 1 ? 'model' : 'models') + ' installed'
                       : 'Not reachable at ' + detection.ollama.endpoint
                     : 'Detecting…'}</span>
                 </span>
@@ -160,7 +160,7 @@ export function LocalTools() {
                   <StatusDot tone={detection?.magpie?.reachable ? 'success' : 'neutral'} />
                   <span className="max-w-64 truncate">{detection
                     ? detection.magpie?.reachable
-                      ? 'Gateway at ' + detection.magpie.endpoint + ' · ' + (detection.magpie.models ?? 0) + ' models and routing groups'
+                      ? 'Gateway at ' + detection.magpie.endpoint + ' · ' + (detection.magpie.models ?? 0) + ' ' + ((detection.magpie.models ?? 0) === 1 ? 'model and routing group' : 'models and routing groups')
                       : 'Gateway not reachable' + (detection.magpie ? ' at ' + detection.magpie.endpoint : '')
                     : 'Detecting…'}</span>
                 </span>

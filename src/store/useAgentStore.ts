@@ -119,6 +119,9 @@ export interface AgentStoreState {
   approvalMode: ApprovalMode;
   learningMode: LearningMode;
   managerChatMessages: ManagerChatMessage[];
+  chatDraft: string;
+  chatAttachments: string[];
+  settingsSectionRequested: string | null;
   customCommands: CustomChatCommand[];
   installedPacks: InstalledPackRecord[];
   installedGoalBlueprints: InstalledGoalBlueprint[];
@@ -188,6 +191,9 @@ export interface AgentStoreState {
   appendChatMessage: (msg: Omit<ManagerChatMessage, 'id' | 'timestamp'> & { id?: string }) => string;
   updateChatMessage: (id: string, patch: Partial<ManagerChatMessage> | ((m: ManagerChatMessage) => Partial<ManagerChatMessage>)) => void;
   clearChat: () => void;
+  setChatDraft: (draft: string) => void;
+  setChatAttachments: (files: string[] | ((prev: string[]) => string[])) => void;
+  requestSettingsSection: (sectionId: string | null) => void;
   upsertCustomCommand: (input: { id?: string; name: string; description?: string; template: string; mode?: OrchestratorMode; sourcePackId?: string }) =>
     | { ok: true; command: CustomChatCommand }
     | { ok: false; field: 'name' | 'template'; error: string };
@@ -284,6 +290,9 @@ export const useAgentStore = create<AgentStoreState>()(
         approvalMode: 'ask',
         learningMode: 'every-run',
         managerChatMessages: DEFAULT_MANAGER_CHAT_MESSAGES,
+        chatDraft: '',
+        chatAttachments: [],
+        settingsSectionRequested: null,
         customCommands: [],
         installedPacks: [],
         installedGoalBlueprints: [],
@@ -514,6 +523,12 @@ export const useAgentStore = create<AgentStoreState>()(
             ),
           })),
         clearChat: () => set({ managerChatMessages: [] }),
+        setChatDraft: (chatDraft) => set({ chatDraft }),
+        setChatAttachments: (files) =>
+          set((s) => ({
+            chatAttachments: typeof files === 'function' ? files(s.chatAttachments) : files,
+          })),
+        requestSettingsSection: (settingsSectionRequested) => set({ settingsSectionRequested }),
         upsertCustomCommand: (input) => {
           const current = get().customCommands;
           const res = validateCustomCommandInput(input, current, input.id);
@@ -529,14 +544,40 @@ export const useAgentStore = create<AgentStoreState>()(
         },
         removeCustomCommand: (id) => set((s) => ({ customCommands: s.customCommands.filter((c) => c.id !== id) })),
         recordInstalledPack: (record) =>
-          set((s) => ({
-            installedPacks: [record, ...s.installedPacks.filter((p) => p.id !== record.id)],
-          })),
+          set((s) => {
+            const existing = s.installedPacks.find((p) => p.id === record.id);
+            const merge = (a?: string[], b?: string[]) => [...new Set([...(a ?? []), ...(b ?? [])])];
+            const merged: InstalledPackRecord = existing
+              ? {
+                  ...record,
+                  agentIds: merge(existing.agentIds, record.agentIds),
+                  lessonIds: merge(existing.lessonIds, record.lessonIds),
+                  commandIds: merge(existing.commandIds, record.commandIds),
+                  blueprintKeys: merge(existing.blueprintKeys, record.blueprintKeys),
+                }
+              : record;
+            return {
+              installedPacks: [merged, ...s.installedPacks.filter((p) => p.id !== record.id)],
+            };
+          }),
         removeInstalledPack: (packId) =>
           set((s) => {
+            const removedIds = Object.entries(s.agents)
+              .filter(([, a]) => a.sourcePackId === packId)
+              .map(([id]) => id);
             const nextAgents = Object.fromEntries(Object.entries(s.agents).filter(([, a]) => a.sourcePackId !== packId));
+            let logs = s.terminalLogs;
+            for (const removedId of removedIds) {
+              for (const junior of juniorsOf(nextAgents, removedId)) {
+                const nextMentor = suggestMentor(nextAgents, junior.internship!.specialty, junior.internship!.baseRole);
+                if (!nextMentor) continue;
+                nextAgents[junior.id] = withMentor(junior, nextAgents[nextMentor]);
+                logs = pushLog({ level: 'info', agentId: junior.id, agentName: junior.name, text: `${junior.name} is now mentored by ${nextAgents[nextMentor].name}` }, logs);
+              }
+            }
             return {
               agents: nextAgents,
+              terminalLogs: logs,
               selectedAgentId: s.selectedAgentId && !nextAgents[s.selectedAgentId] ? null : s.selectedAgentId,
               customCommands: s.customCommands.filter((c) => c.sourcePackId !== packId),
               installedGoalBlueprints: s.installedGoalBlueprints.filter((b) => b.sourcePackId !== packId),
@@ -1015,17 +1056,31 @@ export const useAgentStore = create<AgentStoreState>()(
         terminalLogs: s.terminalLogs.filter((l) => !l.text.startsWith('[sim]')).slice(-200),
         activeMission: s.activeMission?.source === 'live' ? reconcileInterrupted(s.activeMission) : null,
       }),
-      migrate: () => ({}) as AgentStoreState,
+      migrate: (persisted) => {
+        if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) {
+          return {} as AgentStoreState;
+        }
+        return persisted as AgentStoreState;
+      },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        state.runLimits = normalizeLimits(state.runLimits);
-        state.budgetPolicy = normalizeBudgetPolicy(state.budgetPolicy);
-        state.customCommands = normalizeCustomCommands(state.customCommands);
-        state.installedPacks = Array.isArray(state.installedPacks) ? state.installedPacks : [];
-        state.installedGoalBlueprints = Array.isArray(state.installedGoalBlueprints) ? state.installedGoalBlueprints : [];
-        if (!state.modelScopeChosen && state.modelScope !== 'any') setTimeout(() => useAgentStore.setState({ modelScope: 'any' }), 0);
         const preference = state.themePreference ?? 'system';
-        state.setThemePreference(preference);
+        const resolved = resolveTheme(preference);
+        applyTheme(resolved);
+        const fixed = {
+          runLimits: normalizeLimits(state.runLimits),
+          budgetPolicy: normalizeBudgetPolicy(state.budgetPolicy),
+          customCommands: normalizeCustomCommands(state.customCommands),
+          installedPacks: Array.isArray(state.installedPacks) ? state.installedPacks : [],
+          installedGoalBlueprints: Array.isArray(state.installedGoalBlueprints) ? state.installedGoalBlueprints : [],
+          modelScope: (!state.modelScopeChosen && state.modelScope !== 'any' ? 'any' : state.modelScope) as ModelScope,
+          themePreference: preference,
+          themeMode: resolved,
+        };
+        Object.assign(state, fixed);
+        queueMicrotask(() => {
+          useAgentStore?.setState?.({ themeMode: resolved });
+        });
       },
     }
   )
@@ -1034,17 +1089,19 @@ export const useAgentStore = create<AgentStoreState>()(
 export function canonicalizeAgentModels(models: ModelInfo[]): void {
   const redirects = new Map(models.filter((model) => model.canonicalRef).map((model) => [model.ref, model.canonicalRef!]));
   if (redirects.size === 0) return;
-  useAgentStore.setState((state) => {
-    let changed = false;
-    const resolve = (ref: AIModelId) => {
-      const next = redirects.get(ref) ?? ref;
-      if (next !== ref) changed = true;
-      return next;
-    };
-    const agents = Object.fromEntries(Object.entries(state.agents).map(([id, agent]) => [id, { ...agent, model: resolve(agent.model) }]));
-    const roleDefaults = Object.fromEntries(Object.entries(state.roleDefaults).map(([role, ref]) => [role, resolve(ref)])) as Record<AgentRole, AIModelId>;
-    return changed ? { agents, roleDefaults } : state;
-  });
+  const state = useAgentStore.getState();
+  let changed = false;
+  const resolve = (ref: AIModelId) => {
+    const next = redirects.get(ref) ?? ref;
+    if (next !== ref) changed = true;
+    return next;
+  };
+  const agents = Object.fromEntries(Object.entries(state.agents).map(([id, agent]) => [id, { ...agent, model: resolve(agent.model) }]));
+  const roleDefaults = Object.fromEntries(Object.entries(state.roleDefaults).map(([role, ref]) => [role, resolve(ref)])) as Record<AgentRole, AIModelId>;
+  const tierModels = Object.fromEntries(
+    Object.entries(state.tierModels).map(([tier, ref]) => [tier, ref ? resolve(ref) : ref]),
+  ) as Partial<Record<Complexity, AIModelId>>;
+  if (changed) useAgentStore.setState({ agents, roleDefaults, tierModels });
 }
 
 systemQuery()?.addEventListener('change', () => {

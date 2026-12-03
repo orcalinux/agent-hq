@@ -55,6 +55,7 @@ function normalizeGoalStatus(raw: unknown): ProgressGoalStatus {
 }
 
 function normalizeItem(raw: Partial<ProgressItem> & { title?: unknown }, now: number): ProgressItem | null {
+  if (!raw || typeof raw !== 'object') return null;
   const title = cleanText(raw.title, 200).replace(/\n+/g, ' ');
   if (!title) return null;
   const status = normalizeStatus(raw.status);
@@ -138,8 +139,13 @@ function normalizeGoal(raw: Partial<ProgressGoal>, now: number): ProgressGoal | 
 function atomicWrite(target: string, content: string): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.${randomUUID().slice(0, 6)}.tmp`;
-  fs.writeFileSync(tmp, content, 'utf8');
-  fs.renameSync(tmp, target);
+  try {
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
 }
 
 export function renderProgressMarkdown(store: ProgressStoreFile): string {

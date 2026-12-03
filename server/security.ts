@@ -11,7 +11,11 @@ export function isLoopbackRequest(req: IncomingMessage): boolean {
     addr.startsWith('127.');
   if (!loopback) return false;
   const isLocalHost = (value: string) => {
-    const host = value.replace(/^\[|\](:\d+)?$/g, '').replace(/:\d+$/, '');
+    const trimmed = value.trim();
+    if (trimmed === '::1') return true;
+    const host = trimmed.startsWith('[')
+      ? trimmed.replace(/^\[([^\]]+)\](:\d+)?$/, '$1')
+      : trimmed.replace(/:\d+$/, '');
     return host === 'localhost' || host === '127.0.0.1' || host === '::1';
   };
   if (req.headers.host && !isLocalHost(req.headers.host)) return false;
@@ -40,7 +44,56 @@ function isWithin(root: string, target: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-/** Follows symlinks on the deepest existing ancestor so links inside the workspace cannot point outside it. */
+function resolveSegmentsInside(realRoot: string, base: string, target: string, depth: number): boolean {
+  if (depth > 20) return false;
+  const rel = path.relative(base, target);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  if (rel === '') {
+    try {
+      return isWithin(realRoot, fs.realpathSync(base));
+    } catch {
+      return false;
+    }
+  }
+  const parts = rel.split(path.sep).filter(Boolean);
+  let current = base;
+  for (let i = 0; i < parts.length; i += 1) {
+    current = path.join(current, parts[i]);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === 'ENOENT';
+    }
+    if (stat.isSymbolicLink()) {
+      try {
+        const realSegment = fs.realpathSync(current);
+        if (!isWithin(realRoot, realSegment)) return false;
+        current = realSegment;
+      } catch {
+        try {
+          const realParent = fs.realpathSync(path.dirname(current));
+          if (!isWithin(realRoot, realParent)) return false;
+          const rawLink = fs.readlinkSync(current);
+          const linkBase = path.resolve(realParent, rawLink);
+          if (!isWithin(realRoot, linkBase)) return false;
+          const remaining = parts.slice(i + 1);
+          const nextTarget = remaining.length ? path.join(linkBase, ...remaining) : linkBase;
+          return resolveSegmentsInside(realRoot, realRoot, nextTarget, depth + 1);
+        } catch {
+          return false;
+        }
+      }
+    }
+  }
+  try {
+    return isWithin(realRoot, fs.realpathSync(current));
+  } catch {
+    return false;
+  }
+}
+
+/** Follows symlinks (including dangling ones) segment-by-segment so links cannot escape the workspace root. */
 function realPathStaysInside(root: string, target: string): boolean {
   let realRoot: string;
   try {
@@ -48,16 +101,10 @@ function realPathStaysInside(root: string, target: string): boolean {
   } catch {
     return false;
   }
-  let probe = target;
-  for (;;) {
-    try {
-      return isWithin(realRoot, fs.realpathSync(probe));
-    } catch {
-      const parent = path.dirname(probe);
-      if (parent === probe) return false;
-      probe = parent;
-    }
-  }
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  const canonicalTarget = rel ? path.join(realRoot, rel) : realRoot;
+  return resolveSegmentsInside(realRoot, realRoot, canonicalTarget, 0);
 }
 
 export const ALLOWED_COMMANDS: Array<{ program: string; subcommands?: string[]; modules?: string[]; description: string }> = [
@@ -105,6 +152,33 @@ export interface ParsedCommand {
   error?: string;
 }
 
+const GIT_BRANCH_READONLY_FLAGS = /^(-[arv]+|--all|--remotes|--verbose|--list|--show-current|--no-color|--no-column|--(color|column|format|sort|abbrev|contains|no-contains|merged|no-merged|points-at)(=.*)?)$/;
+const GIT_BRANCH_VALUE_FLAGS = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--format', '--sort', '--abbrev', '--color', '--column']);
+
+function invalidGitBranchOption(args: string[]): string | undefined {
+  if (args[0] !== 'branch') return undefined;
+  let allowPatterns = false;
+  let expectValue = false;
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i];
+    if (expectValue) {
+      expectValue = false;
+      continue;
+    }
+    if (arg === '--list' || arg === '-l') {
+      allowPatterns = true;
+      continue;
+    }
+    if (arg.startsWith('-')) {
+      if (!GIT_BRANCH_READONLY_FLAGS.test(arg)) return arg;
+      if (GIT_BRANCH_VALUE_FLAGS.has(arg)) expectValue = true;
+      continue;
+    }
+    if (!allowPatterns) return arg;
+  }
+  return undefined;
+}
+
 /** Parses a terminal command line without a shell and checks it against the allowlist. */
 export function parseAllowedCommand(commandLine: string): ParsedCommand {
   const trimmed = commandLine.trim();
@@ -137,6 +211,10 @@ export function parseAllowedCommand(commandLine: string): ParsedCommand {
   const badOption = blocked && args.find((a) => blocked.test(a));
   if (badOption) {
     return { ok: false, error: `The "${badOption}" option is not allowed in the terminal.` };
+  }
+  const badBranchArg = program === 'git' ? invalidGitBranchOption(args) : undefined;
+  if (badBranchArg) {
+    return { ok: false, error: `Only read-only "git branch" inspection flags are allowed ("${badBranchArg}" is not permitted).` };
   }
   if (args.some(argEscapesWorkspace)) {
     return { ok: false, error: 'Arguments must stay inside the workspace (no absolute or parent paths).' };

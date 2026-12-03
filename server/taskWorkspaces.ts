@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { configDir, loadConfig } from './config';
 import { executionTimeoutMs, parseAllowedCommand, resolveInside } from './security';
-import { projectCommand, resolveSpawnTarget } from './execution';
+import { executableEnv, projectCommand, resolveSpawnTarget } from './execution';
 import { writeFile } from './workspace';
 
 export interface TaskWorkspace {
@@ -34,12 +34,45 @@ function git(root: string, args: string[], input?: string): Promise<string> {
   });
 }
 
+function hasGitSegment(relPath: string): boolean {
+  return relPath.replace(/\\/g, '/').split('/').some((part) => part.toLowerCase() === '.git');
+}
+
 function safeFile(root: string, relative: string): string {
-  if (relative.replace(/\\/g, '/').split('/').some((part) => part.toLowerCase() === '.git')) throw new Error('Worker files cannot modify Git metadata.');
+  if (hasGitSegment(relative)) throw new Error('Worker files cannot modify Git metadata.');
   const resolved = resolveInside(root, relative);
   if (!resolved) throw new Error('Worker files must stay inside their worktree.');
-  if (fs.existsSync(resolved) && path.relative(fs.realpathSync(root), fs.realpathSync(resolved)).split(path.sep).some((part) => part.toLowerCase() === '.git')) {
-    throw new Error('Worker files cannot follow links into Git metadata.');
+  const realRoot = fs.realpathSync(root);
+  const rel = path.relative(path.resolve(root), path.resolve(resolved));
+  let current = realRoot;
+  for (const part of rel.split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(current);
+    } catch {
+      break;
+    }
+    if (st.isSymbolicLink()) {
+      try {
+        const target = fs.realpathSync(current);
+        if (hasGitSegment(path.relative(realRoot, target))) {
+          throw new Error('Worker files cannot follow links into Git metadata.');
+        }
+        current = target;
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('Git metadata')) throw err;
+        try {
+          const target = path.resolve(fs.realpathSync(path.dirname(current)), fs.readlinkSync(current));
+          if (hasGitSegment(path.relative(realRoot, target))) {
+            throw new Error('Worker files cannot follow links into Git metadata.');
+          }
+        } catch (inner) {
+          if (inner instanceof Error && inner.message.includes('Git metadata')) throw inner;
+          throw new Error('Worker files cannot traverse unreadable symbolic links.');
+        }
+      }
+    }
   }
   return resolved;
 }
@@ -162,10 +195,11 @@ export async function verifyTaskWorkspace(
   const start = Date.now();
   const execution = projectCommand(parsed.program!, workspaceRoot, { ...process.env, FORCE_COLOR: '0', CI: '1' });
   const target = resolveSpawnTarget(execution.program, parsed.args!, execution.env);
+  const spawnEnv = executableEnv(target.program, execution.env);
   const limit = 512 * 1024;
   const durationLimit = executionTimeoutMs(timeoutMs);
   return new Promise<WorkerVerifyResult>((resolve) => {
-    const child = spawn(target.program, target.args, { cwd: realWorktree, env: execution.env, shell: false });
+    const child = spawn(target.program, target.args, { cwd: realWorktree, env: spawnEnv, shell: false });
     let stdout = '';
     let stderr = '';
     let settled = false;

@@ -97,7 +97,7 @@ export function computeMonthlyUsage(
   return { monthKey: key, costUSD, tokens, runsCount, byAgent };
 }
 
-export function checkBudgetPolicy(policy: BudgetPolicy, usage: MonthlyUsage): BudgetCheck {
+export function checkBudgetPolicy(policy: BudgetPolicy, usage: MonthlyUsage, opts?: { agentId?: string }): BudgetCheck {
   const readings: BudgetReading[] = [];
   if (policy.monthlyCostUSD !== null) {
     readings.push({ kind: 'monthlyCost', used: usage.costUSD, limit: policy.monthlyCostUSD, ratio: usage.costUSD / policy.monthlyCostUSD });
@@ -106,7 +106,10 @@ export function checkBudgetPolicy(policy: BudgetPolicy, usage: MonthlyUsage): Bu
     readings.push({ kind: 'monthlyTokens', used: usage.tokens, limit: policy.monthlyTokens, ratio: usage.tokens / policy.monthlyTokens });
   }
   if (policy.monthlyCostPerAgentUSD !== null && usage.byAgent) {
-    for (const [agentId, spend] of Object.entries(usage.byAgent)) {
+    const entries = opts?.agentId
+      ? (usage.byAgent[opts.agentId] ? [[opts.agentId, usage.byAgent[opts.agentId]] as const] : [])
+      : Object.entries(usage.byAgent);
+    for (const [agentId, spend] of entries) {
       readings.push({
         kind: 'monthlyCostPerAgent',
         agentId,

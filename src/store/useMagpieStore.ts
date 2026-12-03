@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { api, type MagpieBalance, type MagpieQuota } from '@/api/client';
 import type { AIModelId, Complexity } from '@/types';
 import { MAGPIE_GROUP, magpieGroupsFor, quotaKeyOf, rankModels } from '@/engine/modelRouting';
+import { isProviderExhausted } from '@/engine/failover';
 import { safeStorage } from './storage';
 import { useConnectionsStore } from './useConnectionsStore';
 import { currentRouting, useModelWatchStore } from './useModelWatchStore';
@@ -108,12 +109,26 @@ export const useMagpieStore = create<MagpieState>()(
         set({ syncing: true, syncError: null });
         try {
           const { results } = await api.syncMagpieGroups(groups.map((g) => ({ id: g.id, models: g.models, routing: balance, ...(balance === 'weight' ? { weights: g.weights } : {}) })));
+          if (!get().enabled) {
+            set({ syncing: false });
+            return;
+          }
           const ok = new Set(results.filter((r) => r.ok).map((r) => r.id));
           const failed = results.filter((r) => !r.ok).map((r) => `${r.id}: ${r.error}`);
           const synced: Partial<Record<Complexity, SyncedGroup>> = {};
           for (const g of groups) if (ok.has(g.id)) synced[g.tier] = { ref: `magpie:group/${MAGPIE_GROUP[g.tier]}`, models: g.models };
           await useConnectionsStore.getState().refresh('magpie').catch(() => undefined);
-          set({ synced, signature, syncedAt: Date.now(), syncing: false, syncError: failed.length ? failed.join('; ') : null });
+          if (!get().enabled) {
+            set({ syncing: false });
+            return;
+          }
+          set({
+            synced,
+            ...(failed.length === 0 ? { signature } : {}),
+            syncedAt: Date.now(),
+            syncing: false,
+            syncError: failed.length ? failed.join('; ') : null,
+          });
         } catch (err) {
           set({ syncing: false, syncError: (err as Error).message });
         }
@@ -167,11 +182,13 @@ export function isLowQuota(ref: AIModelId): boolean {
   return left !== undefined && left < LOW_QUOTA_PERCENT;
 }
 
-/** Groups standing in for Auto levels, only while Magpie routing is on and the group exists in Magpie. */
+/** Groups standing in for Auto levels, only while Magpie routing is on and in scope. */
 export function activeMagpieGroups(): Partial<Record<Complexity, AIModelId>> {
   const s = useMagpieStore.getState();
   if (!s.enabled) return {};
-  const offered = new Set(useConnectionsStore.getState().providers.find((p) => p.id === 'magpie' && p.connection)?.models.map((m) => m.ref) ?? []);
+  const conns = useConnectionsStore.getState();
+  if (isProviderExhausted(conns.exhausted, 'magpie')) return {};
+  const offered = new Set(conns.providers.find((p) => p.id === 'magpie' && p.connection)?.models.map((m) => m.ref) ?? []);
   const out: Partial<Record<Complexity, AIModelId>> = {};
   for (const [tier, g] of Object.entries(s.synced) as Array<[Complexity, SyncedGroup]>) if (offered.has(g.ref)) out[tier] = g.ref;
   return out;

@@ -20,6 +20,7 @@ const WORKBENCH_MIN = 340;
 
 export function WorkspaceView() {
   const L = useLayoutStore();
+  const root = useWorkspaceStore((s) => s.root);
   const name = useWorkspaceStore((s) => s.name);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const activePath = useWorkspaceStore((s) => s.activePath);
@@ -29,9 +30,14 @@ export function WorkspaceView() {
   const chatFocus = L.workspaceLayout === 'chat';
   const panesRef = useRef<HTMLDivElement>(null);
   const autoOpenedRef = useRef<string | null>(null);
+  const prevRootRef = useRef(root);
   const available = useElementWidth(panesRef);
 
   useEffect(() => {
+    if (prevRootRef.current !== root) {
+      prevRootRef.current = root;
+      autoOpenedRef.current = null;
+    }
     if (!chatFocus || !mission || proposedCount === 0) {
       if (proposedCount === 0) autoOpenedRef.current = null;
       return;
@@ -41,12 +47,14 @@ export function WorkspaceView() {
       autoOpenedRef.current = key;
       L.set({ workbenchOpen: true, workbenchBottomVisible: true, bottomTab: 'changes' });
     }
-  }, [chatFocus, mission?.id, proposedCount, L.set]);
+  }, [chatFocus, root, mission?.id, proposedCount, L.set]);
 
   const compactChat = available > 0 && available < 760;
   const workbenchMax = available > 0 ? Math.max(WORKBENCH_MIN, available - CHAT_MIN) : 900;
   const responsiveCap = available > 0 ? Math.max(WORKBENCH_MIN, Math.min(workbenchMax, Math.round(available * 0.48))) : L.workbenchWidth;
-  const workbenchWidth = available > 0 ? Math.min(L.workbenchWidth, responsiveCap) : L.workbenchWidth;
+  const workbenchWidth = available > 0
+    ? Math.min(L.workbenchWidth, L.workbenchWidthCustom ? workbenchMax : responsiveCap)
+    : L.workbenchWidth;
 
   const compact = available > 0 && available < 800;
   const showExplorer = L.explorerVisible && !chatFocus && (!compact || available >= 485);
@@ -59,15 +67,24 @@ export function WorkspaceView() {
   const changesActive = L.workbenchOpen && L.workbenchBottomVisible && L.bottomTab === 'changes';
   const terminalActive = L.workbenchOpen && L.workbenchBottomVisible && L.bottomTab === 'terminal';
   const filesActive = L.workbenchOpen && L.workbenchExplorerVisible;
+  const toggleCodePanel = () => {
+    if (L.workbenchOpen) {
+      L.set({ workbenchOpen: false });
+    } else if (openTabs.length === 0 && !L.workbenchExplorerVisible && !L.workbenchBottomVisible) {
+      L.set({ workbenchOpen: true, workbenchExplorerVisible: true });
+    } else {
+      L.set({ workbenchOpen: true });
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 py-1">
         <span className="min-w-0 truncate text-[13px] font-medium">{name || 'Workspace'}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <div className="mr-1 flex items-center rounded-md border border-line p-0.5" role="group" aria-label="Layout">
-            <button type="button" aria-pressed={chatFocus} onClick={() => L.set({ workspaceLayout: 'chat', chatVisible: true })} className={cn('h-6 rounded px-2 text-[12px]', chatFocus ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}>Chat</button>
-            <button type="button" aria-pressed={!chatFocus} onClick={() => L.set({ workspaceLayout: 'code' })} className={cn('h-6 rounded px-2 text-[12px]', !chatFocus ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}>Code</button>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1">
+          <div className="mr-1 flex shrink-0 items-center rounded-md border border-line p-0.5" role="group" aria-label="Layout">
+            <button type="button" aria-pressed={chatFocus} onClick={() => L.set({ workspaceLayout: 'chat', chatVisible: true, ...(compactChat ? { workbenchOpen: false } : {}) })} className={cn('h-6 whitespace-nowrap rounded px-2 text-[12px]', chatFocus ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}>Chat</button>
+            <button type="button" aria-pressed={!chatFocus} onClick={() => L.set({ workspaceLayout: 'code' })} className={cn('h-6 whitespace-nowrap rounded px-2 text-[12px]', !chatFocus ? 'bg-surface-3 text-fg' : 'text-fg-muted hover:text-fg')}>Code</button>
           </div>
           {chatFocus ? (
             <>
@@ -114,7 +131,7 @@ export function WorkspaceView() {
                 <SquareTerminal className="h-3.5 w-3.5 shrink-0" />
                 <span>Terminal</span>
               </button>
-              <IconButton icon={PanelRight} label="Toggle code panel" active={L.workbenchOpen} onClick={() => L.toggle('workbenchOpen')} />
+              <IconButton icon={PanelRight} label="Toggle code panel" active={L.workbenchOpen} onClick={toggleCodePanel} />
               <IconButton icon={PanelsTopLeft} label="Reset panel layout" onClick={L.reset} />
             </>
           ) : (
@@ -136,7 +153,7 @@ export function WorkspaceView() {
             {L.workbenchOpen ? (
               <>
                 {!compactChat ? (
-                  <Splitter orientation="vertical" side="end" size={workbenchWidth} onResize={(v) => L.set({ workbenchWidth: v })} min={WORKBENCH_MIN} max={workbenchMax} label="Resize code panel" />
+                  <Splitter orientation="vertical" side="end" size={workbenchWidth} onResize={(v) => L.set({ workbenchWidth: v, workbenchWidthCustom: true })} min={WORKBENCH_MIN} max={workbenchMax} label="Resize code panel" />
                 ) : null}
                 <section
                   aria-label="Code and diffs panel"
@@ -155,12 +172,12 @@ export function WorkspaceView() {
                     <div className="flex shrink-0 items-center gap-1">
                       <IconButton icon={PanelLeft} label="Toggle files sidebar" size="sm" active={L.workbenchExplorerVisible} onClick={toggleWorkspaceExplorer} />
                       <IconButton icon={PanelBottom} label="Toggle workbench drawer" size="sm" active={L.workbenchBottomVisible} onClick={toggleWorkspaceBottom} />
-                      <IconButton icon={X} label="Close code panel" size="sm" onClick={() => L.set({ workbenchOpen: false })} />
+                      <IconButton icon={X} label="Close code panel" size="sm" onClick={() => L.set({ workbenchOpen: false, workbenchExplorerVisible: false, workbenchBottomVisible: false })} />
                     </div>
                   </div>
                   <div className="flex min-h-0 min-w-0 flex-1">
                     {L.workbenchExplorerVisible ? (
-                      <div className={cn('min-w-0 overflow-hidden border-r border-line', showWorkbenchEditor || L.workbenchBottomVisible ? 'w-52 shrink-0' : 'flex-1')}>
+                      <div className={cn('min-w-0 overflow-hidden border-r border-line', showWorkbenchEditor || L.workbenchBottomVisible ? 'w-52 max-w-[42%] shrink-0' : 'flex-1')}>
                         <Explorer />
                       </div>
                     ) : null}

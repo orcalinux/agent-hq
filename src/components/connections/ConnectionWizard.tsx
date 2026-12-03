@@ -242,7 +242,7 @@ export function ConnectionWizard({ open, onClose, initialProvider }: Props) {
             <div className="space-y-2">
               <p className="flex items-center gap-1.5 text-[12.5px] text-success"><Check className="h-4 w-4" />Verified. {result.detail}</p>
               <div className="rounded-md border border-line">
-                <div className="border-b border-line px-3 py-1.5 text-[12px] font-medium">{result.models?.length ?? 0} models discovered</div>
+                <div className="border-b border-line px-3 py-1.5 text-[12px] font-medium">{result.models?.length ?? 0} {(result.models?.length ?? 0) === 1 ? 'model' : 'models'} discovered</div>
                 <ul className="max-h-40 overflow-y-auto">
                   {result.models?.map((m) => <li key={m.ref} className="px-3 py-0.5 font-mono text-[11.5px] text-fg-muted">{m.name}</li>)}
                 </ul>

@@ -4,8 +4,11 @@ const FENCE = /\u0060{3}/;
 
 function matchProjectFile(token: string, projectFiles?: Set<string>): string | null {
   if (!projectFiles?.size) return null;
-  if (projectFiles.has(token)) return token;
-  const stripped = token.replace(/:\d+(?::\d+)?$/, '');
+  const normalized = token.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (projectFiles.has(normalized)) return normalized;
+  const stripped = normalized
+    .replace(/#L\d+(?:-L?\d+)?$/i, '')
+    .replace(/:\d+(?::\d+)?$/, '');
   return projectFiles.has(stripped) ? stripped : null;
 }
 
@@ -30,7 +33,9 @@ function inline(text: string, projectFiles?: Set<string>, onOpenFile?: (path: st
       }
       return <code key={i}>{inner}</code>;
     }
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={i}>{inline(part.slice(2, -2), projectFiles, onOpenFile)}</strong>;
+    }
     return <Fragment key={i}>{part}</Fragment>;
   });
 }

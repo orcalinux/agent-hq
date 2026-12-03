@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { scrollItemIntoContainer } from '@/utils/scroll';
 import { usePresence } from './motion';
 
 export interface SelectChangeEvent {
@@ -75,7 +76,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const present = usePresence(open);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean; maxHeight: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -94,12 +95,14 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const place = useCallback(() => {
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
-    const below = window.innerHeight - r.bottom;
-    const up = below < Math.min(MENU_MAX_H, 240) && r.top > below;
+    const availAbove = Math.max(120, r.top - 12);
+    const availBelow = Math.max(120, window.innerHeight - r.bottom - 12);
+    const up = availBelow < Math.min(MENU_MAX_H, 240) && availAbove > availBelow;
+    const maxHeight = Math.min(MENU_MAX_H, Math.max(96, (up ? availAbove : availBelow) - (searchable ? 42 : 8)));
     const width = Math.max(r.width, 200);
     const left = Math.min(r.left, window.innerWidth - width - 8);
-    setPos({ top: up ? r.top - 4 : r.bottom + 4, left: Math.max(8, left), width, up });
-  }, []);
+    setPos({ top: up ? r.top - 4 : r.bottom + 4, left: Math.max(8, left), width, up, maxHeight });
+  }, [searchable]);
 
   const openMenu = useCallback(() => {
     if (disabled) return;
@@ -149,7 +152,8 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
 
   useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+    const item = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
+    scrollItemIntoContainer(listRef.current, item);
   }, [active, open]);
 
   const move = (delta: number) => {
@@ -282,7 +286,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
                 aria-label={ariaLabel}
                 aria-activedescendant={activeId}
                 className="overflow-y-auto p-1 focus:outline-none"
-                style={{ maxHeight: MENU_MAX_H }}
+                style={{ maxHeight: pos.maxHeight }}
               >
                 {visible.length === 0 ? <li className="px-2 py-1.5 text-[12px] text-fg-subtle">No matches</li> : null}
                 {visible.map((item, i) => {

@@ -177,15 +177,15 @@ export interface TabItem<T extends string> {
  * Tab labels shrink and ellipsise together as the bar narrows, down to a readable minimum; past that
  * the bar scrolls sideways (without a scrollbar) and keeps the selected tab in view.
  */
-export function Tabs<T extends string>({ items, value, onChange, className, label }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; className?: string; label: string }) {
+export function Tabs<T extends string>({ items, value, onChange, className, label, disabled }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; className?: string; label: string; disabled?: boolean }) {
   const { containerRef: listRef, indicatorRef } = useSelectionIndicator(value, '[aria-selected="true"]');
   useEffect(() => {
     const list = listRef.current;
     const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
-    const left = tab.offsetLeft - list.offsetLeft;
+    const left = tab.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
     if (left < list.scrollLeft || left + tab.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollTo({ left: Math.max(0, left - 8) });
-  }, [value]);
+  }, [value, items.length]);
   return (
     <div ref={listRef} role="tablist" aria-label={label} className={cn('relative isolate flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-2/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}>
       <span ref={indicatorRef} aria-hidden="true" data-selection-indicator="" className="ahq-selection rounded-md bg-surface-3 shadow-card" />
@@ -195,7 +195,7 @@ export function Tabs<T extends string>({ items, value, onChange, className, labe
           role="tab"
           type="button"
           aria-selected={value === item.id}
-          disabled={item.disabled}
+          disabled={disabled || item.disabled}
           onClick={() => onChange(item.id)}
           className={cn(
             'relative inline-flex h-6 shrink items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12.5px] transition-colors',

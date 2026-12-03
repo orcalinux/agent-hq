@@ -30,7 +30,7 @@ export const useMemoryStore = create<MemoryState>()((set, get) => ({
       const res = await api.memory();
       set({ lessons: res.lessons, file: res.file, error: res.error ?? null, loaded: true });
     } catch (err) {
-      set({ error: (err as Error).message, loaded: true });
+      set({ lessons: [], error: (err as Error).message, loaded: true });
     }
   },
   loadStatus: async () => {
@@ -63,6 +63,7 @@ let lastRoot: string | null = null;
 useWorkspaceStore.subscribe((s) => {
   if (!s.root || s.root === lastRoot) return;
   lastRoot = s.root;
+  useMemoryStore.setState({ lessons: [], loaded: false, error: null });
   void useMemoryStore.getState().load();
 });
 

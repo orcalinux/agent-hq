@@ -1,3 +1,4 @@
+import path from 'path';
 import type { ViewMode } from '../src/types';
 
 export const PROTOCOL = 'agenthq';
@@ -23,8 +24,13 @@ export function parseDeepLink(raw: string): DeepLink | null {
   if (host === 'open') {
     const target = url.searchParams.get('path');
     if (!target || target.includes('\0')) return null;
-    const isAbsolute = target.startsWith('/') || /^[A-Za-z]:[\\/]/.test(target);
-    return isAbsolute ? { type: 'open-project', path: target } : null;
+    if (target.startsWith('/')) {
+      return { type: 'open-project', path: path.posix.resolve(target) };
+    }
+    if (/^[A-Za-z]:[\\/]/.test(target)) {
+      return { type: 'open-project', path: path.win32.normalize(target) };
+    }
+    return null;
   }
   if (host === 'view') {
     const view = segments[0]?.toLowerCase() as ViewMode | undefined;

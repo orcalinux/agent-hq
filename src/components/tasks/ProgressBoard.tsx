@@ -140,15 +140,8 @@ export function ProgressBoard() {
   };
 
   const openPacksSettings = () => {
+    useAgentStore.getState().requestSettingsSection('packs');
     setActiveView('settings');
-    window.setTimeout(() => {
-      const target = document.getElementById('settings-packs');
-      const container = target?.closest<HTMLElement>('[data-settings-scroll]');
-      if (target && container) {
-        const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16;
-        container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-      }
-    }, 80);
   };
 
   const handleContinueFromCheckpoint = () => {

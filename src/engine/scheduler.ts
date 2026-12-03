@@ -10,7 +10,7 @@ export const MAX_PARALLEL_TASKS = 3;
 
 export function parallelLimit(setting: number | undefined): number {
   if (setting === undefined || !Number.isFinite(setting)) return MAX_PARALLEL_TASKS;
-  return setting <= 0 ? Number.POSITIVE_INFINITY : Math.floor(setting);
+  return setting <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor(setting));
 }
 
 const STARTABLE = new Set(['pending', 'rejected']);

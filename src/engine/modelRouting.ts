@@ -34,6 +34,16 @@ function text(model: RoutingModel): string {
   return `${model.name} ${model.ref}`.toLowerCase().replace(/[_:/()]/g, ' ');
 }
 
+function cleanLabel(model: RoutingModel): string {
+  const primaryName = model.name.split(' · ')[0];
+  const idx = model.ref.indexOf(':');
+  const rawId = idx >= 0 ? model.ref.slice(idx + 1).replace(/^cli:/, '') : model.ref;
+  const modelId = providerOfRef(model.ref) === 'magpie' && !rawId.startsWith('group/') && rawId.includes('/')
+    ? rawId.slice(rawId.indexOf('/') + 1)
+    : rawId;
+  return `${primaryName} ${modelId}`.toLowerCase().replace(/[_:/()]/g, ' ');
+}
+
 /** The company that trained the model, whichever provider or gateway serves it. */
 export function vendorOf(model: RoutingModel): string {
   const t = text(model);
@@ -45,13 +55,13 @@ export function vendorOf(model: RoutingModel): string {
 }
 
 function sizeClass(model: RoutingModel): SizeClass {
-  const t = text(model);
+  const t = cleanLabel(model);
   if (/\bnano\b|\bmini\b|flash-?lite|\blite\b|\bsmall\b|haiku|\bflash\b|\bluna\b/.test(t)) return 'small';
   if (/opus|fable|\bultra\b|\blarge\b|\bmax\b|\bpro\b|\bo[1-9]\b|\bastra\b|\bsol\b/.test(t)) return 'large';
   if (/sonnet|\bmedium\b|gemini|\bterra\b/.test(t)) return 'mid';
   if (/\bcodex\b/.test(model.name.split(' · ')[0].toLowerCase())) return 'large';
   if (model.price !== undefined) return model.price >= 3 ? 'large' : model.price >= 0.8 ? 'mid' : 'small';
-  if (/^gpt[- ]?\d+(\.\d+)?$/.test(model.name.split(' · ')[0].trim().toLowerCase())) return 'large';
+  if (/^gpt[- ]?\d+(\.\d+)?o?$/.test(model.name.split(' · ')[0].trim().toLowerCase())) return 'large';
   return 'unknown';
 }
 
@@ -78,10 +88,11 @@ export function tierOf(model: RoutingModel): Complexity {
   return profileOf(model).tier;
 }
 
-/** Version numbers in a model id ("claude-opus-5-5" → [5, 5]); dates such as 20251001 are ignored. */
+/** Version numbers in a model id ("claude-opus-5-5" → [5, 5]); release dates such as 20251001 or 2024-11-20 are ignored. */
 export function versionOf(ref: AIModelId, name = ''): number[] {
   const id = ref.slice(ref.indexOf(':') + 1).replace(/^cli:/, '');
-  const pick = (s: string) => (s.match(/\d+/g) ?? []).filter((n) => n.length < 6).map(Number);
+  const pick = (s: string) =>
+    (s.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ').match(/\d+/g) ?? []).filter((n) => n.length < 6).map(Number);
   const fromId = pick(id);
   return fromId.length ? fromId : pick(name);
 }
@@ -189,8 +200,14 @@ export function rankModels<T extends RoutingModel & { provider?: string; context
 
 /** Stronger first; within a family the newest version; then flat-rate over per-token. */
 export function compareModels(a: RoutingModel, b: RoutingModel): number {
+  if (a.ref === b.ref) return 0;
   const ranked = rankModels([a, b]);
-  return ranked[0].ref === a.ref ? -1 : ranked[0].ref === b.ref && a.ref !== b.ref ? 1 : 0;
+  const [first, second] = ranked;
+  if (!second) return a.ref.localeCompare(b.ref);
+  if (byStrength(first, second) !== 0) {
+    return first.ref === a.ref ? -1 : 1;
+  }
+  return a.ref.localeCompare(b.ref);
 }
 
 /** Models within this many points of the best are treated as equally good and share the work. */
@@ -350,6 +367,7 @@ export function assignPlanModels<T extends RoutableTask>(
 ): T[] {
   const turn: Record<Complexity, number> = { simple: 0, standard: 0, complex: 0 };
   const ok = (ref: AIModelId | undefined): ref is AIModelId => Boolean(ref && (!allowed.size || allowed.has(ref)));
+  const allowMagpieGroup = !allowed.size || [...allowed].some((r) => providerOfRef(r) === 'magpie');
   return tasks.map((t) => {
     if (t.modelSource === 'you' && t.model) return t;
     const agentModel = t.agentId ? policy.lockedAgents?.[t.agentId] : undefined;
@@ -360,12 +378,19 @@ export function assignPlanModels<T extends RoutableTask>(
     if (ok(t.model) && !policy.force && (!t.modelSource || t.modelSource === 'sovereign')) return { ...t, modelSource: 'sovereign' as const };
     if (ok(pin)) return { ...t, model: pin, modelSource: 'preferred' as const };
     const group = policy.groups?.[tier];
-    if (group) return { ...t, model: group, modelSource: 'auto' as const };
+    if (group && allowMagpieGroup) return { ...t, model: group, modelSource: 'auto' as const };
     const all = choice.peers[tier].length ? choice.peers[tier] : [choice.tiers[tier]].filter(Boolean);
     const roomy = policy.low ? all.filter((r) => !policy.low!(r)) : all;
     const peers = roomy.length ? roomy : all;
     const model = peers.length ? peers[turn[tier]++ % peers.length] : undefined;
-    return model ? { ...t, model, modelSource: 'auto' as const } : t;
+    if (model) return { ...t, model, modelSource: 'auto' as const };
+    if (t.model && allowed.size && !allowed.has(t.model)) {
+      const rest = { ...t };
+      delete rest.model;
+      delete rest.modelReason;
+      return rest;
+    }
+    return t;
   });
 }
 
@@ -461,7 +486,7 @@ export function routingFor(providers: ProviderState[], settings: RoutingSettings
 export function fallbackForTier(providers: ProviderState[], failedRef: AIModelId, unavailable: (providerId: string) => boolean): AIModelId | null {
   const failedProvider = providerOfRef(failedRef);
   const known = providers.flatMap((p) => p.models).find((m) => m.ref === failedRef);
-  const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef });
+  const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef, price: known?.pricing?.inputPerM });
   const { models, tiers } = routingFor(providers, { scope: 'any', overrides: {}, sovereignModel: undefined, skip: (id) => id === failedProvider || unavailable(id) });
   return models.length ? tiers[tier] || null : null;
 }

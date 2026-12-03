@@ -36,6 +36,7 @@ export interface HeadlessRunOptions {
   worktree?: boolean;
   goalId?: string;
   continueGoal?: boolean;
+  source?: 'cli' | 'mcp';
   onProgress?: (line: string) => void;
   chatFn?: (req: ChatRequest) => Promise<ChatResult>;
   resolveModelFn?: (ref?: string) => Promise<ResolvedHeadlessModel>;
@@ -73,7 +74,8 @@ export interface HeadlessRunResult {
   error?: string;
 }
 
-const FILE_BLOCK = /```[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\n([\s\S]*?)```/g;
+const FILE_BLOCK_FOUR = /````[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\r?\n([\s\S]*?)````/g;
+const FILE_BLOCK_THREE = /```[^\n`]*?\bpath=["']?([^\s"'`]+)["']?[^\n]*\r?\n([\s\S]*?)```/g;
 
 function stripThinking(text: string): string {
   return text
@@ -84,49 +86,60 @@ function stripThinking(text: string): string {
 
 function extractJsonObject(text: string): unknown {
   const clean = stripThinking(text);
-  const fence = clean.match(/```(?:json)?\s*\n([\s\S]*?)```/i);
-  const candidates = fence ? [fence[1], clean] : [clean];
+  const fences = Array.from(clean.matchAll(/```(?:json)?\s*\r?\n([\s\S]*?)```/gi), (m) => m[1]);
+  const candidates = [...fences, clean];
   for (const candidate of candidates) {
-    const start = candidate.indexOf('{');
-    if (start < 0) continue;
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let i = start; i < candidate.length; i += 1) {
-      const ch = candidate[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if (ch === '"') inString = false;
-        continue;
-      }
-      if (ch === '"') inString = true;
-      else if (ch === '{') depth += 1;
-      else if (ch === '}') {
-        depth -= 1;
-        if (depth === 0) {
-          try {
-            return JSON.parse(candidate.slice(start, i + 1));
-          } catch {
-            break;
+    let offset = 0;
+    while (offset < candidate.length) {
+      const start = candidate.indexOf('{', offset);
+      if (start < 0) break;
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let matched = false;
+      for (let i = start; i < candidate.length; i += 1) {
+        const ch = candidate[i];
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === '\\') escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            matched = true;
+            try {
+              return JSON.parse(candidate.slice(start, i + 1));
+            } catch {
+              break;
+            }
           }
         }
       }
+      offset = start + 1;
+      if (!matched && depth > 0) continue;
     }
   }
   throw new Error('The response did not contain valid JSON.');
 }
 
 function extractFileBlocks(text: string): Array<{ path: string; content: string }> {
+  const clean = stripThinking(text);
   const out = new Map<string, string>();
-  for (const m of stripThinking(text).matchAll(FILE_BLOCK)) {
-    const raw = m[1];
-    if (raw.startsWith('/')) continue;
+  const consume = (raw: string, content: string) => {
+    if (raw.startsWith('/') || raw.startsWith('\\') || /^[A-Za-z]:/.test(raw)) return;
     const normalized = raw.replace(/\\/g, '/').replace(/^(\.\/+)+/, '');
     const parts = normalized.split('/');
-    if (!normalized || parts.includes('..') || parts.some((p) => p.toLowerCase() === '.git')) continue;
-    out.set(normalized, m[2]);
-  }
+    if (!normalized || parts.includes('..') || parts.some((p) => p.toLowerCase() === '.git')) return;
+    out.set(normalized, content);
+  };
+  let stripped = clean;
+  for (const m of clean.matchAll(FILE_BLOCK_FOUR)) consume(m[1], m[2]);
+  stripped = clean.replace(FILE_BLOCK_FOUR, '');
+  for (const m of stripped.matchAll(FILE_BLOCK_THREE)) consume(m[1], m[2]);
   return Array.from(out, ([filePath, content]) => ({ path: filePath, content }));
 }
 
@@ -175,7 +188,10 @@ function parsePlanTasks(text: string, fallbackPrompt: string): { summary: string
     throw new Error('The plan has no tasks.');
   }
   const usedIds = new Set<string>();
-  const rawTasks = raw.tasks as Array<Record<string, unknown>>;
+  const rawTasks = raw.tasks.filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object' && !Array.isArray(t)));
+  if (rawTasks.length === 0) {
+    throw new Error('The plan has no valid tasks.');
+  }
   const tasks: HeadlessPlanTask[] = rawTasks.map((t, idx) => {
     let id = String(t.id ?? `t${idx + 1}`).trim() || `t${idx + 1}`;
     while (usedIds.has(id)) id = `${id}-${idx + 1}`;
@@ -212,6 +228,9 @@ async function defaultResolveModel(ref: string | undefined, workspaceRoot: strin
     const conn = cfg.connections[providerId];
     if (!conn) {
       throw new Error(`${desc.name} is not connected. Connect it in Agent HQ Connections before running headless missions.`);
+    }
+    if (model.startsWith('cli:') !== (conn.method === 'cli')) {
+      throw new Error(`Model ${model} does not match the current ${providerId} connection method (${conn.method}).`);
     }
     return { conn, model, ref };
   }
@@ -565,7 +584,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
           blockers: failedTasks.map((t) => `${t.title}: ${t.error || 'failed'}`),
           nextHandoff: ok ? 'Review applied/staged files and continue next pending items.' : 'Inspect failing task or verification error and retry.',
           runId,
-          source: 'cli',
+          source: opts.source ?? 'cli',
         });
       } catch {
         /* progress checkpoint is best-effort */

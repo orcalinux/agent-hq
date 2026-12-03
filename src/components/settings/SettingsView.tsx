@@ -114,6 +114,7 @@ export default function SettingsView() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState('project');
   const updatesRequested = useUpdateStore((store) => store.settingsRequested);
+  const requestedSection = useAgentStore((store) => store.settingsSectionRequested);
 
   const scrollToSection = useCallback((id: string, behavior: ScrollBehavior = 'smooth') => {
     const container = scrollRef.current;
@@ -129,6 +130,17 @@ export default function SettingsView() {
     scrollToSection('updates', 'auto');
     useUpdateStore.setState({ settingsRequested: false });
   }, [updatesRequested, scrollToSection]);
+
+  useEffect(() => {
+    if (!requestedSection) return;
+    const targetId = requestedSection;
+    setActive(targetId);
+    const rafId = requestAnimationFrame(() => {
+      scrollToSection(targetId, 'auto');
+      useAgentStore.getState().requestSettingsSection(null);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [requestedSection, scrollToSection]);
 
   useEffect(() => {
     const container = scrollRef.current;

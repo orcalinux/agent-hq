@@ -67,8 +67,15 @@ function secretKey(): Buffer {
   const write = (key: Buffer) => {
     fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
     const body = protector ? `${SEALED_PREFIX}${protector.seal(key).toString('base64')}` : key.toString('hex');
-    fs.writeFileSync(file, body, { mode: 0o600 });
-    fs.chmodSync(file, 0o600);
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(tmp, body, { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      fs.chmodSync(file, 0o600);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      throw err;
+    }
   };
   try {
     const text = fs.readFileSync(file, 'utf8').trim();
@@ -139,17 +146,24 @@ export function saveConfig(next: StoredConfig): void {
   if (!protector && fs.existsSync(keyFile) && fs.readFileSync(keyFile, 'utf8').startsWith(SEALED_PREFIX)) {
     throw new Error('Saved API keys are sealed by the system keychain, which is not available right now. Nothing was changed.');
   }
-  cache = next;
   fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   const file = configFile();
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(mapKeys(next, encryptSecret), null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    const serialized = JSON.stringify(mapKeys(next, encryptSecret), null, 2);
+    fs.writeFileSync(tmp, serialized, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+    fs.chmodSync(file, 0o600);
+    cache = next;
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
 }
 
 export function resetConfigCache(): void {
   cache = null;
+  keyCache = null;
 }
 
 export function updateConfig(mutator: (cfg: StoredConfig) => void): StoredConfig {

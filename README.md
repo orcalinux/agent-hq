@@ -172,7 +172,7 @@ Agents keep what they learn **per project**, in plain JSON you can read, edit an
 
 | Area | What you get |
 | --- | --- |
-| **Workspace** | File explorer, multi-tab editor, integrated terminal with tabs, diff view, an **Agent commands** runner (allow-listed commands, no shell), agent logs, problems, and the orchestrator chat. Resizable panels, code and chat layouts. |
+| **Workspace** | Chat-first workspace with the orchestrator chat as the primary canvas and an on-demand right-hand workbench (file explorer, multi-tab editor, diff view, integrated terminal with tabs, allow-listed **Agent commands** runner, logs, problems, and agent changes), plus resizable panels and a `Code` layout toggle. |
 | **Orchestrator** | Ask, Plan and Build modes. Plans list tasks, assigned agents and models; you can edit, remove or reassign before approving. Runs execute in dependency waves, up to 3 tasks at once by default (configurable, or no limit) and never two at once for the same agent. Each task receives the current contents of the files attached to the request and of the workspace files its description names, so agents edit existing code instead of rewriting it. |
 | **Adaptive team** | Sovereign designs the team for the work, with no limit on agents or tasks, exact models and juniors with mentors; or restrict it to your own agents in Settings → Team building. |
 | **Agents** | Graph, Office and List views. The graph supports zoom, pan, dragging nodes and reset. The Office is a live floor plan with a glass HUD, minimap, daylight that fades to night, animated avatars and speech bubbles; monitors light up while an agent works. Change models, add agents, onboard juniors with an N+1 mentor you can change any time. |
@@ -220,7 +220,7 @@ npm run dev        # http://localhost:5173
 
 | Shortcut | Action |
 | --- | --- |
-| `Alt+1` to `Alt+4` | Workspace, Agents, Tasks, Reports |
+| `Alt+1` to `Alt+6` | Workspace, Agents, Tasks, Reports, Connections, Growth |
 | `Ctrl+K` | Command palette |
 | `+` `-` `0` and arrows | Zoom and pan on the agent canvas |
 

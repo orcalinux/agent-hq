@@ -10,15 +10,15 @@ export function createTrayPanel(options: { url: string; icon: NativeImage; state
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   const url = new URL('tray.html', options.url.endsWith('/') ? options.url : options.url + '/').href;
   const fromPanel = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) =>
-    event.sender === window?.webContents && event.senderFrame?.url === url;
+    !window?.isDestroyed() && event.sender === window?.webContents && event.senderFrame?.url === url;
 
   const hide = () => {
     wanted = false;
     clearTimeout(blurTimer);
-    window?.hide();
+    if (window && !window.isDestroyed()) window.hide();
   };
   const publish = () => {
-    if (!window?.isDestroyed() && window?.isVisible()) window.webContents.send('desktop:tray-state', options.state());
+    if (window && !window.isDestroyed() && window.isVisible()) window.webContents.send('desktop:tray-state', options.state());
   };
   const show = async (anchor?: Rectangle) => {
     wanted = true;
@@ -98,10 +98,10 @@ export function createTrayPanel(options: { url: string; icon: NativeImage; state
     show,
     hide,
     publish,
-    toggle: (anchor?: Rectangle) => wanted || window?.isVisible() ? hide() : void show(anchor),
+    toggle: (anchor?: Rectangle) => wanted || (window && !window.isDestroyed() && window.isVisible()) ? hide() : void show(anchor),
     destroy: () => {
       clearTimeout(blurTimer);
-      window?.destroy();
+      if (window && !window.isDestroyed()) window.destroy();
       ipcMain.removeHandler('desktop:tray-state');
       ipcMain.removeAllListeners('desktop:tray-action');
     },

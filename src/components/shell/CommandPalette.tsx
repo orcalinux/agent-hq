@@ -6,6 +6,7 @@ import { useConnectionsStore } from '@/store/useConnectionsStore';
 import { stopChat } from '@/engine/liveOrchestrator';
 import { api } from '@/api/client';
 import { cn } from '@/utils/cn';
+import { scrollItemIntoContainer } from '@/utils/scroll';
 import { Kbd } from '@/components/ui/primitives';
 import { openIntegratedTerminal, openWorkspaceBottomTab, toggleWorkspaceBottom, toggleWorkspaceExplorer } from '@/utils/terminalActions';
 import type { ViewMode } from '@/types';
@@ -41,7 +42,46 @@ function buildCommands(): Command[] {
     { id: 'sidebar', group: 'View', label: 'Toggle sidebar', run: () => layout().toggle('sidebarCollapsed') },
     { id: 'explorer', group: 'View', label: 'Toggle explorer', hint: 'Ctrl+B', run: inWorkspace(() => toggleWorkspaceExplorer()) },
     { id: 'bottom', group: 'View', label: 'Toggle bottom panel', hint: 'Ctrl+J', run: inWorkspace(() => toggleWorkspaceBottom()) },
-    { id: 'chat', group: 'View', label: 'Toggle orchestrator chat', hint: 'Ctrl+L', run: inWorkspace(() => layout().toggle('chatVisible')) },
+    {
+      id: 'code-panel',
+      group: 'View',
+      label: 'Toggle code panel',
+      run: inWorkspace(() => {
+        const l = layout();
+        if (l.workspaceLayout !== 'chat') {
+          l.set({ workspaceLayout: 'chat', workbenchOpen: true, workbenchExplorerVisible: true });
+          return;
+        }
+        if (l.workbenchOpen) {
+          l.set({ workbenchOpen: false });
+        } else if (ws().openTabs.length === 0 && !l.workbenchExplorerVisible && !l.workbenchBottomVisible) {
+          l.set({ workbenchOpen: true, workbenchExplorerVisible: true });
+        } else {
+          l.set({ workbenchOpen: true });
+        }
+      }),
+    },
+    {
+      id: 'chat',
+      group: 'View',
+      label: 'Focus orchestrator chat',
+      hint: 'Ctrl+L',
+      run: inWorkspace(() => {
+        const l = layout();
+        if (!l.chatVisible) l.set({ chatVisible: true });
+        requestAnimationFrame(() => {
+          const input = document.getElementById('orchestrator-input');
+          const cur = layout();
+          if (!input?.getClientRects().length) {
+            if (cur.workspaceLayout === 'chat' && cur.workbenchOpen) cur.set({ workbenchOpen: false });
+            else cur.set({ workspaceLayout: 'chat', chatVisible: true, workbenchOpen: false });
+            requestAnimationFrame(() => document.getElementById('orchestrator-input')?.focus());
+          } else {
+            input.focus();
+          }
+        });
+      }),
+    },
     { id: 'layout-chat', group: 'View', label: 'Layout: chat first (default)', run: inWorkspace(() => layout().set({ workspaceLayout: 'chat', chatVisible: true })) },
     { id: 'layout-code', group: 'View', label: 'Layout: classic IDE (code)', run: inWorkspace(() => layout().set({ workspaceLayout: 'code', chatVisible: true })) },
     { id: 'activity', group: 'View', label: 'Toggle activity monitor', run: () => layout().toggle('activityOpen') },
@@ -65,14 +105,37 @@ export function CommandPalette() {
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const dismiss = () => {
+    setOpen(false);
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prev?.isConnected) requestAnimationFrame(() => prev.focus());
+  };
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  }, [open]);
+    if (!open) return;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setQuery('');
+    setIndex(0);
+    const rafId = requestAnimationFrame(() => inputRef.current?.focus());
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
+        if (prev?.isConnected) requestAnimationFrame(() => prev.focus());
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey, true);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', onGlobalKey, true);
+    };
+  }, [open, setOpen]);
 
   const items = useMemo<Command[]>(() => {
     if (!open) return [];
@@ -97,13 +160,15 @@ export function CommandPalette() {
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => {
-    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+    const active = listRef.current?.querySelector<HTMLElement>('[data-active="true"]');
+    scrollItemIntoContainer(listRef.current, active);
   }, [index]);
 
   if (!open) return null;
 
   const run = (cmd: Command | undefined) => {
     if (!cmd) return;
+    previousFocusRef.current = null;
     setOpen(false);
     cmd.run();
   };
@@ -111,22 +176,26 @@ export function CommandPalette() {
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (items.length === 0) return;
       setIndex((i) => Math.min(items.length - 1, i + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      if (items.length === 0) return;
       setIndex((i) => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       run(items[index]);
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setOpen(false);
+      e.stopPropagation();
+      dismiss();
     }
   };
 
+  const activeOptionId = items[index] ? `palette-item-${index}` : undefined;
   let lastGroup = '';
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-overlay pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-overlay pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && dismiss()}>
       <div role="dialog" aria-modal="true" aria-label="Command palette" className="mx-4 w-full max-w-xl overflow-hidden rounded-lg border border-line-strong bg-surface shadow-xl" onKeyDown={onKeyDown}>
         <input
           ref={inputRef}
@@ -137,6 +206,7 @@ export function CommandPalette() {
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
+          aria-activedescendant={activeOptionId}
           className="h-11 w-full border-b border-line bg-transparent px-4 text-[14px] placeholder:text-fg-subtle focus:outline-none"
         />
         <div id="palette-list" role="listbox" ref={listRef} className="max-h-80 overflow-y-auto py-1">
@@ -148,6 +218,7 @@ export function CommandPalette() {
               <div key={cmd.id}>
                 {header ? <div className="px-4 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle">{cmd.group}</div> : null}
                 <div
+                  id={`palette-item-${i}`}
                   role="option"
                   aria-selected={i === index}
                   data-active={i === index}

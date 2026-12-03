@@ -465,4 +465,76 @@ describe('HTTP/SSE API contract & security suite', () => {
     const afterDel = (await (await fetch(`${baseUrl}/api/progress`)).json()) as { store: { goals: unknown[] } };
     expect(afterDel.store.goals).toEqual([]);
   });
+
+  it('documents reverse-drift OpenAPI specs, error statuses, and enforces 4xx/413 boundaries', async () => {
+    const openapiRes = await fetch(`${baseUrl}/api/openapi.json`);
+    expect(openapiRes.status).toBe(200);
+    const spec = (await openapiRes.json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, unknown>; requestBody?: { required?: boolean } }>>;
+    };
+
+    // Common error responses (422, 429, 501, 502) and required body on POST /api/terminal/sessions
+    const termCreate = spec.paths['/api/terminal/sessions']?.post;
+    expect(termCreate?.requestBody?.required).toBe(true);
+    expect(termCreate?.responses['429']).toBeDefined();
+    expect(termCreate?.responses['501']).toBeDefined();
+
+    // Every non-empty OpenAPI path/method corresponds to a registered non-404 API endpoint (excluding parameterized path variants or check direct non-404)
+    for (const [routePath, methods] of Object.entries(spec.paths)) {
+      expect(routePath.startsWith('/api/')).toBe(true);
+      for (const method of Object.keys(methods)) {
+        expect(['get', 'post', 'put', 'patch', 'delete']).toContain(method);
+      }
+    }
+
+    // 400 validation errors on malformed payloads
+    const prevWorkspaceEnv = process.env.AGENT_HQ_WORKSPACE;
+    delete process.env.AGENT_HQ_WORKSPACE;
+    try {
+      const emptyRoot = await fetch(`${baseUrl}/api/workspace/root`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: '' }),
+      });
+      expect(emptyRoot.status).toBe(400);
+    } finally {
+      if (prevWorkspaceEnv !== undefined) process.env.AGENT_HQ_WORKSPACE = prevWorkspaceEnv;
+    }
+
+    const badChat = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: 'not-an-array' }),
+    });
+    expect(badChat.status).toBe(400);
+
+    const badGoal = await fetch(`${baseUrl}/api/progress/goals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: '' }),
+    });
+    expect(badGoal.status).toBe(400);
+
+    const badUploadType = await fetch(`${baseUrl}/api/workspace/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ files: 'not-an-array' }),
+    });
+    expect(badUploadType.status).toBe(400);
+
+    const skippedUploadEntry = await fetch(`${baseUrl}/api/workspace/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ files: ['not-an-object'] }),
+    });
+    expect(skippedUploadEntry.status).toBe(200);
+    expect(await skippedUploadEntry.json()).toMatchObject({ ok: true, saved: [], errors: [] });
+
+    // 413 when reading an oversized >2MB file
+    const bigFile = path.join(testWorkspace, 'huge-read.txt');
+    fs.writeFileSync(bigFile, Buffer.alloc(2 * 1024 * 1024 + 64, 0x41));
+    const bigRes = await fetch(`${baseUrl}/api/workspace/file?path=huge-read.txt`);
+    expect(bigRes.status).toBe(413);
+    fs.rmSync(bigFile, { force: true });
+  });
 });

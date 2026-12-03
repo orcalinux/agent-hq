@@ -52,8 +52,13 @@ function applyThemeToAll() {
   for (const runtime of runtimes.values()) runtime.term.options.theme = theme;
 }
 
+let themeObserver: MutationObserver | null = null;
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
-  new MutationObserver(applyThemeToAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const g = globalThis as typeof globalThis & { __ahqTermThemeObserver?: MutationObserver };
+  g.__ahqTermThemeObserver?.disconnect();
+  themeObserver = new MutationObserver(applyThemeToAll);
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  g.__ahqTermThemeObserver = themeObserver;
 }
 
 function createRuntime(info: TerminalInfo): TerminalRuntime {
@@ -75,17 +80,18 @@ function createRuntime(info: TerminalInfo): TerminalRuntime {
   const host = document.createElement('div');
   host.className = 'agent-hq-terminal h-full w-full';
 
+  let disposed = false;
   let pending = '';
   let sending = false;
   const flush = async () => {
-    if (sending) return;
+    if (sending || disposed) return;
     sending = true;
-    while (pending) {
+    while (pending && !disposed) {
       const data = pending;
       pending = '';
       try {
         await api.terminalInput(info.id, data);
-      } catch (e) {
+      } catch {
         pending = '';
         break;
       }
@@ -94,15 +100,18 @@ function createRuntime(info: TerminalInfo): TerminalRuntime {
   };
   let replaying = false;
   term.onData((data) => {
-    if (replaying) return;
+    if (replaying || disposed) return;
     pending += data;
     void flush();
   });
 
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   term.onResize(({ cols, rows }) => {
+    if (disposed) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => void api.terminalResize(info.id, cols, rows).catch(() => undefined), 60);
+    resizeTimer = setTimeout(() => {
+      if (!disposed) void api.terminalResize(info.id, cols, rows).catch(() => undefined);
+    }, 60);
   });
 
   term.attachCustomKeyEventHandler((event) => {
@@ -127,36 +136,60 @@ function createRuntime(info: TerminalInfo): TerminalRuntime {
     const source = new EventSource(api.terminalStreamUrl(info.id));
     runtime.source = source;
     source.addEventListener('open', () => {
+      if (disposed) return;
       if (opened) term.reset();
       opened = true;
       runtime.connected = true;
       useTerminalStore.getState().touch();
     });
     source.addEventListener('replay', (event) => {
+      if (disposed) return;
       replaying = true;
       term.write(JSON.parse((event as MessageEvent).data) as string, () => {
         replaying = false;
       });
     });
     source.addEventListener('data', (event) => {
+      if (disposed) return;
       term.write(JSON.parse((event as MessageEvent).data) as string);
     });
     source.addEventListener('exit', (event) => {
-      const code = Number((event as MessageEvent).data.replace(/"/g, ''));
-      useTerminalStore.getState().markExited(info.id, Number.isFinite(code) ? code : null);
+      if (disposed) return;
+      const raw = String((event as MessageEvent).data ?? '').replace(/"/g, '').trim();
+      const parsed = raw === '' || raw === 'null' ? null : Number(raw);
+      useTerminalStore.getState().markExited(info.id, parsed !== null && Number.isFinite(parsed) ? parsed : null);
+      runtime.connected = false;
+      source.close();
+      if (runtime.source === source) runtime.source = null;
     });
-    source.addEventListener('closed', () => source.close());
+    source.addEventListener('closed', () => {
+      source.close();
+      if (runtime.source === source) runtime.source = null;
+      if (!disposed) {
+        runtimes.delete(info.id);
+        runtime.dispose();
+        useTerminalStore.getState().removeSessionLocal(info.id);
+      }
+    });
     source.addEventListener('error', () => {
       runtime.connected = false;
-      if (source.readyState === EventSource.CLOSED) useTerminalStore.getState().markExited(info.id, null);
+      if (disposed) return;
+      if (source.readyState === EventSource.CLOSED) {
+        const cur = useTerminalStore.getState().sessions.find((s) => s.id === info.id);
+        if (!cur?.exited) useTerminalStore.getState().markExited(info.id, null);
+      }
       useTerminalStore.getState().touch();
     });
   };
   connect();
 
   runtime.dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    pending = '';
     clearTimeout(resizeTimer);
     runtime.source?.close();
+    runtime.source = null;
     term.dispose();
     host.remove();
   };
@@ -169,13 +202,17 @@ interface TerminalState {
   error: string | null;
   creating: boolean;
   version: number;
+  pendingFocusAt: number | null;
   touch: () => void;
+  requestFocus: () => void;
+  consumeFocus: () => boolean;
   sync: () => Promise<void>;
   create: () => Promise<string | null>;
   close: (id: string) => Promise<void>;
   restart: (id: string) => Promise<void>;
   select: (id: string) => void;
   markExited: (id: string, code: number | null) => void;
+  removeSessionLocal: (id: string) => void;
 }
 
 function currentSize(): { cols: number; rows: number } {
@@ -183,24 +220,42 @@ function currentSize(): { cols: number; rows: number } {
   return { cols: active?.term.cols ?? 100, rows: active?.term.rows ?? 14 };
 }
 
+let terminalMutationEpoch = 0;
+const closingTerminalIds = new Set<string>();
+
 export const useTerminalStore = create<TerminalState>((set, get) => ({
   sessions: [],
   activeId: null,
   error: null,
   creating: false,
   version: 0,
+  pendingFocusAt: null,
   touch: () => set((s) => ({ version: s.version + 1 })),
+  requestFocus: () => set({ pendingFocusAt: Date.now() }),
+  consumeFocus: () => {
+    const at = get().pendingFocusAt;
+    if (!at) return false;
+    set({ pendingFocusAt: null });
+    return Date.now() - at < 15_000;
+  },
   sync: async () => {
+    const startEpoch = terminalMutationEpoch;
     try {
       const { sessions } = await api.terminalSessions();
-      for (const info of sessions) if (!runtimes.has(info.id)) runtimes.set(info.id, createRuntime(info));
+      if (startEpoch !== terminalMutationEpoch) return;
+      const filtered = sessions.filter((info) => !closingTerminalIds.has(info.id));
+      for (const info of filtered) if (!runtimes.has(info.id)) runtimes.set(info.id, createRuntime(info));
       for (const id of [...runtimes.keys()]) {
-        if (!sessions.some((info) => info.id === id)) {
+        if (!filtered.some((info) => info.id === id)) {
           runtimes.get(id)?.dispose();
           runtimes.delete(id);
         }
       }
-      set((s) => ({ sessions, error: null, activeId: sessions.some((i) => i.id === s.activeId) ? s.activeId : (sessions[0]?.id ?? null) }));
+      set((s) => ({
+        sessions: filtered,
+        error: null,
+        activeId: filtered.some((i) => i.id === s.activeId) ? s.activeId : (filtered[0]?.id ?? null),
+      }));
     } catch (err) {
       set({ error: (err as Error).message });
     }
@@ -208,9 +263,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   create: async () => {
     if (get().creating) return null;
     set({ creating: true, error: null });
+    terminalMutationEpoch += 1;
     try {
       const size = currentSize();
       const { session } = await api.createTerminal(size.cols, size.rows);
+      terminalMutationEpoch += 1;
       runtimes.set(session.id, createRuntime(session));
       set((s) => ({ sessions: [...s.sessions, session], activeId: session.id, creating: false }));
       return session.id;
@@ -220,19 +277,23 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     }
   },
   close: async (id) => {
+    closingTerminalIds.add(id);
+    terminalMutationEpoch += 1;
     runtimes.get(id)?.dispose();
     runtimes.delete(id);
-    try {
-      await api.closeTerminal(id);
-    } catch {
-      /* already gone */
-    }
     set((s) => {
       const sessions = s.sessions.filter((info) => info.id !== id);
       const index = s.sessions.findIndex((info) => info.id === id);
       const activeId = s.activeId === id ? (sessions[Math.min(index, sessions.length - 1)]?.id ?? null) : s.activeId;
       return { sessions, activeId };
     });
+    try {
+      await api.closeTerminal(id);
+    } catch {
+      /* already gone */
+    } finally {
+      closingTerminalIds.delete(id);
+    }
   },
   restart: async (id) => {
     await get().close(id);
@@ -241,4 +302,11 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   select: (id) => set({ activeId: id }),
   markExited: (id, code) =>
     set((s) => ({ sessions: s.sessions.map((info) => (info.id === id ? { ...info, exited: true, exitCode: code } : info)) })),
+  removeSessionLocal: (id) =>
+    set((s) => {
+      const sessions = s.sessions.filter((info) => info.id !== id);
+      const index = s.sessions.findIndex((info) => info.id === id);
+      const activeId = s.activeId === id ? (sessions[Math.min(index, sessions.length - 1)]?.id ?? null) : s.activeId;
+      return { sessions, activeId };
+    }),
 }));

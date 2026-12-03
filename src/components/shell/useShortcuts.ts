@@ -9,7 +9,7 @@ const ALT_VIEWS: Record<string, ViewMode> = { '1': 'workspace', '2': 'agents', '
 
 export const SHORTCUTS: Array<{ keys: string; action: string }> = [
   { keys: 'Ctrl/Cmd+K', action: 'Command palette' },
-  { keys: 'Alt+1…5', action: 'Workspace, Agents, Tasks, Reports, Connections' },
+  { keys: 'Alt+1…6', action: 'Workspace, Agents, Tasks, Reports, Connections, Growth' },
   { keys: 'Ctrl/Cmd+,', action: 'Settings' },
   { keys: 'Ctrl/Cmd+B', action: 'Toggle explorer' },
   { keys: 'Ctrl/Cmd+J', action: 'Toggle bottom panel' },
@@ -52,14 +52,19 @@ export function useShortcuts() {
         toggleWorkspaceBottom();
       } else if (mod && key === 'l') {
         e.preventDefault();
-        agent.setActiveView('workspace');
+        if (agent.activeView !== 'workspace') agent.setActiveView('workspace');
         if (!layout.chatVisible) layout.toggle('chatVisible');
-        if (layout.workspaceLayout === 'chat' && layout.workbenchOpen && !document.getElementById('orchestrator-input')?.getClientRects().length) {
-          layout.set({ workbenchOpen: false });
-        } else if (!document.getElementById('orchestrator-input')?.getClientRects().length) {
-          layout.set({ workspaceLayout: 'chat', workbenchOpen: false });
-        }
-        requestAnimationFrame(() => document.getElementById('orchestrator-input')?.focus());
+        requestAnimationFrame(() => {
+          const input = document.getElementById('orchestrator-input');
+          const cur = useLayoutStore.getState();
+          if (!input?.getClientRects().length) {
+            if (cur.workspaceLayout === 'chat' && cur.workbenchOpen) cur.set({ workbenchOpen: false });
+            else cur.set({ workspaceLayout: 'chat', chatVisible: true, workbenchOpen: false });
+            requestAnimationFrame(() => document.getElementById('orchestrator-input')?.focus());
+          } else {
+            input.focus();
+          }
+        });
       } else if (mod && key === 's') {
         const ws = useWorkspaceStore.getState();
         if (agent.activeView === 'workspace' && ws.activePath) {

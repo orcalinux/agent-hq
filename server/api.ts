@@ -13,7 +13,7 @@ import {
   updateConfig,
 } from './config';
 import { ALLOWED_COMMANDS, executionTimeoutMs, isLoopbackRequest, parseAllowedCommand, resolveInside } from './security';
-import { projectCommand, resolveSpawnTarget } from './execution';
+import { executableEnv, projectCommand, resolveSpawnTarget } from './execution';
 import { endpointFromHost, providerFetch, validateEndpoint } from './network';
 import { TerminalError, closeTerminal, createTerminal, listTerminals, resizeTerminal, streamTerminal, writeTerminal } from './pty';
 import {
@@ -226,11 +226,13 @@ const routes: Record<string, Handler> = {
 
   'PUT /api/runs/journal': async (req, res) => {
     const body = await readJson(req);
-    if (!body.mission || typeof body.mission !== 'object') throw new HttpError(400, 'A mission is required.');
+    if (!body.mission || typeof body.mission !== 'object' || Array.isArray(body.mission)) throw new HttpError(400, 'A mission object is required.');
     try {
       saveJournal(getWorkspaceRoot(), body.mission);
     } catch (err) {
-      throw new HttpError(413, (err as Error).message);
+      const msg = (err as Error).message;
+      if (/too large/i.test(msg)) throw new HttpError(413, msg);
+      throw err;
     }
     send(res, 200, { ok: true });
   },
@@ -247,6 +249,10 @@ const routes: Record<string, Handler> = {
 
   'POST /api/progress/goals': async (req, res) => {
     const body = await readJson(req);
+    if (typeof body.title !== 'string' || !body.title.trim()) throw new HttpError(400, 'A goal title is required.');
+    if (body.items !== undefined && (!Array.isArray(body.items) || !body.items.every((item) => item && typeof item === 'object' && !Array.isArray(item)))) {
+      throw new HttpError(400, 'Goal items must be an array of objects.');
+    }
     const out = upsertGoal(getWorkspaceRoot(), body as unknown as UpsertGoalInput);
     send(res, 200, { ok: true, ...out });
   },
@@ -266,6 +272,7 @@ const routes: Record<string, Handler> = {
 
   'POST /api/progress/checkpoint': async (req, res) => {
     const body = await readJson(req);
+    if (typeof body.summary !== 'string' || !body.summary.trim()) throw new HttpError(400, 'Checkpoint summary is required.');
     const out = addCheckpoint(getWorkspaceRoot(), body as unknown as AddCheckpointInput);
     send(res, 200, { ok: true, ...out });
   },
@@ -346,7 +353,11 @@ const routes: Record<string, Handler> = {
     if (!isLoopbackRequest(req)) throw new HttpError(403, 'Desktop access is available only on this computer.');
     const body = await readJson(req);
     if (body.access !== 'off' && body.access !== 'read' && body.access !== 'control') throw new HttpError(400, 'Choose off, read or control.');
-    send(res, 200, await setComputerAccess(body.access));
+    try {
+      send(res, 200, await setComputerAccess(body.access));
+    } catch (err) {
+      throw new HttpError(409, (err as Error).message);
+    }
   },
 
   'GET /api/computer/tools': async (req, res) => {
@@ -360,7 +371,14 @@ const routes: Record<string, Handler> = {
     if (typeof body.name !== 'string') throw new HttpError(400, 'Choose a computer tool.');
     const controller = new AbortController();
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-    send(res, 200, { result: await callComputer(body.name, body.arguments, controller.signal) });
+    try {
+      send(res, 200, { result: await callComputer(body.name, body.arguments, controller.signal) });
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (/not allowed|access is off/i.test(msg)) throw new HttpError(403, msg);
+      if (/must be|Unsupported|needs |element_token/i.test(msg)) throw new HttpError(400, msg);
+      throw new HttpError(409, msg);
+    }
   },
 
   'GET /api/workers/settings': async (_req, res) => {
@@ -378,10 +396,18 @@ const routes: Record<string, Handler> = {
   'POST /api/workers/stage': async (req, res) => {
     const body = await readJson(req);
     if (typeof body.runId !== 'string' || typeof body.taskId !== 'string' || typeof body.attempt !== 'number'
-      || !Array.isArray(body.files) || !body.files.every((file) => file && typeof file.path === 'string' && typeof file.content === 'string')) {
+      || !Array.isArray(body.files) || !body.files.every((file) => file && typeof file === 'object' && !Array.isArray(file) && typeof file.path === 'string' && typeof file.content === 'string')) {
       throw new HttpError(400, 'A run, task, attempt and file contents are required.');
     }
-    send(res, 200, await stageTaskWorkspace(getWorkspaceRoot(), body.runId, body.taskId, body.attempt, body.files));
+    try {
+      send(res, 200, await stageTaskWorkspace(getWorkspaceRoot(), body.runId, body.taskId, body.attempt, body.files));
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (/Git metadata|inside their worktree|outside the project/i.test(msg)) throw new HttpError(403, msg);
+      if (/already has a preserved worktree/i.test(msg)) throw new HttpError(409, msg);
+      if (/exceeds the 32 MB/i.test(msg)) throw new HttpError(413, msg);
+      throw new HttpError(400, msg);
+    }
   },
 
   'POST /api/workers/verify': async (req, res) => {
@@ -389,7 +415,13 @@ const routes: Record<string, Handler> = {
     if (typeof body.worktreePath !== 'string' || typeof body.command !== 'string') {
       throw new HttpError(400, 'A worktree path and verification command are required.');
     }
-    send(res, 200, await verifyTaskWorkspace(getWorkspaceRoot(), body.worktreePath, body.command, body.timeoutMs));
+    try {
+      send(res, 200, await verifyTaskWorkspace(getWorkspaceRoot(), body.worktreePath, body.command, body.timeoutMs));
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (/isolated worker directory/i.test(msg)) throw new HttpError(403, msg);
+      throw new HttpError(400, msg);
+    }
   },
 
   'GET /api/magpie/quotas': async (_req, res) => {
@@ -404,6 +436,7 @@ const routes: Record<string, Handler> = {
     const body = await readJson(req);
     const list = Array.isArray(body.groups) ? body.groups : [];
     const groups: ManagedGroup[] = list.flatMap((g) => {
+      if (!g || typeof g !== 'object' || Array.isArray(g)) return [];
       const raw = g as Record<string, unknown>;
       const id = String(raw.id ?? '');
       const routing = String(raw.routing ?? 'usage') as GroupRouting;
@@ -616,7 +649,9 @@ const routes: Record<string, Handler> = {
     const messages = Array.isArray(body.messages) ? (body.messages as ChatMessage[]) : [];
     if (!messages.length) throw new HttpError(400, 'No messages.');
     for (const m of messages) {
-      if ((m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') throw new HttpError(400, 'Invalid message.');
+      if (!m || typeof m !== 'object' || Array.isArray(m) || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') {
+        throw new HttpError(400, 'Invalid message.');
+      }
     }
     const { conn, model } = resolveModelRef(ref);
     const cwd = getWorkspaceRoot();
@@ -680,8 +715,12 @@ const routes: Record<string, Handler> = {
 
   'POST /api/memory/lessons': async (req, res) => {
     const body = await readJson(req);
-    const inputs = Array.isArray(body.lessons) ? (body.lessons as LessonInput[]) : [];
-    if (!inputs.length) throw new HttpError(400, 'No lessons to save.');
+    const rawInputs = Array.isArray(body.lessons) ? body.lessons : null;
+    if (!rawInputs || !rawInputs.length) throw new HttpError(400, 'No lessons to save.');
+    if (!rawInputs.every((l) => l && typeof l === 'object' && !Array.isArray(l))) {
+      throw new HttpError(400, 'Each lesson must be an object.');
+    }
+    const inputs = rawInputs as LessonInput[];
     send(res, 200, { ok: true, ...addLessons(getWorkspaceRoot(), inputs) });
   },
 
@@ -701,10 +740,12 @@ const routes: Record<string, Handler> = {
     const body = await readJson(req);
     const root = getWorkspaceRoot();
     const query = String(body.query || '').slice(0, 4000);
-    const candidates = lessonsFor(loadLessons(root), typeof body.agentId === 'string' && body.agentId ? body.agentId : undefined);
+    const all = loadLessons(root);
+    const agentId = typeof body.agentId === 'string' && body.agentId ? body.agentId : undefined;
+    const candidates = lessonsFor(all, agentId);
     const { embedder } = await currentEmbedder();
     const limit = Math.min(Math.max(Number(body.limit) || 8, 1), 50);
-    send(res, 200, { ok: true, ...(await searchLessons(root, candidates, query, embedder, limit)) });
+    send(res, 200, { ok: true, ...(await searchLessons(root, candidates, query, embedder, limit, new Set(all.map((l) => l.id)))) });
   },
 
   'POST /api/memory/context': async (req, res) => {
@@ -780,7 +821,9 @@ const routes: Record<string, Handler> = {
   'POST /api/workspace/root': async (req, res) => {
     if (process.env.AGENT_HQ_WORKSPACE) throw new HttpError(409, 'The workspace is fixed by the AGENT_HQ_WORKSPACE environment variable.');
     const body = await readJson(req);
-    const target = path.resolve(expandHome(String(body.path || '')));
+    const rawPath = typeof body.path === 'string' ? body.path.trim() : '';
+    if (!rawPath) throw new HttpError(400, 'Workspace path is required.');
+    const target = path.resolve(expandHome(rawPath));
     if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) throw new HttpError(400, `Folder not found: ${target}`);
     rememberWorkspace(target);
     send(res, 200, { ok: true, root: target, name: path.basename(target) });
@@ -869,7 +912,8 @@ const routes: Record<string, Handler> = {
     try {
       send(res, 200, { ok: true, path: rel, exists: true, ...readFile(getWorkspaceRoot(), rel) });
     } catch (err) {
-      throw new HttpError(404, (err as Error).message);
+      const msg = (err as Error).message;
+      throw new HttpError(/too large/i.test(msg) ? 413 : 404, msg);
     }
   },
 
@@ -897,11 +941,12 @@ const routes: Record<string, Handler> = {
 
   'POST /api/workspace/upload': async (req, res) => {
     const body = await readJson(req);
-    const files = Array.isArray(body.files) ? (body.files as Array<{ path?: string; content?: string }>) : [];
+    if (!Array.isArray(body.files)) throw new HttpError(400, 'files array is required.');
+    const files = body.files as Array<{ path?: string; content?: string }>;
     const saved: string[] = [];
     const errors: string[] = [];
     for (const f of files) {
-      if (typeof f.path !== 'string' || typeof f.content !== 'string') continue;
+      if (!f || typeof f !== 'object' || Array.isArray(f) || typeof f.path !== 'string' || typeof f.content !== 'string') continue;
       try {
         writeFile(getWorkspaceRoot(), f.path, f.content, { overwrite: Boolean(body.overwrite) });
         saved.push(f.path);
@@ -934,7 +979,8 @@ const routes: Record<string, Handler> = {
     const root = getWorkspaceRoot();
     const execution = projectCommand(parsed.program!, root, { ...process.env, FORCE_COLOR: '0', CI: '1' });
     const target = resolveSpawnTarget(execution.program, parsed.args!, execution.env);
-    const child = spawn(target.program, target.args, { cwd: root, env: execution.env, shell: false });
+    const spawnEnv = executableEnv(target.program, execution.env);
+    const child = spawn(target.program, target.args, { cwd: root, env: spawnEnv, shell: false });
     let stdout = '';
     let stderr = '';
     const limit = 512 * 1024;
@@ -947,11 +993,12 @@ const routes: Record<string, Handler> = {
     });
     child.on('error', (err) => {
       clearTimeout(timer);
+      if (res.writableEnded || res.headersSent) return;
       send(res, 200, { ok: false, command, stdout, stderr: err.message, exitCode: null, durationMs: Date.now() - start });
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      if (res.writableEnded) return;
+      if (res.writableEnded || res.headersSent) return;
       send(res, 200, {
         ok: code === 0,
         command,
@@ -977,7 +1024,13 @@ async function readTerminalJson(req: IncomingMessage) {
 
 export function createApiMiddleware() {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    const url = new URL(req.url || '/', 'http://localhost');
+    let url: URL;
+    try {
+      url = new URL(req.url || '/', 'http://localhost');
+    } catch {
+      send(res, 400, { ok: false, error: 'Malformed request URL.' });
+      return;
+    }
     if (!url.pathname.startsWith('/api/')) return next();
     if (!isLoopbackRequest(req)) {
       send(res, 403, { ok: false, error: 'The Agent HQ API only accepts requests from this machine.' });

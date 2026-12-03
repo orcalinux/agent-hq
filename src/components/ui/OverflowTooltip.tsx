@@ -91,6 +91,10 @@ export function OverflowTooltipHost() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && s.anchor) hideNow();
     };
+    const onScrollOrWheel = (e: Event) => {
+      if (e.target instanceof Node && tipRef.current?.contains(e.target)) return;
+      hideNow();
+    };
     const onLeaveWindow = (e: PointerEvent) => {
       if (!e.relatedTarget) scheduleHide();
     };
@@ -101,8 +105,8 @@ export function OverflowTooltipHost() {
     document.addEventListener('focusout', scheduleHide, true);
     document.addEventListener('pointerdown', hideNow, true);
     document.addEventListener('keydown', onKey, true);
-    document.addEventListener('wheel', hideNow, { capture: true, passive: true });
-    window.addEventListener('scroll', hideNow, true);
+    document.addEventListener('wheel', onScrollOrWheel, { capture: true, passive: true });
+    window.addEventListener('scroll', onScrollOrWheel, true);
     window.addEventListener('resize', hideNow);
     window.addEventListener('blur', hideNow);
     return () => {
@@ -113,8 +117,8 @@ export function OverflowTooltipHost() {
       document.removeEventListener('focusout', scheduleHide, true);
       document.removeEventListener('pointerdown', hideNow, true);
       document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('wheel', hideNow, true);
-      window.removeEventListener('scroll', hideNow, true);
+      document.removeEventListener('wheel', onScrollOrWheel, true);
+      window.removeEventListener('scroll', onScrollOrWheel, true);
       window.removeEventListener('resize', hideNow);
       window.removeEventListener('blur', hideNow);
     };

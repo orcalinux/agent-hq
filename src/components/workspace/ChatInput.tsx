@@ -6,6 +6,7 @@ import { listAvailableModels, useConnectionsStore } from '@/store/useConnections
 import { Kbd } from '@/components/ui/primitives';
 import { applyCompletion, chatSuggestions, completionToken, type ChatSuggestion } from '@/utils/chatCompletion';
 import { cn } from '@/utils/cn';
+import { scrollItemIntoContainer } from '@/utils/scroll';
 
 interface ChatInputProps {
   value: string;
@@ -95,7 +96,8 @@ export function ChatInput({ value, onChange, onSend, placeholder }: ChatInputPro
 
   useEffect(() => {
     if (!open) return;
-    optionListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    const item = optionListRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    scrollItemIntoContainer(optionListRef.current, item);
   }, [open, selected, suggestions]);
 
   useEffect(() => {

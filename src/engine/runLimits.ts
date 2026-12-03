@@ -54,7 +54,12 @@ export function normalizeLimits(value: Partial<RunLimits> | undefined): RunLimit
   };
 }
 
-export function readLimits(limits: RunLimits, usage: RunUsage): LimitReading[] {
+export interface LimitCheckOptions {
+  agentId?: string;
+  skipCalls?: boolean;
+}
+
+export function readLimits(limits: RunLimits, usage: RunUsage, opts?: LimitCheckOptions): LimitReading[] {
   const out: LimitReading[] = [];
   const push = (kind: LimitKind, used: number, limit: number | null, agentId?: string) => {
     if (limit !== null) out.push({ kind, used, limit, ratio: used / limit, agentId });
@@ -62,22 +67,32 @@ export function readLimits(limits: RunLimits, usage: RunUsage): LimitReading[] {
   push('cost', usage.costUSD, limits.maxCostUSD);
   push('tokens', usage.tokens, limits.maxTokens);
   push('time', usage.elapsedMs / 60_000, limits.maxMinutes);
-  if (limits.maxCallsPerAgent !== null) {
-    let busiest: [string, number] | null = null;
-    for (const entry of Object.entries(usage.callsByAgent)) if (!busiest || entry[1] > busiest[1]) busiest = entry;
-    if (busiest) push('calls', busiest[1], limits.maxCallsPerAgent, busiest[0]);
+  if (limits.maxCallsPerAgent !== null && !opts?.skipCalls) {
+    if (opts?.agentId) {
+      const used = usage.callsByAgent[opts.agentId] ?? 0;
+      if (used > 0) push('calls', used, limits.maxCallsPerAgent, opts.agentId);
+    } else {
+      let busiest: [string, number] | null = null;
+      for (const entry of Object.entries(usage.callsByAgent)) if (!busiest || entry[1] > busiest[1]) busiest = entry;
+      if (busiest) push('calls', busiest[1], limits.maxCallsPerAgent, busiest[0]);
+    }
   }
   if (limits.maxCostPerAgentUSD !== null) {
-    let costliest: [string, number] | null = null;
-    for (const entry of Object.entries(usage.costByAgent ?? {})) if (!costliest || entry[1] > costliest[1]) costliest = entry;
-    if (costliest) push('agentCost', costliest[1], limits.maxCostPerAgentUSD, costliest[0]);
+    if (opts?.agentId) {
+      const used = usage.costByAgent?.[opts.agentId] ?? 0;
+      if (used > 0) push('agentCost', used, limits.maxCostPerAgentUSD, opts.agentId);
+    } else {
+      let costliest: [string, number] | null = null;
+      for (const entry of Object.entries(usage.costByAgent ?? {})) if (!costliest || entry[1] > costliest[1]) costliest = entry;
+      if (costliest) push('agentCost', costliest[1], limits.maxCostPerAgentUSD, costliest[0]);
+    }
   }
   return out;
 }
 
 /** `stop` is set once any limit is reached; `warnings` lists limits at or above 80% that are not yet reached. */
-export function checkLimits(limits: RunLimits, usage: RunUsage): LimitCheck {
-  const readings = readLimits(limits, usage);
+export function checkLimits(limits: RunLimits, usage: RunUsage, opts?: LimitCheckOptions): LimitCheck {
+  const readings = readLimits(limits, usage, opts);
   const stop = readings.find((r) => r.ratio >= 1) ?? null;
   return { stop, warnings: readings.filter((r) => r.ratio >= WARN_RATIO && r.ratio < 1) };
 }

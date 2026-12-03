@@ -151,11 +151,13 @@ test('capture the demo video stills', async ({ page }) => {
   }));
 
   await page.goto('/');
+  await page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' }).click();
   const terminalInput = page.locator('[data-testid="integrated-terminal"] .xterm-helper-textarea');
   await terminalInput.focus();
   await page.keyboard.type("export PS1='\\[\\e[36m\\]demo-app\\[\\e[0m\\] $ '; clear");
   await page.keyboard.press('Enter');
   await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Close code panel' }).click();
   const nav = page.getByRole('navigation', { name: 'Primary' });
   const go = async (view: string) => {
     await nav.getByRole('button', { name: view, exact: true }).click();

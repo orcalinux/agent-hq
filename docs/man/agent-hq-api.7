@@ -1,4 +1,4 @@
-.TH AGENT-HQ-API 7 "2026-12-02" "Agent HQ 0.26.1" "Miscellaneous"
+.TH AGENT-HQ-API 7 "2026-12-03" "Agent HQ 0.27.0" "Miscellaneous"
 .SH NAME
 agent-hq-api \- local HTTP and Server-Sent Events (SSE) API for building tools on top of Agent HQ
 .SH DESCRIPTION
@@ -29,7 +29,7 @@ with
 .B { "ok": true, ... }
 on success or
 .B { "ok": false, "error": "..." }
-with HTTP 400, 403, 404, 409, 413, 415, or 500 on error.
+with HTTP 400, 403, 404, 409, 413, 415, 422, 429, 500, 501, or 502 on error.
 .IP \(bu 2
 .B Server-Sent Events (SSE):
 Streaming routes

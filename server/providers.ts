@@ -272,14 +272,19 @@ function extraBinDirs(): string[] {
 export function findOnPath(binary: string): string | undefined {
   if (!binary) return undefined;
   const dirs = (process.env.PATH || '').split(path.delimiter);
+  const exts = process.platform === 'win32' && !path.extname(binary)
+    ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+    : [''];
   for (const dir of [...dirs, ...extraBinDirs()]) {
     if (!dir) continue;
-    const candidate = path.join(dir, binary);
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      if (fs.statSync(candidate).isFile()) return candidate;
-    } catch {
-      // not here
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${binary}${ext}`);
+      try {
+        fs.accessSync(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        // not here
+      }
     }
   }
   return undefined;
@@ -380,17 +385,30 @@ async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<stri
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf('\n')) >= 0) {
-      yield buffer.slice(0, idx).replace(/\r$/, '');
-      buffer = buffer.slice(idx + 1);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf('\n')) >= 0) {
+        yield buffer.slice(0, idx).replace(/\r$/, '');
+        buffer = buffer.slice(idx + 1);
+      }
+    }
+    if (buffer.trim()) yield buffer;
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore cancel errors on closing streams */
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ignore */
     }
   }
-  if (buffer.trim()) yield buffer;
 }
 
 async function* readSseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -617,16 +635,24 @@ function runCliStreaming(
   timeoutMs = 10 * 60_000
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
     const child = spawn(binary, args, { cwd, env: envFor(binary), stdio: ['pipe', 'pipe', 'pipe'], shell: false });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
     const onAbort = () => child.kill('SIGTERM');
     signal.addEventListener('abort', onAbort, { once: true });
+    child.stdin.on('error', () => undefined);
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (err) => {
       clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
       reject(err);
     });
     child.on('close', (code) => {

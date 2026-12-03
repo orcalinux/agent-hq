@@ -49,7 +49,7 @@ function CodeView({ path }: { path: string }) {
 
   return (
     <div className="relative min-h-0 flex-1 overflow-auto bg-surface">
-      <div className="relative flex min-w-full" style={{ height: lineCount * LINE_HEIGHT + 24, width: `calc(${widest + 4}ch + ${gutterWidth}px)` }}>
+      <div className="relative flex min-w-full" style={{ height: lineCount * LINE_HEIGHT + 24, minHeight: '100%', width: `calc(${widest + 4}ch + ${gutterWidth}px)` }}>
         <div aria-hidden className={cn('sticky left-0 z-10 select-none border-r border-line bg-surface pr-2 pt-3 text-right text-fg-subtle', font)} style={{ width: gutterWidth, lineHeight: `${LINE_HEIGHT}px` }}>
           {Array.from({ length: lineCount }, (_, i) => <div key={i}>{i + 1}</div>)}
         </div>
@@ -96,13 +96,13 @@ function DiffView({ path }: { path: string }) {
 
   return (
     <div className="min-h-0 flex-1 overflow-auto bg-surface">
-      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1 text-[11.5px] text-fg-muted">
+      <div className="sticky left-0 top-0 z-10 flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-1 text-[11.5px] text-fg-muted">
         <span>{proposed ? `Saved file ↔ ${proposed.label}` : 'Saved file ↔ editor (unsaved changes)'}</span>
         <span className="text-success">+{stats.additions}</span>
         <span className="text-danger">−{stats.deletions}</span>
       </div>
       {!changed ? <EmptyState title="No differences">{proposed ? 'The proposed content matches the file on disk.' : 'The editor matches the file on disk.'}</EmptyState> : null}
-      <div className="font-mono text-[12px]" style={{ lineHeight: `${LINE_HEIGHT}px` }}>
+      <div className="w-max min-w-full font-mono text-[12px]" style={{ lineHeight: `${LINE_HEIGHT}px` }}>
         {lines.map((line, i) => (
           <div key={i} className={cn('flex whitespace-pre', line.type === 'add' && 'bg-success-soft', line.type === 'del' && 'bg-danger-soft', line.type === 'hunk' && 'bg-surface-2 text-fg-subtle')}>
             <span className="w-10 shrink-0 select-none pr-2 text-right text-fg-subtle">{line.oldLineNumber ?? ''}</span>
@@ -139,44 +139,46 @@ export function EditorPane() {
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div role="tablist" aria-label="Open files" className="ahq-tabs flex h-10 shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5">
-        {openTabs.map((p) => {
-          const active = p === activePath;
-          const unsaved = isDirty(buffers[p]);
-          const name = p.split('/').pop() ?? p;
-          return (
-            <div
-              key={p}
-              className={cn(
-                'ahq-tab group relative flex h-8 shrink-0 items-center gap-2 rounded-t-lg border border-b-0 pl-2.5 pr-1 text-[12.5px] transition-[background-color,color,border-color] duration-200',
-                active ? 'border-line bg-canvas text-fg' : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
-              )}
-            >
-              <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full transition-colors', fileDot(name))} />
-              <button type="button" role="tab" aria-selected={active} onClick={() => setActive(p)} className="max-w-44 truncate outline-none" title={p}>
-                {name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Close ${p}`}
-                title={unsaved ? 'Unsaved changes. Close' : 'Close'}
-                onClick={() => closeTab(p)}
-                className="relative flex h-5 w-5 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-surface-3 hover:text-fg"
+      {openTabs.length > 0 ? (
+        <div role="tablist" aria-label="Open files" className="ahq-tabs flex h-10 shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {openTabs.map((p) => {
+            const active = p === activePath;
+            const unsaved = isDirty(buffers[p]);
+            const name = p.split('/').pop() ?? p;
+            return (
+              <div
+                key={p}
+                className={cn(
+                  'ahq-tab group relative flex h-8 shrink-0 items-center gap-2 rounded-t-lg border border-b-0 pl-2.5 pr-1 text-[12.5px] transition-[background-color,color,border-color] duration-200',
+                  active ? 'border-line bg-canvas text-fg' : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
+                )}
               >
-                <span aria-label={unsaved ? 'unsaved changes' : undefined} className={cn('absolute h-1.5 w-1.5 rounded-full bg-accent transition-all duration-150', unsaved ? 'scale-100 opacity-100 group-hover:scale-0 group-hover:opacity-0' : 'scale-0 opacity-0')} />
-                <X className={cn('h-3 w-3 transition-all duration-150', unsaved ? 'scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100' : active ? 'opacity-70' : 'opacity-0 group-hover:opacity-70')} />
-              </button>
-              <span aria-hidden className={cn('absolute inset-x-2 -bottom-px h-0.5 origin-center rounded-full bg-gradient-to-r from-accent to-accent-2 transition-transform duration-300 [transition-timing-function:cubic-bezier(.32,.72,0,1)]', active ? 'scale-x-100' : 'scale-x-0')} />
-            </div>
-          );
-        })}
-      </div>
+                <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full transition-colors', fileDot(name))} />
+                <button type="button" role="tab" aria-selected={active} onClick={() => setActive(p)} className="max-w-44 truncate outline-none" title={p}>
+                  {name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Close ${p}`}
+                  title={unsaved ? 'Unsaved changes. Close' : 'Close'}
+                  onClick={() => closeTab(p)}
+                  className="relative flex h-5 w-5 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-surface-3 hover:text-fg"
+                >
+                  <span aria-label={unsaved ? 'unsaved changes' : undefined} className={cn('absolute h-1.5 w-1.5 rounded-full bg-accent transition-all duration-150', unsaved ? 'scale-100 opacity-100 group-hover:scale-0 group-hover:opacity-0' : 'scale-0 opacity-0')} />
+                  <X className={cn('h-3 w-3 transition-all duration-150', unsaved ? 'scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100' : active ? 'opacity-70' : 'opacity-0 group-hover:opacity-70')} />
+                </button>
+                <span aria-hidden className={cn('absolute inset-x-2 -bottom-px h-0.5 origin-center rounded-full bg-gradient-to-r from-accent to-accent-2 transition-transform duration-300 [transition-timing-function:cubic-bezier(.32,.72,0,1)]', active ? 'scale-x-100' : 'scale-x-0')} />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       {activePath && buffer ? (
         <>
-          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
+          <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 py-1">
             <span className="ahq-min-label flex-1 truncate font-mono text-[11.5px] text-fg-muted" title={activePath}>{activePath}</span>
             {saveError ? <span className="min-w-0 max-w-[40%] truncate text-[11.5px] text-danger" role="alert">{saveError}</span> : null}
-            {target && target.path === activePath ? <Badge tone="accent">Proposed change</Badge> : null}
+            {target && target.path === activePath ? <Badge tone="accent" className="shrink-0 whitespace-nowrap">Proposed change</Badge> : null}
             <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-line p-0.5">
               <IconButton icon={Code2} label="Edit" size="sm" active={mode === 'code'} onClick={() => setEditorMode('code')} />
               <IconButton icon={Columns2} label="Diff" size="sm" active={mode === 'diff'} onClick={() => setEditorMode('diff')} />

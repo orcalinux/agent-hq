@@ -50,7 +50,7 @@ export function StatusBar() {
             <>
               <StatusDot tone="accent" pulse />
               <span>
-                {mission.source === 'simulation' ? 'Demo' : 'Run'} · {done}/{mission.tasks.length} tasks
+                {mission.source === 'simulation' ? 'Demo' : 'Run'} · {done}/{mission.tasks.length} {mission.tasks.length === 1 ? 'task' : 'tasks'}
                 {busyAgents ? ` · ${busyAgents} active` : ''}
               </span>
             </>

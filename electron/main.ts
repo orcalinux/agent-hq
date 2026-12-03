@@ -23,6 +23,8 @@ import {
 import { TITLE_BAR_HEIGHT, type DesktopCommand, type DesktopStatus, type UpdatePrefs, type TraySnapshot, type TrayState } from '../src/desktop/types';
 import { startStandaloneServer, type StandaloneServer } from '../server/standalone';
 import { setSecretProtector } from '../server/config';
+import { stopComputerDriver } from '../server/computerUse';
+import { closeAllTerminals } from '../server/pty';
 import { deepLinkFromArgv, parseDeepLink, PROTOCOL } from './deepLink';
 import { fitToDisplays, loadWindowState, MIN_SIZE, saveWindowState } from './windowState';
 import { createUpdater } from './updater';
@@ -63,11 +65,11 @@ let quitting = false;
 let toldAboutTray = false;
 let theme: 'dark' | 'light' = 'dark';
 const CANVAS = { dark: '#131316', light: '#f6f6f8' };
-const cli = parseCliArgs(process.argv, { isDefaultApp: Boolean(process.defaultApp) });
+const cli = parseCliArgs(process.argv, { isDefaultApp: Boolean(process.defaultApp), isPackaged: app.isPackaged });
 let pendingLink: string | undefined = cli.deepLink ?? deepLinkFromArgv(process.argv) ?? (cli.view ? `${PROTOCOL}://view/${cli.view}` : undefined);
 const updater = createUpdater({
   onState: (state) => {
-    mainWindow?.webContents.send('desktop:update', state);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:update', state);
     updateTray();
     quickPanel?.publish();
   },
@@ -114,9 +116,33 @@ function displayManPage(topic: ManTopic): never {
   process.exit(0);
 }
 
+async function configureKeychain(waitReady: boolean): Promise<void> {
+  if (process.env.AGENT_HQ_NO_KEYCHAIN === '1') return;
+  try {
+    const canReady = process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+    if (waitReady && !app.isReady()) {
+      if (!canReady) return;
+      await Promise.race([
+        app.whenReady(),
+        new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('ready timeout')), 2500)),
+      ]);
+    }
+    const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : 'os';
+    if (safeStorage.isEncryptionAvailable() && backend !== 'basic_text' && backend !== 'unknown') {
+      setSecretProtector({
+        seal: (plain) => safeStorage.encryptString(plain.toString('hex')),
+        unseal: (sealed) => Buffer.from(safeStorage.decryptString(sealed), 'hex'),
+      });
+    }
+  } catch {
+    /* keychain unavailable in headless session */
+  }
+}
+
 async function startHeadlessServe(): Promise<void> {
   if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
   process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  await configureKeychain(true);
   const host = cli.lan ? '0.0.0.0' : '127.0.0.1';
   const fallbackPort = Number(process.env.PORT) || 5173;
   const ports = cli.port !== undefined ? [cli.port] : [fallbackPort, 0];
@@ -146,6 +172,7 @@ async function startHeadlessServe(): Promise<void> {
 async function startHeadlessMcp(): Promise<void> {
   if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
   process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  await configureKeychain(true);
   try {
     const { startMcpStdioServer } = await import('../server/mcp');
     await startMcpStdioServer({ version: app.getVersion(), workspace: cli.workspace });
@@ -159,6 +186,7 @@ async function startHeadlessMcp(): Promise<void> {
 async function startHeadlessRun(): Promise<void> {
   if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
   process.env.AGENT_HQ_FALLBACK_WORKSPACE ||= path.join(os.homedir(), 'Documents', PRODUCT);
+  await configureKeychain(true);
   try {
     const { formatHeadlessRunText, runHeadlessMission } = await import('../server/headlessRun');
     const result = await runHeadlessMission({
@@ -204,9 +232,13 @@ if (cli.error) {
   app.quit();
 } else {
   if (cli.workspace) process.env.AGENT_HQ_WORKSPACE = cli.workspace;
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
     showWindow();
-    const incoming = parseCliArgs(argv, { isDefaultApp: Boolean(process.defaultApp) });
+    const incoming = parseCliArgs(argv, {
+      isDefaultApp: Boolean(process.defaultApp),
+      isPackaged: app.isPackaged,
+      cwd: workingDirectory || process.cwd(),
+    });
     if (incoming.workspace) {
       void handleDeepLink(`${PROTOCOL}://open?path=${encodeURIComponent(incoming.workspace)}`);
     } else {
@@ -232,7 +264,7 @@ function registerProtocol(): void {
 }
 
 function send(command: DesktopCommand): void {
-  mainWindow?.webContents.send('desktop:command', command);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:command', command);
 }
 
 function showWindow(): void {
@@ -502,11 +534,13 @@ function createWindow(): BrowserWindow {
     win.hide();
     if (!toldAboutTray) {
       toldAboutTray = true;
-      new Notification({
-        title: `${PRODUCT} is still running`,
-        body: status.running ? 'The run continues in the background. Click the tray icon for quick status.' : 'Click the tray icon for quick status, or choose Quit to exit.',
-        icon: appIcon(),
-      }).show();
+      if (Notification.isSupported()) {
+        new Notification({
+          title: `${PRODUCT} is still running`,
+          body: status.running ? 'The run continues in the background. Click the tray icon for quick status.' : 'Click the tray icon for quick status, or choose Quit to exit.',
+          icon: appIcon(),
+        }).show();
+      }
     }
   });
   win.on('closed', () => {
@@ -538,7 +572,7 @@ function registerIpc(): void {
     updateTray();
     quickPanel?.publish();
     if (process.platform === 'darwin' || process.platform === 'linux') app.setBadgeCount(status.busy);
-    mainWindow?.setProgressBar(status.running ? 2 : -1);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(status.running ? 2 : -1);
     if (!status.running) updater.idle();
   });
   ipcMain.on('desktop:tray-snapshot', (event, next: TraySnapshot) => {
@@ -564,25 +598,27 @@ function registerIpc(): void {
   ipcMain.on('desktop:theme', (event, mode: unknown) => {
     if (!fromApp(event) || (mode !== 'dark' && mode !== 'light')) return;
     theme = mode;
-    if (process.platform === 'win32') mainWindow?.setTitleBarOverlay({ ...TITLE_BAR[theme], height: TITLE_BAR_HEIGHT });
-    mainWindow?.setBackgroundColor(CANVAS[theme]);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (process.platform === 'win32') mainWindow.setTitleBarOverlay({ ...TITLE_BAR[theme], height: TITLE_BAR_HEIGHT });
+      mainWindow.setBackgroundColor(CANVAS[theme]);
+    }
     quickPanel?.publish();
   });
   ipcMain.on('desktop:window', (event, action: unknown) => {
-    if (!fromApp(event) || !mainWindow) return;
+    if (!fromApp(event) || !mainWindow || mainWindow.isDestroyed()) return;
     if (action === 'minimize') mainWindow.minimize();
     else if (action === 'close') mainWindow.close();
     else if (action === 'toggle-maximize') mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
   });
-  ipcMain.handle('desktop:is-maximized', (event) => event.sender === mainWindow?.webContents && Boolean(mainWindow?.isMaximized()));
+  ipcMain.handle('desktop:is-maximized', (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && mainWindow.isMaximized()));
   ipcMain.on('desktop:menu', (event, at: { x?: unknown; y?: unknown }) => {
-    if (!fromApp(event) || !mainWindow) return;
+    if (!fromApp(event) || !mainWindow || mainWindow.isDestroyed()) return;
     Menu.getApplicationMenu()?.popup({ window: mainWindow, x: Number(at?.x) || 0, y: Number(at?.y) || TITLE_BAR_HEIGHT });
   });
-  const fromAppInvoke = (event: Electron.IpcMainInvokeEvent) => event.sender === mainWindow?.webContents && isAppOrigin(event.senderFrame?.url ?? '');
+  const fromAppInvoke = (event: Electron.IpcMainInvokeEvent) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && isAppOrigin(event.senderFrame?.url ?? ''));
   ipcMain.handle('desktop:menu-items', (event) => fromAppInvoke(event) ? menuSnapshot() : []);
   ipcMain.on('desktop:menu-action', (event, id: unknown) => {
-    if (fromApp(event) && mainWindow) runMenuItem(id, mainWindow);
+    if (fromApp(event) && mainWindow && !mainWindow.isDestroyed()) runMenuItem(id, mainWindow);
   });
   ipcMain.handle('desktop:update-state', (event) => (fromAppInvoke(event) ? updater.state() : null));
   ipcMain.handle('desktop:update-prefs', (event) => (fromAppInvoke(event) ? updater.prefs() : null));
@@ -625,10 +661,7 @@ async function start(): Promise<void> {
     appUrl = devUrl;
   } else {
     try {
-      const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : 'os';
-      if (safeStorage.isEncryptionAvailable() && backend !== 'basic_text' && backend !== 'unknown' && process.env.AGENT_HQ_NO_KEYCHAIN !== '1') {
-        setSecretProtector({ seal: (plain) => safeStorage.encryptString(plain.toString('hex')), unseal: (sealed) => Buffer.from(safeStorage.decryptString(sealed), 'hex') });
-      }
+      await configureKeychain(false);
       server = await startStandaloneServer({ staticDir: path.join(app.getAppPath(), 'dist'), ports: PREFERRED_PORTS });
       appUrl = server.url;
     } catch (err) {
@@ -684,5 +717,10 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
-  void server?.close();
+  updater.stop();
+  closeAllTerminals();
+  stopComputerDriver();
+  const srv = server;
+  server = null;
+  void srv?.close();
 });

@@ -1,6 +1,6 @@
 import { api, streamChat } from '@/api/client';
 import { canonicalizeAgentModels, resolveAgentModel, useAgentStore } from '@/store/useAgentStore';
-import { pricingFor, useConnectionsStore } from '@/store/useConnectionsStore';
+import { listAvailableModels, pricingFor, useConnectionsStore } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import {
   calculateTokenCostUSD,
@@ -43,7 +43,7 @@ import { interpretChatCommand, expandTaskMentions, parseChatCommand } from './ch
 import { abortableSleep, isTransientError, MAX_TRANSIENT_RETRIES, retryDelayMs } from './retry';
 import type { ViewMode } from '@/types';
 import { checkLimits, describeLimit, WARN_RATIO, type LimitKind, type LimitReading } from './runLimits';
-import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget } from './budgets';
+import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget, monthKeyOf } from './budgets';
 import { feedbackLessons, isMemoryPath, memoryBrief, noteFeedback, parseLessons, parseRemember, REFLECTION_INSTRUCTIONS, reflectionPrompt, shouldReflect, takeJournal } from './memory';
 import { compactToolHistory, computerInstructions, describeComputerAction, formatComputerResult, isComputerAction, MAX_COMPUTER_STEPS, parseComputerRequest } from './computerPolicy';
 import type { ComputerTool } from '@/types/computerUse';
@@ -74,6 +74,7 @@ let chatController: AbortController | null = null;
 
 interface RunGuard {
   startedAt: number;
+  priorMonthSpend?: { costUSD: number; tokens: number; byAgent: Record<string, { costUSD: number; tokens: number }> };
   callsByAgent: Record<string, number>;
   costByAgent: Record<string, number>;
   tokensByAgent: Record<string, number>;
@@ -114,15 +115,19 @@ function buildAgentSpend(guard: RunGuard): Record<string, { costUSD: number; tok
 }
 
 /** Checks the run's per-run limits and cross-run monthly budgets; warns at 80% and stops the whole run at 100%. */
-function enforceLimits(guard: RunGuard) {
+function enforceLimits(guard: RunGuard, agentId?: string, opts?: { skipCalls?: boolean }) {
   if (guard.stopReason) throw limitStopError(guard.stopReason);
-  const { stop, warnings } = checkLimits(agentsState().runLimits, {
-    costUSD: runTotals.costUSD,
-    tokens: runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens,
-    elapsedMs: Date.now() - guard.startedAt,
-    callsByAgent: guard.callsByAgent,
-    costByAgent: guard.costByAgent,
-  });
+  const { stop, warnings } = checkLimits(
+    agentsState().runLimits,
+    {
+      costUSD: runTotals.costUSD,
+      tokens: runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens,
+      elapsedMs: Date.now() - guard.startedAt,
+      callsByAgent: guard.callsByAgent,
+      costByAgent: guard.costByAgent,
+    },
+    { agentId, skipCalls: opts?.skipCalls },
+  );
   const runId = currentMission()?.id;
   for (const w of warnings) {
     if (guard.warned.has(w.kind)) continue;
@@ -133,13 +138,27 @@ function enforceLimits(guard: RunGuard) {
     stopForLimit(guard, limitText(stop));
     throw limitStopError(guard.stopReason!);
   }
+  const allSpend = buildAgentSpend(guard);
+  const baseline = guard.priorMonthSpend;
+  const activeMonthSpend = baseline
+    ? Object.fromEntries(
+        Object.entries(allSpend).map(([id, s]) => [
+          id,
+          {
+            costUSD: Math.max(0, s.costUSD - (baseline.byAgent[id]?.costUSD ?? 0)),
+            tokens: Math.max(0, s.tokens - (baseline.byAgent[id]?.tokens ?? 0)),
+          },
+        ]),
+      )
+    : allSpend;
+  const totalTokens = runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens;
   const monthlyUsage = computeMonthlyUsage(agentsState().runHistory ?? [], {
     id: runId,
-    costUSD: runTotals.costUSD,
-    tokens: runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens,
-    agentSpend: buildAgentSpend(guard),
+    costUSD: baseline ? Math.max(0, runTotals.costUSD - baseline.costUSD) : runTotals.costUSD,
+    tokens: baseline ? Math.max(0, totalTokens - baseline.tokens) : totalTokens,
+    agentSpend: activeMonthSpend,
   });
-  const budgetCheck = checkBudgetPolicy(agentsState().budgetPolicy ?? DEFAULT_BUDGET_POLICY, monthlyUsage);
+  const budgetCheck = checkBudgetPolicy(agentsState().budgetPolicy ?? DEFAULT_BUDGET_POLICY, monthlyUsage, agentId ? { agentId } : undefined);
   for (const w of budgetCheck.warnings) {
     const warnKey = w.agentId ? `${w.kind}:${w.agentId}` : w.kind;
     if (guard.warnedBudgets.has(warnKey)) continue;
@@ -211,7 +230,7 @@ async function callAgent(
     throw new Error(message);
   };
   if (guard) {
-    enforceLimits(guard);
+    enforceLimits(guard, agent.id);
     guard.callsByAgent[agent.id] = (guard.callsByAgent[agent.id] ?? 0) + 1;
   }
   if (isProviderExhausted(conns().exhausted, providerOfRef(model))) {
@@ -289,7 +308,7 @@ async function callAgent(
       if (cost !== null) guard.costByAgent[agent.id] = (guard.costByAgent[agent.id] ?? 0) + cost;
     }
   }
-  if (guard) enforceLimits(guard);
+  if (guard) enforceLimits(guard, agent.id, { skipCalls: true });
   return { ...result, model: served };
 }
 
@@ -416,9 +435,10 @@ function routing() {
 function routingPolicy(models: Array<{ ref: string }>): RoutingPolicy {
   const store = agentsState();
   const inScope = new Set(models.map((m) => m.ref));
+  const allowMagpie = models.some((m) => providerOfRef(m.ref) === 'magpie');
   const pinned = Object.fromEntries(Object.entries(store.tierModels).filter(([, ref]) => ref && inScope.has(ref)));
   const lockedAgents = Object.fromEntries(Object.values(store.agents).filter((a) => a.modelLocked && a.model).map((a) => [a.id, a.model]));
-  return { pinned, modes: store.tierModes, force: store.forceSetup, lockedAgents, groups: activeMagpieGroups(), low: isLowQuota };
+  return { pinned, modes: store.tierModes, force: store.forceSetup, lockedAgents, groups: allowMagpie ? activeMagpieGroups() : undefined, low: isLowQuota };
 }
 
 /** The model that really did a task: the member of a Magpie group that answered, when known. */
@@ -619,7 +639,7 @@ export async function sendToOrchestrator(
       running: store.isLiveRunning,
       sovereignModel: resolveAgentModel(sovereign, store.roleDefaults) ?? '',
       agents: store.agents,
-      availableModels: availableModels().map((m) => ({ ref: m.ref, label: m.name })),
+      availableModels: listAvailableModels(useConnectionsStore.getState().providers).map((m) => ({ ref: m.ref, label: m.label })),
       customCommands: store.customCommands,
       activeFile: workspace.activePath ?? '',
       projectName,
@@ -1512,7 +1532,8 @@ async function repairIntegration(command: string, failure: Verified, signal: Abo
         }
         break;
       }
-      const fallbackTask = blameTasks(last.raw, currentMission()?.proposedChanges ?? [], workTasks)[0]?.id ?? workTasks[0].id;
+      const candidates = (currentMission()?.proposedChanges ?? []).map((c) => (c.status === 'applied' ? { ...c, status: 'pending' as const } : c));
+      const fallbackTask = blameTasks(last.raw, candidates, workTasks)[0]?.id ?? workTasks[0].id;
       const repairs: ProposedFileChange[] = blocks.map((file) => ({
         id: `integration:${file.path}:${crypto.randomUUID()}`,
         path: file.path,
@@ -1564,15 +1585,16 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
   store.logActivity({ kind: 'qa', level: 'info', runId: mission.id, agentId: qa.id, text: 'Sentinel started QA review' });
 
   const command = store.verificationCommand.trim();
-  const mergeOutcome = autoAppliesChanges(store.approvalMode) ? await mergeConflictingChanges(signal) : { unresolved: [] };
+  const canAutoApply = () => autoAppliesChanges(agentsState().approvalMode);
+  const mergeOutcome = canAutoApply() ? await mergeConflictingChanges(signal) : { unresolved: [] };
   if (mergeOutcome.unresolved.length) throw new Error(`Cannot review the candidate: could not merge ${mergeOutcome.unresolved.join(', ')}. The original proposals are preserved.`);
   let candidateApplied: string[] = [];
   let verificationNote = '';
   let verified = false;
-  if (command && !autoAppliesChanges(store.approvalMode)) {
+  if (command && !canAutoApply()) {
     store.logActivity({ kind: 'verification', level: 'info', runId: mission.id, text: `Verification "${command}" was not run: in manual approval nothing is written until you apply it, so it would test the old code. Run it after applying.` });
   }
-  if (command && autoAppliesChanges(store.approvalMode)) {
+  if (command && canAutoApply()) {
     const pendingBefore = new Set((currentMission()?.proposedChanges ?? []).filter((c) => c.status === 'pending').map((c) => c.id));
     const written = await autoApplyChanges();
     if (written.failed || currentMission()?.proposedChanges?.some((change) => change.status === 'pending')) {
@@ -1848,20 +1870,25 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
   const pStore = useProgressStore.getState();
   const activeGoal = pStore.goals.find((g) => g.id === pStore.activeGoalId);
   if (activeGoal) {
-    const doneTasks = m.tasks.filter((t) => t.status === 'completed');
+    const doneTasks = m.tasks.filter((t) => t.id !== QA_TASK_ID && t.status === 'completed');
     const matchedIds = activeGoal.items
-      .filter(
-        (item) =>
-          item.status !== 'verified' &&
-          doneTasks.some(
-            (t) =>
-              item.linkedTaskId === t.id ||
-              t.title.toLowerCase().includes(item.title.toLowerCase()) ||
-              item.title.toLowerCase().includes(t.title.toLowerCase()),
-          ),
-      )
+      .filter((item) => {
+        if (item.status === 'verified') return false;
+        const itemTitle = item.title.trim().toLowerCase();
+        return doneTasks.some((t) => {
+          if (item.linkedTaskId === t.id) return true;
+          const taskTitle = t.title.trim().toLowerCase();
+          if (itemTitle === taskTitle) return true;
+          const minLen = Math.min(itemTitle.length, taskTitle.length);
+          return minLen >= 4 && (taskTitle.includes(itemTitle) || itemTitle.includes(taskTitle));
+        });
+      })
       .map((item) => item.id);
-    const verifiedOk = m.verification?.exitCode === 0 || m.qaCertificate?.qaVerdict === 'approve';
+    const hasAppliedChanges = (m.proposedChanges ?? []).some((c) => c.status === 'applied');
+    const hasProposals = (m.proposedChanges ?? []).length > 0;
+    const verifiedOk =
+      m.verification?.exitCode === 0 ||
+      (m.qaCertificate?.qaVerdict === 'approve' && (hasAppliedChanges || (!hasProposals && autoAppliesChanges(agentsState().approvalMode))));
     const touchedFiles = [...new Set((m.proposedChanges ?? []).map((c) => c.path))];
     const blockers = [
       ...(error ? [error] : []),
@@ -1892,6 +1919,8 @@ export async function executeRun() {
   const store = agentsState();
   const mission = currentMission();
   if (!mission) return;
+  const runRoot = useWorkspaceStore.getState().root;
+  servedByTask.clear();
   cancelQuotaAutoResume();
   runController?.abort();
   const controller = new AbortController();
@@ -1904,8 +1933,19 @@ export async function executeRun() {
   runTotals.unpricedTokens = previous?.unpricedTokens ?? 0;
   store.setLiveRunning(true);
   store.updateMission({ status: 'running', error: undefined, interrupted: undefined, qaCertificate: undefined });
+  const prevStartedPrevMonth = previous && monthKeyOf(previous.startedAt) !== monthKeyOf(Date.now());
+  const prevAgentSpend = Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, { costUSD: s.costUSD, tokens: s.tokens }]));
   const guard: RunGuard = {
     startedAt: Date.now(),
+    ...(prevStartedPrevMonth
+      ? {
+          priorMonthSpend: {
+            costUSD: previous.costUSD ?? 0,
+            tokens: (previous.promptTokens ?? 0) + (previous.completionTokens ?? 0),
+            byAgent: prevAgentSpend,
+          },
+        }
+      : {}),
     callsByAgent: {},
     costByAgent: Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, s.costUSD])),
     tokensByAgent: Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, s.tokens])),
@@ -1924,7 +1964,7 @@ export async function executeRun() {
 
   try {
     const command = store.verificationCommand.trim();
-    if (command && autoAppliesChanges(store.approvalMode)) {
+    if (command && autoAppliesChanges(agentsState().approvalMode)) {
       const result = await useWorkspaceStore.getState().runCommand(command);
       const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim();
       if (result.rejected || verificationCouldNotRun(result.exitCode ?? null, output)) {
@@ -1953,7 +1993,7 @@ export async function executeRun() {
       break;
     }
 
-    if (autoAppliesChanges(store.approvalMode)) {
+    if (autoAppliesChanges(agentsState().approvalMode)) {
       if (command && currentMission()?.proposedChanges?.some((change) => change.status === 'pending')) {
         throw new Error('Cannot complete this run: file proposals changed after verification. Resume to verify the complete candidate again.');
       }
@@ -2022,19 +2062,20 @@ export async function executeRun() {
     if (runController === controller) runController = null;
     if (!guard.providerLimit) {
       store.updateMission({ providerLimit: undefined });
-      void learnFromRun(mission.id);
+      void learnFromRun(mission.id, runRoot);
     }
   }
 }
 
 /** After a run, Sovereign distills durable lessons from it into project memory. */
-export async function learnFromRun(runId: string) {
+export async function learnFromRun(runId: string, expectedRoot?: string) {
   const feedback = takeJournal(runId);
   const store = agentsState();
   const mission = currentMission();
   const sovereign = store.agents['agent-manager'];
   if (!mission || mission.id !== runId || !sovereign) return;
   if (!shouldReflect(store.learningMode, mission.status, feedback.length)) return;
+  if (expectedRoot && useWorkspaceStore.getState().root !== expectedRoot) return;
   const memory = useMemoryStore.getState();
   if (memory.error) return;
   const ids = Object.keys(store.agents);
@@ -2055,6 +2096,7 @@ export async function learnFromRun(runId: string) {
     lessons = feedbackLessons(feedback, runId);
   }
   if (!lessons.length) return;
+  if (expectedRoot && useWorkspaceStore.getState().root !== expectedRoot) return;
   try {
     const res = await useMemoryStore.getState().add(lessons);
     const agents = agentsState().agents;
@@ -2072,12 +2114,18 @@ export async function learnFromRun(runId: string) {
   }
 }
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
 let quotaResumeTimer: ReturnType<typeof setTimeout> | null = null;
+let quotaResumeUnsubRoot: (() => void) | null = null;
 
 export function cancelQuotaAutoResume() {
   if (quotaResumeTimer) {
     clearTimeout(quotaResumeTimer);
     quotaResumeTimer = null;
+  }
+  if (quotaResumeUnsubRoot) {
+    quotaResumeUnsubRoot();
+    quotaResumeUnsubRoot = null;
   }
   agentsState().setQuotaAutoResumeAt?.(null);
 }
@@ -2087,6 +2135,8 @@ export function scheduleQuotaAutoResume(resetAt: number) {
   const delay = Math.max(1_000, resetAt - Date.now());
   const resumeAt = Date.now() + delay;
   const mission = currentMission();
+  const expectedMissionId = mission?.id;
+  const expectedRoot = useWorkspaceStore.getState().root;
   agentsState().setQuotaAutoResumeAt?.(resumeAt);
   agentsState().logActivity({
     kind: 'run',
@@ -2094,15 +2144,25 @@ export function scheduleQuotaAutoResume(resetAt: number) {
     runId: mission?.id,
     text: `Scheduled automatic resume for ${new Date(resumeAt).toLocaleTimeString()} when provider quota resets.`,
   });
-  quotaResumeTimer = setTimeout(() => {
-    quotaResumeTimer = null;
-    agentsState().setQuotaAutoResumeAt?.(null);
+  quotaResumeUnsubRoot = useWorkspaceStore.subscribe((s) => {
+    if (s.root !== expectedRoot) cancelQuotaAutoResume();
+  });
+  const arm = () => {
+    const remaining = resumeAt - Date.now();
+    if (remaining > 0) {
+      quotaResumeTimer = setTimeout(arm, Math.min(remaining, MAX_TIMEOUT_MS));
+      return;
+    }
+    cancelQuotaAutoResume();
     const current = currentMission();
     if (!current || agentsState().isLiveRunning || current.status !== 'paused') return;
+    if (expectedMissionId && current.id !== expectedMissionId) return;
+    if (useWorkspaceStore.getState().root !== expectedRoot) return;
     if (current.providerLimit) useConnectionsStore.getState().clearExhausted(current.providerLimit.provider);
     agentsState().logActivity({ kind: 'run', level: 'info', runId: current.id, text: 'Provider quota reset window reached — auto-resuming run.' });
     void resumeRun();
-  }, delay);
+  };
+  quotaResumeTimer = setTimeout(arm, Math.min(delay, MAX_TIMEOUT_MS));
 }
 
 export function enableQuotaAutoResumeForCurrentMission(): boolean {
@@ -2114,6 +2174,8 @@ export function enableQuotaAutoResumeForCurrentMission(): boolean {
 
 export function stopRun() {
   cancelQuotaAutoResume();
+  const m = currentMission();
+  if (m && !agentsState().isLiveRunning) takeJournal(m.id);
   runController?.abort();
 }
 

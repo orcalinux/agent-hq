@@ -64,12 +64,12 @@ function parseView(raw: string | undefined): ViewMode | null {
  */
 export function parseCliArgs(
   argv: string[],
-  opts: { isDefaultApp?: boolean; existsDir?: (p: string) => boolean; cwd?: string } = {},
+  opts: { isDefaultApp?: boolean; isPackaged?: boolean; existsDir?: (p: string) => boolean; cwd?: string } = {},
 ): ParsedCliArgs {
   const cwd = opts.cwd ?? process.cwd();
   const existsDir = opts.existsDir ?? defaultExistsDir;
   const second = argv[1] ?? '';
-  const skipTwo = Boolean(opts.isDefaultApp) || second === '.' || /\.(?:[cm]?js|ts)$/i.test(second);
+  const skipTwo = !opts.isPackaged && (Boolean(opts.isDefaultApp) || second === '.' || /\.(?:[cm]?js|ts)$/i.test(second));
   const args = argv.slice(skipTwo ? 2 : 1);
 
   const out: ParsedCliArgs = { action: 'gui' };

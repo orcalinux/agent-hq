@@ -82,7 +82,16 @@ function serveStatic(staticDir: string, req: http.IncomingMessage, res: http.Ser
     res.end();
     return;
   }
-  fs.createReadStream(file).pipe(res);
+  const stream = fs.createReadStream(file);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.end('Could not read static file.');
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  });
+  stream.pipe(res);
 }
 
 function listen(server: http.Server, port: number, host: string): Promise<number> {
@@ -106,7 +115,15 @@ export async function startStandaloneServer(opts: StandaloneOptions): Promise<St
   const host = opts.host ?? '127.0.0.1';
   const api = createApiMiddleware();
   const server = http.createServer((req, res) => {
-    void api(req, res, () => serveStatic(opts.staticDir, req, res));
+    Promise.resolve(api(req, res, () => serveStatic(opts.staticDir, req, res))).catch((err) => {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ ok: false, error: (err as Error)?.message ?? 'Internal server error' }));
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
   });
   const ports = opts.ports?.length ? opts.ports : [0];
   let lastError: unknown;

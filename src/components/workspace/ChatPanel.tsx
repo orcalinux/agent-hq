@@ -28,7 +28,7 @@ function draftNeedsModel(text: string, customCommands: CustomChatCommand[]): boo
   const command = parseChatCommand(text, customCommands);
   if (!command) return true;
   if (customCommands.some((cmd) => cmd.name === command.name)) return true;
-  return ['ask', 'plan', 'build', 'btw', 'consult'].includes(command.name) && Boolean(command.rest);
+  return ['ask', 'plan', 'build', 'btw', 'consult'].includes(command.name) && Boolean(command.rest) || command.name === 'continue';
 }
 
 const SOURCE_TONE: Record<ModelSource, 'neutral' | 'accent' | 'success' | 'warning'> = {
@@ -59,9 +59,10 @@ const MODES: Array<{ id: OrchestratorMode; label: string; hint: string }> = [
   { id: 'build', label: 'Build', hint: 'Sovereign proposes a plan; approving it runs the agents.' },
 ];
 
-function PlanCard({ message }: { message: ManagerChatMessage }) {
+function PlanCard({ message, projectFiles }: { message: ManagerChatMessage; projectFiles: Set<string> }) {
   const plan = message.plan as OrchestratorPlan;
   const agents = useAgentStore((s) => s.agents);
+  const openFile = useWorkspaceStore((s) => s.openFile);
   const running = useAgentStore((s) => s.isLiveRunning || s.isSimulating);
   const [error, setError] = useState<string | null>(null);
   const editable = plan.status === 'proposed';
@@ -115,10 +116,14 @@ function PlanCard({ message }: { message: ManagerChatMessage }) {
     <div className="mt-2 overflow-hidden rounded-xl border border-line bg-surface-2 shadow-card">
       <div className="border-b border-line px-3 py-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[12px] font-semibold">Proposed plan · {plan.tasks.length} tasks</span>
+          <span className="min-w-0 truncate text-[12px] font-semibold">Proposed plan · {plan.tasks.length} {plan.tasks.length === 1 ? 'task' : 'tasks'}</span>
           <Badge className="shrink-0" tone={plan.status === 'executed' ? 'success' : plan.status === 'discarded' ? 'neutral' : 'accent'}>{plan.status}</Badge>
         </div>
-        {plan.summary ? <p className="mt-1 text-[12px] text-fg-muted">{plan.summary}</p> : null}
+        {plan.summary ? (
+          <div className="mt-1 text-[12px] text-fg-muted">
+            <Markdown text={plan.summary} projectFiles={projectFiles} onOpenFile={(p) => void openFile(p)} />
+          </div>
+        ) : null}
         {editable ? <p className="mt-1 text-[11.5px] text-fg-subtle">Each model shows who chose it: Auto, your Preferred or Locked setup, Sovereign (hover for its reason) or You. Change any task&apos;s Complexity or Model before approving; your change wins.</p> : null}
       </div>
       {newAgents.length ? (
@@ -155,7 +160,9 @@ function PlanCard({ message }: { message: ManagerChatMessage }) {
               <span className="mt-0.5 font-mono text-[11px] text-fg-subtle">{i + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[12.5px] font-medium">{t.title}</div>
-                <p className="text-[12px] text-fg-muted">{t.description}</p>
+                <div className="text-[12px] text-fg-muted">
+                  <Markdown text={t.description} projectFiles={projectFiles} onOpenFile={(p) => void openFile(p)} />
+                </div>
               </div>
               {editable ? <IconButton icon={X} label={`Remove task ${t.title}`} size="sm" onClick={() => removeTask(t.id)} /> : null}
             </div>
@@ -262,7 +269,7 @@ function Message({ message, projectFiles }: { message: ManagerChatMessage; proje
       {message.streaming && !text ? <p className="text-[12.5px] text-fg-subtle">Thinking…</p> : null}
       {message.planError ? <p className="text-[12px] text-warning">{message.planError}</p> : null}
       {message.error ? <p className="flex items-start gap-1.5 text-[12.5px] text-danger" role="alert"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{message.error}</p> : null}
-      {message.plan ? <PlanCard message={message} /> : null}
+      {message.plan ? <PlanCard message={message} projectFiles={projectFiles} /> : null}
       {!message.streaming && message.usage ? (
         <p className="text-[11px] text-fg-subtle">
           {message.usage.totalTokens !== undefined ? `${fmtTokens(message.usage.totalTokens)} tokens` : null}
@@ -350,8 +357,10 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const tree = useWorkspaceStore((s) => s.tree);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const showDiff = useWorkspaceStore((s) => s.showDiff);
-  const [draft, setDraft] = useState('');
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const draft = useAgentStore((s) => s.chatDraft);
+  const setDraft = useAgentStore((s) => s.setChatDraft);
+  const attachments = useAgentStore((s) => s.chatAttachments);
+  const setAttachments = useAgentStore((s) => s.setChatAttachments);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -397,7 +406,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const inspectProposal = (p: (typeof proposals)[number]) => {
     if (projectFiles.has(p.path)) {
       showDiff({ path: p.path, content: p.content, label: 'agent proposal' });
-      void openFile(p.path);
+      void openFile(p.path, { preserveMode: true });
     } else {
       openWorkspaceBottomTab('changes', false);
     }
@@ -494,7 +503,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
           {messages.length === 0 ? (
             <div className="space-y-3">
               <EmptyState title="Talk to Sovereign">
-                Describe what you want built or changed. Use Ask to discuss, Plan to get a task breakdown with agent assignments, and approve it to run. Click any file path or diff to inspect it on the right.
+                Describe what you want built or changed. Use Ask to discuss, Plan to get a task breakdown with agent assignments, and approve it to run. Click any file path or diff to inspect it {isMain ? 'on the right' : 'in the editor'}.
               </EmptyState>
               {isMain ? (
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -520,7 +529,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
         </div>
       </div>
       {isMain && uniqueProposalFiles.length > 0 ? (
-        <div className="shrink-0 border-t border-line bg-surface/60 px-5 py-2">
+        <div className="max-h-24 shrink-0 overflow-y-auto border-t border-line bg-surface/60 px-5 py-2">
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5">
             <span className="flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-fg-muted">
               <FileDiff className="h-3.5 w-3.5 text-accent" />

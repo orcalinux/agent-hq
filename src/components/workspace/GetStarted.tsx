@@ -66,7 +66,7 @@ export function GetStarted() {
           </section>
         ) : null}
         {error ? <p role="alert" className="text-[12px] text-danger">{error}</p> : null}
-        <p className="text-[11.5px] leading-relaxed text-fg-subtle">Pick a file in the explorer or press <Kbd>Ctrl K</Kbd> to search. Start a task in the chat panel; your approval settings control when changes reach disk.</p>
+        <p className="text-[11.5px] leading-relaxed text-fg-subtle">Pick a file in Files or press <Kbd>Ctrl K</Kbd> to search. Start a task in the chat panel; your approval settings control when changes reach disk.</p>
       </div>
     </div>
   );

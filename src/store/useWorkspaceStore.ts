@@ -46,7 +46,7 @@ interface WorkspaceState {
   setRoot: (path: string) => Promise<void>;
   createProject: (p: { parent: string; name: string; gitInit: boolean; description?: string }) => Promise<string>;
   cloneRepo: (p: { url: string; parent: string; name?: string }) => Promise<void>;
-  openFile: (path: string, options?: { reveal?: boolean }) => Promise<void>;
+  openFile: (path: string, options?: { reveal?: boolean; preserveMode?: boolean }) => Promise<void>;
   closeTab: (path: string) => void;
   setActive: (path: string) => void;
   editBuffer: (path: string, content: string) => void;
@@ -86,6 +86,17 @@ export function parseTscOutput(output: string): EditorProblemEntry[] {
   return problems;
 }
 
+let rootEpoch = 0;
+let loadSeq = 0;
+const fileReqSeq: Record<string, number> = {};
+
+function collapseEmptyChatWorkbench() {
+  const layout = useLayoutStore.getState();
+  if (layout.workspaceLayout === 'chat' && layout.workbenchOpen && !layout.workbenchExplorerVisible && !layout.workbenchBottomVisible) {
+    layout.set({ workbenchOpen: false });
+  }
+}
+
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => ({
@@ -109,59 +120,88 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       diffTarget: null,
 
       load: async () => {
+        const myLoad = ++loadSeq;
         set({ loading: true, error: null });
         try {
           const info = await api.workspace();
-          const changedRoot = get().root && get().root !== info.root;
+          if (myLoad !== loadSeq) return;
+          const prevRoot = get().root;
+          const changedRoot = Boolean(prevRoot && prevRoot !== info.root);
+          if (changedRoot) rootEpoch += 1;
+          const epoch = rootEpoch;
           set({
             root: info.root,
             name: info.name,
             lockedByEnv: info.lockedByEnv,
             recent: info.recent,
-            ...(changedRoot ? { openTabs: [], activePath: null, buffers: {}, problems: [] } : {}),
+            ...(changedRoot
+              ? {
+                  openTabs: [],
+                  activePath: null,
+                  buffers: {},
+                  problems: [],
+                  problemsCheckedAt: null,
+                  terminal: [],
+                  git: null,
+                  diffTarget: null,
+                  editorMode: 'code',
+                }
+              : {}),
           });
+          if (changedRoot) collapseEmptyChatWorkbench();
           await get().refreshTree();
+          if (epoch !== rootEpoch) return;
           const tabs = get().openTabs;
           await Promise.all(tabs.map((p) => get().openFile(p, { reveal: false })));
+          if (epoch !== rootEpoch) return;
           if (tabs.length && !get().activePath) set({ activePath: tabs[0] });
           void get().loadGit();
         } catch (err) {
-          set({ error: (err as Error).message });
+          if (myLoad === loadSeq) set({ error: (err as Error).message });
         } finally {
-          set({ loading: false });
+          if (myLoad === loadSeq) set({ loading: false });
         }
       },
 
       refreshTree: async () => {
+        const epoch = rootEpoch;
         try {
           const data = await api.files();
+          if (epoch !== rootEpoch) return;
           set({ tree: data.files, truncated: data.truncated, error: null });
         } catch (err) {
-          set({ error: (err as Error).message });
+          if (epoch === rootEpoch) set({ error: (err as Error).message });
         }
       },
 
       setRoot: async (path) => {
         await api.setWorkspaceRoot(path);
-        set({ openTabs: [], activePath: null, buffers: {}, problems: [], terminal: [], git: null });
+        rootEpoch += 1;
+        set({ openTabs: [], activePath: null, buffers: {}, problems: [], problemsCheckedAt: null, terminal: [], git: null, diffTarget: null, editorMode: 'code' });
+        collapseEmptyChatWorkbench();
         await get().load();
       },
 
       createProject: async (p) => {
         const res = await api.createProject(p);
-        set({ openTabs: [], activePath: null, buffers: {}, problems: [], terminal: [], git: null });
+        rootEpoch += 1;
+        set({ openTabs: [], activePath: null, buffers: {}, problems: [], problemsCheckedAt: null, terminal: [], git: null, diffTarget: null, editorMode: 'code' });
+        collapseEmptyChatWorkbench();
         await get().load();
         return res.git;
       },
 
       cloneRepo: async (p) => {
         await api.cloneRepo(p);
-        set({ openTabs: [], activePath: null, buffers: {}, problems: [], terminal: [], git: null });
+        rootEpoch += 1;
+        set({ openTabs: [], activePath: null, buffers: {}, problems: [], problemsCheckedAt: null, terminal: [], git: null, diffTarget: null, editorMode: 'code' });
+        collapseEmptyChatWorkbench();
         await get().load();
       },
 
       openFile: async (path, options) => {
-        if (options?.reveal !== false) {
+        const reveal = options?.reveal !== false;
+        if (reveal) {
           const layout = useLayoutStore.getState();
           if (layout.workspaceLayout === 'chat' && !layout.workbenchOpen) {
             layout.set({ workbenchOpen: true });
@@ -169,10 +209,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         set((s) => ({
           openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
-          activePath: path,
+          activePath: reveal ? path : (s.activePath ?? path),
+          editorMode: options?.preserveMode ? s.editorMode : 'code',
         }));
         const existing = get().buffers[path];
         if (existing && !existing.error && !existing.loading) return;
+        const epoch = rootEpoch;
+        const seq = (fileReqSeq[path] = (fileReqSeq[path] ?? 0) + 1);
         set((s) => ({
           buffers: {
             ...s.buffers,
@@ -181,6 +224,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
         try {
           const file = await api.readFile(path);
+          if (epoch !== rootEpoch || fileReqSeq[path] !== seq || !get().openTabs.includes(path)) return;
           set((s) => ({
             buffers: {
               ...s.buffers,
@@ -195,16 +239,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             },
           }));
         } catch (err) {
-          set((s) => ({
-            buffers: {
-              ...s.buffers,
-              [path]: { ...s.buffers[path], loading: false, error: (err as Error).message },
-            },
-          }));
+          if (epoch !== rootEpoch || fileReqSeq[path] !== seq || !get().openTabs.includes(path)) return;
+          set((s) => {
+            const cur = s.buffers[path] ?? { path, content: '', savedContent: '', language: languageFromPath(path), loading: false };
+            return {
+              buffers: {
+                ...s.buffers,
+                [path]: { ...cur, loading: false, error: (err as Error).message },
+              },
+            };
+          });
         }
       },
 
-      closeTab: (path) =>
+      closeTab: (path) => {
+        let shouldCollapse = false;
         set((s) => {
           const idx = s.openTabs.indexOf(path);
           const openTabs = s.openTabs.filter((t) => t !== path);
@@ -212,8 +261,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           delete buffers[path];
           const activePath =
             s.activePath === path ? (openTabs[Math.min(idx, openTabs.length - 1)] ?? null) : s.activePath;
-          return { openTabs, buffers, activePath };
-        }),
+          const clearDiff = s.diffTarget?.path === path;
+          shouldCollapse = openTabs.length === 0;
+          return {
+            openTabs,
+            buffers,
+            activePath,
+            ...(clearDiff ? { diffTarget: null, editorMode: 'code' as const } : {}),
+          };
+        });
+        if (shouldCollapse) collapseEmptyChatWorkbench();
+      },
 
       setActive: (path) => set({ activePath: path }),
 
@@ -223,11 +281,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       saveFile: async (path) => {
         const buffer = get().buffers[path];
         if (!buffer || buffer.loading || buffer.binary) return;
+        const epoch = rootEpoch;
         const content = buffer.content;
         await api.writeFile(path, content);
-        set((s) => ({
-          buffers: { ...s.buffers, [path]: { ...s.buffers[path], savedContent: content, error: undefined } },
-        }));
+        if (epoch !== rootEpoch || !get().buffers[path]) return;
+        set((s) => {
+          const cur = s.buffers[path];
+          if (!cur) return s;
+          return {
+            buffers: { ...s.buffers, [path]: { ...cur, savedContent: content, error: undefined } },
+          };
+        });
         void get().loadGit();
       },
 
@@ -275,22 +339,34 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       loadGit: async () => {
+        const epoch = rootEpoch;
         try {
-          set({ git: await api.git() });
+          const git = await api.git();
+          if (epoch === rootEpoch) set({ git });
         } catch {
-          set({ git: null });
+          if (epoch === rootEpoch) set({ git: null });
         }
       },
 
       setEditorMode: (mode) => set({ editorMode: mode }),
 
       showDiff: (target) => {
-        set({ diffTarget: target, editorMode: target ? 'diff' : get().editorMode });
-        if (target) {
-          const layout = useLayoutStore.getState();
-          if (layout.workspaceLayout === 'chat' && !layout.workbenchOpen) {
-            layout.set({ workbenchOpen: true });
-          }
+        if (!target) {
+          set({ diffTarget: null, editorMode: 'code' });
+          return;
+        }
+        set((s) => ({
+          diffTarget: target,
+          editorMode: 'diff',
+          openTabs: s.openTabs.includes(target.path) ? s.openTabs : [...s.openTabs, target.path],
+          activePath: target.path,
+        }));
+        const layout = useLayoutStore.getState();
+        if (layout.workspaceLayout === 'chat' && !layout.workbenchOpen) {
+          layout.set({ workbenchOpen: true });
+        }
+        if (!get().buffers[target.path]) {
+          void get().openFile(target.path, { reveal: true, preserveMode: true });
         }
       },
 
@@ -308,7 +384,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'agent-hq.workspace',
       storage: safeStorage,
-      partialize: (s) => ({ openTabs: s.openTabs, activePath: s.activePath, root: s.root, editorMode: s.editorMode }),
+      partialize: (s) => ({ openTabs: s.openTabs, activePath: s.activePath, root: s.root }),
     }
   )
 );

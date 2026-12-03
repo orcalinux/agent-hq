@@ -183,10 +183,24 @@ export async function quickSetup(page: Page) {
 /** Gives the shell a short prompt so terminal shots stay readable. The cd re-enters the fixture, which a reset recreates under shells that outlive a test. */
 export async function tidyTerminal(page: Page) {
   const input = page.locator('[data-testid="integrated-terminal"] .xterm-helper-textarea');
+  let openedHere = false;
+  if (!(await input.isVisible().catch(() => false))) {
+    const toggle = page.getByRole('button', { name: 'Toggle bottom panel (Ctrl+J)' });
+    if (await toggle.isVisible().catch(() => false)) {
+      await toggle.click();
+      openedHere = true;
+    }
+    const tab = page.getByRole('tab', { name: 'Terminal', exact: true });
+    if (await tab.isVisible().catch(() => false)) await tab.click();
+  }
   await input.focus();
   await page.keyboard.type(`cd '${E2E_WORKSPACE}'; export PS1='\\[\\e[36m\\]demo-app\\[\\e[0m\\] $ '; clear`);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
+  if (openedHere) {
+    const closePanel = page.getByRole('button', { name: 'Close code panel' });
+    if (await closePanel.isVisible().catch(() => false)) await closePanel.click();
+  }
 }
 
 const LESSONS: Array<[string, string, string, number, number, number]> = [

@@ -32,6 +32,10 @@ const COMMON_ERRORS: Record<string, { description: string }> = {
   '409': { description: 'Conflicting runtime or workspace state.' },
   '413': { description: 'Payload exceeds maximum allowed size.' },
   '415': { description: 'Unsupported media type (JSON expected).' },
+  '422': { description: 'Unprocessable workspace data file.' },
+  '429': { description: 'Too many open sessions or rate limit exceeded.' },
+  '501': { description: 'Capability unavailable on this host.' },
+  '502': { description: 'Upstream model or embedding service error.' },
 };
 
 const JSON_OBJECT = { type: 'object', additionalProperties: true };
@@ -216,7 +220,7 @@ const ROUTE_SPECS: RouteSpec[] = [
     path: '/api/terminal/sessions',
     tag: 'Terminal',
     summary: 'Spawn a new PTY terminal session inside the active workspace',
-    requestBody: { properties: { cols: { type: 'integer' }, rows: { type: 'integer' } } },
+    requestBody: { required: true, properties: { cols: { type: 'integer' }, rows: { type: 'integer' } } },
   },
   {
     method: 'GET',
@@ -224,6 +228,7 @@ const ROUTE_SPECS: RouteSpec[] = [
     tag: 'Terminal',
     summary: 'Attach to live PTY terminal output via SSE',
     responseContentType: 'text/event-stream',
+    responseDescription: 'SSE stream of replay, data, exit, and closed events',
     query: [{ name: 'id', required: true, description: 'Terminal session ID', schema: { type: 'string' } }],
   },
   {
@@ -503,7 +508,7 @@ function readPackageVersion(): string {
       /* keep looking */
     }
   }
-  return '0.26.0';
+  return '0.27.0';
 }
 
 /**

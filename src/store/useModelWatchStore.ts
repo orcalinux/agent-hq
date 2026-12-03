@@ -94,40 +94,48 @@ export const useModelWatchStore = create<ModelWatchState>()(
         set({ checking: true, lastError: null });
         const before = useConnectionsStore.getState().loaded ? currentRouting().tiers : null;
         let failed: string | null = null;
+        let anySuccess = true;
         try {
-          const { results } = await api.rescanModels();
-          failed = results.filter((r) => !r.ok).map((r) => `${r.providerId}: ${r.error}`).join('; ') || null;
-        } catch (err) {
-          failed = (err as Error).message;
-        }
-        await useConnectionsStore.getState().load();
-        const providers = useConnectionsStore.getState().providers;
-        const now = Date.now();
-        const current = snapshotModels(providers);
-        const changes = diffModels(get().known, current, providers, now);
-        const after = currentRouting().tiers;
-        const moves: TierMove[] = before
-          ? COMPLEXITIES.filter((t) => before[t] && after[t] && before[t] !== after[t]).map((tier) => ({ at: now, tier, from: before[tier], to: after[tier] }))
-          : [];
+          try {
+            const { results } = await api.rescanModels();
+            const bad = results.filter((r) => !r.ok);
+            failed = bad.map((r) => `${r.providerId}: ${r.error}`).join('; ') || null;
+            if (results.length > 0 && bad.length === results.length) anySuccess = false;
+          } catch (err) {
+            failed = (err as Error).message;
+            anySuccess = false;
+          }
+          await useConnectionsStore.getState().load();
+          const providers = useConnectionsStore.getState().providers;
+          const now = Date.now();
+          const current = snapshotModels(providers);
+          const changes = diffModels(get().known, current, providers, now);
+          const after = currentRouting().tiers;
+          const moves: TierMove[] = before
+            ? COMPLEXITIES.filter((t) => before[t] && after[t] && before[t] !== after[t]).map((tier) => ({ at: now, tier, from: before[tier], to: after[tier] }))
+            : [];
 
-        const log = useAgentStore.getState().logActivity;
-        for (const c of changes) {
-          if (c.added.length) log({ kind: 'info', level: 'info', text: `New ${c.provider} model${c.added.length === 1 ? '' : 's'}: ${c.added.map((m) => m.name).join(', ')}` });
-          if (c.removed.length) log({ kind: 'info', level: 'warn', text: `${c.provider} no longer offers: ${c.removed.map((m) => m.name).join(', ')}` });
-        }
-        for (const m of moves) log({ kind: 'info', level: 'info', text: `${COMPLEXITY_LABEL[m.tier]} tasks now use ${nameOf(m.to)} (was ${nameOf(m.from)})`, model: m.to });
-        const added = changes.flatMap((c) => c.added);
-        if (added.length) (typeof window !== 'undefined' ? window.agentHqDesktop : undefined)?.notify('New models available', added.map((m) => m.name).join(', '));
+          const log = useAgentStore.getState().logActivity;
+          for (const c of changes) {
+            if (c.added.length) log({ kind: 'info', level: 'info', text: `New ${c.provider} model${c.added.length === 1 ? '' : 's'}: ${c.added.map((m) => m.name).join(', ')}` });
+            if (c.removed.length) log({ kind: 'info', level: 'warn', text: `${c.provider} no longer offers: ${c.removed.map((m) => m.name).join(', ')}` });
+          }
+          for (const m of moves) log({ kind: 'info', level: 'info', text: `${COMPLEXITY_LABEL[m.tier]} tasks now use ${nameOf(m.to)} (was ${nameOf(m.from)})`, model: m.to });
+          const added = changes.flatMap((c) => c.added);
+          if (added.length) (typeof window !== 'undefined' ? window.agentHqDesktop : undefined)?.notify('New models available', added.map((m) => m.name).join(', '));
 
-        set((s) => ({
-          known: { ...s.known, ...current },
-          lastCheckedAt: now,
-          history: [...changes, ...s.history].slice(0, 30),
-          tierMoves: [...moves, ...s.tierMoves].slice(0, 30),
-          checking: false,
-          lastError: failed,
-        }));
-        return { changes, moves };
+          set((s) => ({
+            known: current,
+            ...(anySuccess ? { lastCheckedAt: now } : {}),
+            history: [...changes, ...s.history].slice(0, 30),
+            tierMoves: [...moves, ...s.tierMoves].slice(0, 30),
+            checking: false,
+            lastError: failed,
+          }));
+          return { changes, moves };
+        } finally {
+          if (get().checking) set({ checking: false });
+        }
       },
     }),
     {

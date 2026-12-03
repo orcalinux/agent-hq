@@ -219,10 +219,12 @@ export async function runPackageInstall(
       let stderr = '';
       let timedOut = false;
       let settled = false;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
       const done = (result: { code: number | null; timedOut: boolean; stderr: string; error?: string }) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        if (killTimer) clearTimeout(killTimer);
         resolve(result);
       };
       const command = isRoot
@@ -238,7 +240,20 @@ export async function runPackageInstall(
       const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGTERM');
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          /* ignore */
+        }
+        killTimer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            /* ignore */
+          }
+          done({ code: null, timedOut: true, stderr });
+        }, 1500);
+        killTimer.unref?.();
       }, options.timeoutMs ?? TEN_MINUTES);
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString()).slice(-2000);

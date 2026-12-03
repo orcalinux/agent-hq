@@ -5,31 +5,38 @@ import { cn } from '@/utils/cn';
 import { IconButton } from './primitives';
 import { usePresence } from './motion';
 
-function useEscape(open: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('[data-ahq-popover]')) return;
-      const target = e.target as HTMLInputElement | null;
-      if (e.key === 'Escape' && target?.hasAttribute?.('data-escape-clears') && target.value) return;
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handler, true);
-    return () => window.removeEventListener('keydown', handler, true);
-  }, [open, onClose]);
-}
-
 const modalLayers: Array<{ node: HTMLElement | null; previous: HTMLElement | null }> = [];
 let rootWasInert = false;
 
+function useEscape(open: boolean, onClose: () => void, containerRef: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"][aria-label="Command palette"]')) return;
+      if (modalLayers.length && modalLayers.at(-1)?.node !== containerRef.current) return;
+      if ((e.target as HTMLElement | null)?.closest?.('[data-ahq-popover]')) return;
+      const target = e.target as HTMLInputElement | null;
+      if (target?.hasAttribute?.('data-escape-clears') && target.value) return;
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [open, onClose, containerRef]);
+}
+
 function useRestoreFocus(open: boolean, containerRef: React.RefObject<HTMLElement | null>) {
-  const previous = document.activeElement as HTMLElement | null;
+  const prevOpen = useRef(false);
+  const capturedPrevious = useRef<HTMLElement | null>(null);
+  if (open && !prevOpen.current) {
+    capturedPrevious.current = document.activeElement as HTMLElement | null;
+  }
+  prevOpen.current = open;
   useLayoutEffect(() => {
     if (!open) return;
     const node = containerRef.current;
+    const previous = capturedPrevious.current;
     const root = document.getElementById('root');
     if (!modalLayers.length) rootWasInert = root?.inert ?? false;
     const layer = { node, previous };
@@ -95,11 +102,11 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
     if (open) lastContent.current = { title, description, children, footer };
   }, [open, title, description, children, footer]);
   const content = open ? { title, description, children, footer } : lastContent.current;
-  useEscape(open, onClose);
+  useEscape(open, onClose, ref);
   useRestoreFocus(present, ref);
   if (!present) return null;
   return createPortal(
-    <div data-open={open} className="ahq-dialog-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[10vh]" onMouseDown={(e) => open && e.target === e.currentTarget && onClose()}>
+    <div data-open={open} className="ahq-dialog-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[6vh] sm:pt-[10vh]" onMouseDown={(e) => open && e.target === e.currentTarget && onClose()}>
       <div aria-hidden="true" className="ahq-dialog-scrim pointer-events-none fixed inset-0 bg-overlay backdrop-blur-[2px]" />
       <div
         ref={ref}
@@ -116,7 +123,7 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
           </div>
           <IconButton icon={X} label="Close" size="sm" onClick={onClose} />
         </div>
-        <div className="max-h-[65vh] overflow-y-auto px-4 py-3">{content.children}</div>
+        <div className="max-h-[calc(100vh-11rem)] overflow-y-auto px-4 py-3 sm:max-h-[65vh]">{content.children}</div>
         {content.footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">{content.footer}</div> : null}
       </div>
     </div>,

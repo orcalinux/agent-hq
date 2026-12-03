@@ -85,13 +85,14 @@ export function Sidebar() {
   const connected = providerCount > 0;
   const running = mission?.status === 'running' || mission?.status === 'qa_loopback';
   const done = mission ? mission.tasks.filter((t) => t.status === 'completed').length : 0;
+  const taskTotal = mission?.tasks.length ?? 0;
   const providers = `${providerCount} provider${providerCount === 1 ? '' : 's'}`;
   const footer = running
-    ? { tone: 'accent' as const, pulse: true, text: `Running · ${done}/${mission!.tasks.length} tasks` }
+    ? { tone: 'accent' as const, pulse: true, text: `Running · ${done}/${taskTotal} ${taskTotal === 1 ? 'task' : 'tasks'}` }
     : !loaded
       ? { tone: 'neutral' as const, pulse: false, text: 'Checking providers…' }
       : connected
-        ? { tone: 'success' as const, pulse: false, text: magpie ? `Magpie gateway · ${providers}` : `${providers} · ${modelCount} models` }
+        ? { tone: 'success' as const, pulse: false, text: magpie ? `Magpie gateway · ${providers}` : `${providers} · ${modelCount} ${modelCount === 1 ? 'model' : 'models'}` }
         : { tone: 'warning' as const, pulse: false, text: 'No provider connected' };
   const theme = THEME[themePreference] ?? THEME.system;
   const next = THEME[NEXT_THEME[themePreference] ?? 'light'];

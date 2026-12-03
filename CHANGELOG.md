@@ -11,6 +11,22 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.27.0] — 2026-12-03
+
+### Added
+- **Chat-first workspace workbench**: Orchestrator chat leads as the main view while Code, Files, Diffs, Terminal, Commands, Logs, Problems, and Changes open in a collapsible, resizable right-hand workbench (`workbenchRatio` / custom Splitter support) alongside a `Code` layout toggle.
+- **Persistent composer state across layout switches**: Unsent prompt drafts and attached workspace files survive switches between `Chat` and `Code` layouts and across project reloads via `useAgentStore`.
+- **Keyboard shortcuts & deterministic section navigation**: Added `Alt+1` through `Alt+6` view shortcuts, `"Focus orchestrator chat"` command palette action, `Ctrl/Cmd+L` cross-view terminal focus via `requestFocus()`, and deterministic `Growth` -> `Settings` (`Modular packs`) jump.
+- **Expanded test suites**: Added `tests/unit/layoutAndWorkspaceStore.test.ts`, `tests/unit/terminalAndProgressStores.test.ts`, `tests/unit/orchestratorEdgeCases.test.ts`, `tests/unit/diffParser.test.ts`, `tests/unit/auditHardeningBackend.test.ts`, `tests/unit/auditHardeningEngine.test.ts`, and `tests/e2e/audit-hardening.spec.ts`.
+
+### Fixed
+- **Scroll & viewport containment**: Replaced all `scrollIntoView` calls in `src/` with container-local scrolling (`scrollItemIntoContainer`), tightened `Dialog` and `Select` max-heights on short viewports, fixed horizontal overflow and `OverflowTooltip` wheel interference, and boosted `--fg-subtle` contrast in dark/light themes.
+- **UI accessibility & stacking**: Added `aria-activedescendant`, global `Escape` handling, and dismiss-only focus restoration in `CommandPalette` and `Dialog`; fixed `PlanCard` pluralization, `CodeView` / `DiffView` scrollbars, `Markdown` file link normalization (`./`, `\`, `#L`, `:line:col`, bolded inline paths), and `WorkspaceView` project-switch panel reset.
+- **Orchestrator & store resilience**: Gate Magpie routing groups in `liveOrchestrator` to sessions that configure Magpie models, preserve `extractJson` error reporting in `parseLessons`, and synchronize initial theme persistence on hydration.
+
+### Security & Backend Hardening
+- Hardened backend/Electron path containment, PTY/command execution safeguards, OpenAPI/API input validation (`422`, `429`, `501`, `502` responses documented), standalone request size/header handling, and storage persistence integrity.
+
 ## [0.26.1] — 2026-12-02
 
 ### Fixed

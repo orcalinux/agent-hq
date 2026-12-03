@@ -28,17 +28,21 @@ export function createStateStorage(directory: string) {
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
-    for (const key of pending) {
+    for (const key of Array.from(pending)) {
+      const temporary = `${fileFor(key)}.${process.pid}.tmp`;
       try {
         fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-        const file = fileFor(key);
-        const temporary = `${file}.${process.pid}.tmp`;
         fs.writeFileSync(temporary, JSON.stringify(entries.get(key)), { mode: 0o600 });
-        fs.renameSync(temporary, file);
+        fs.renameSync(temporary, fileFor(key));
         pending.delete(key);
       } catch (error) {
+        fs.rmSync(temporary, { force: true });
         console.error('[Agent HQ] Could not save desktop state:', error);
       }
+    }
+    if (pending.size > 0 && !timer) {
+      timer = setTimeout(flush, 1000);
+      timer.unref?.();
     }
   };
   return {

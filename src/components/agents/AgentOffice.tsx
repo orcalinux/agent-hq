@@ -218,7 +218,7 @@ export function AgentOffice() {
 
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
-      <div className="relative min-h-[420px] min-w-0 flex-1 bg-canvas">
+      <div className="relative min-h-[260px] min-w-0 flex-1 bg-canvas lg:min-h-[420px]">
         <PanZoom contentWidth={PLAN_W} contentHeight={PLAN_H} autoFit maxFitZoom={1.6}>
           {() => (
             <div className="relative" style={{ width: PLAN_W, height: PLAN_H }}>
@@ -316,7 +316,7 @@ export function AgentOffice() {
           </span>
           <div className="leading-tight">
             <div className="text-[12px] font-semibold text-fg">Live office</div>
-            <div className="text-[11px] text-fg-muted">{working > 0 ? working + ' of ' + list.length + ' agents working' : list.length + ' agents standing by'}</div>
+            <div className="text-[11px] text-fg-muted">{working > 0 ? `${working} of ${list.length} ${list.length === 1 ? 'agent' : 'agents'} working` : `${list.length} ${list.length === 1 ? 'agent' : 'agents'} standing by`}</div>
           </div>
         </div>
         <div data-no-pan className="ahq-glass absolute bottom-3 right-3 hidden overflow-hidden rounded-xl p-1.5 sm:block" aria-label="Minimap" role="group">

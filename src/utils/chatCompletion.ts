@@ -97,9 +97,9 @@ export function completionToken(text: string, cursor: number, selectionEnd = cur
     const suffix = /^[^\s/@#]*/u.exec(text.slice(cursor))![0];
     return { kind: 'argument', command: argument[1].toLowerCase(), start: cursor - argument[2].length, end: cursor + suffix.length, query: argument[2] };
   }
-  const modelArg = /^\s*\/model[ \t]+(?:@\S+[ \t]+)?([^\s/@#]*)$/iu.exec(prefix);
+  const modelArg = /^\s*\/model[ \t]+(?:@\S+[ \t]+)?([^\s@#]*)$/iu.exec(prefix);
   if (modelArg) {
-    const suffix = /^[^\s/@#]*/u.exec(text.slice(cursor))![0];
+    const suffix = /^[^\s@#]*/u.exec(text.slice(cursor))![0];
     return { kind: 'argument', command: 'model', start: cursor - modelArg[1].length, end: cursor + suffix.length, query: modelArg[1] };
   }
   const match = /(?:^|\s)([/@#])([^\s/@#]*)$/u.exec(prefix);

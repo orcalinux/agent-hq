@@ -139,29 +139,39 @@ export function createUpdater({ onState, onReady, busy, beforeInstall }: Updater
   // ---- electron-updater against GitHub Releases ----
   type AutoUpdater = (typeof import('electron-updater'))['autoUpdater'];
   let wired: AutoUpdater | null = null;
-  const updater = async (): Promise<AutoUpdater> => {
-    if (wired) return wired;
-    const { default: updaterModule } = await import('electron-updater');
-    const { autoUpdater } = updaterModule;
-    autoUpdater.autoDownload = prefs.autoDownload;
-    autoUpdater.autoInstallOnAppQuit = !ownsInstall();
-    autoUpdater.on('checking-for-update', () => set({ status: 'checking' }));
-    autoUpdater.on('update-not-available', () => set({ status: 'up-to-date', checkedAt: Date.now() }));
-    autoUpdater.on('update-available', (info) => {
-      const size = info.files?.reduce((n, f) => Math.max(n, f.size ?? 0), 0) || undefined;
-      set({ status: autoUpdater.autoDownload ? 'downloading' : 'available', version: info.version, percent: 0, size, checkedAt: Date.now() });
-    });
-    autoUpdater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.floor(p.percent), size: p.total || current.size }, true));
-    autoUpdater.on('update-downloaded', (info) => {
-      downloadedFile = info.downloadedFile;
-      set({ status: 'ready', version: info.version, size: current.size, checkedAt: Date.now() });
-    });
-    autoUpdater.on('error', (err) => {
-      if (current.status === 'ready') return;
-      set({ status: 'error', version: current.version, error: err?.message ?? String(err), checkedAt: Date.now() });
-    });
-    wired = autoUpdater;
-    return autoUpdater;
+  let updaterInit: Promise<AutoUpdater> | null = null;
+  const updater = (): Promise<AutoUpdater> => {
+    if (wired) return Promise.resolve(wired);
+    if (!updaterInit) {
+      updaterInit = import('electron-updater')
+        .then(({ default: updaterModule }) => {
+          const { autoUpdater } = updaterModule;
+          autoUpdater.autoDownload = prefs.autoDownload;
+          autoUpdater.autoInstallOnAppQuit = !ownsInstall();
+          autoUpdater.on('checking-for-update', () => set({ status: 'checking' }));
+          autoUpdater.on('update-not-available', () => set({ status: 'up-to-date', checkedAt: Date.now() }));
+          autoUpdater.on('update-available', (info) => {
+            const size = info.files?.reduce((n, f) => Math.max(n, f.size ?? 0), 0) || undefined;
+            set({ status: autoUpdater.autoDownload ? 'downloading' : 'available', version: info.version, percent: 0, size, checkedAt: Date.now() });
+          });
+          autoUpdater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.floor(p.percent), size: p.total || current.size }, true));
+          autoUpdater.on('update-downloaded', (info) => {
+            downloadedFile = info.downloadedFile;
+            set({ status: 'ready', version: info.version, size: current.size, checkedAt: Date.now() });
+          });
+          autoUpdater.on('error', (err) => {
+            if (current.status === 'ready') return;
+            set({ status: 'error', version: current.version, error: err?.message ?? String(err), checkedAt: Date.now() });
+          });
+          wired = autoUpdater;
+          return autoUpdater;
+        })
+        .catch((err) => {
+          updaterInit = null;
+          throw err;
+        });
+    }
+    return updaterInit;
   };
   const real = async (): Promise<UpdateState> => {
     try {

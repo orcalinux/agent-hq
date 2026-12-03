@@ -83,7 +83,7 @@ export function VizSidebar({ flows }: { flows: AgentFlow[] }) {
             <p className="mb-2 truncate text-[12.5px] text-fg-muted">{mission.title}</p>
             <div className="mb-1 flex justify-between gap-2 text-[11.5px] text-fg-subtle">
               <span className="min-w-0 truncate">{mission.currentStage}</span>
-              <span className="shrink-0 whitespace-nowrap">{done}/{total} tasks</span>
+              <span className="shrink-0 whitespace-nowrap">{done}/{total} {total === 1 ? 'task' : 'tasks'}</span>
             </div>
             <ProgressLine value={total ? (done / total) * 100 : 0} />
           </>

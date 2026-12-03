@@ -22,6 +22,7 @@ test('06 · the workspace tools', async ({ page }) => {
   await expect(page.getByText(/Run completed and approved by QA/)).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Clear conversation' }).click();
   await page.getByRole('tab', { name: 'Ask' }).click();
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
   await tidyTerminal(page);
   await page.getByRole('textbox', { name: 'Message Sovereign' }).blur();
 

@@ -14,6 +14,12 @@ describe('agenthq:// links', () => {
     expect(parseDeepLink('agenthq://open?path=%2Ftmp%00x')).toBeNull();
   });
 
+  it('canonicalizes POSIX and Windows paths cleanly and rejects relative escapes', () => {
+    expect(parseDeepLink('agenthq://open?path=%2Fhome%2Fme%2Fproj%2F..%2Fapp')).toEqual({ type: 'open-project', path: '/home/me/app' });
+    expect(parseDeepLink('agenthq://open?path=C%3A%5Ccode%5Csub%5C..%5Capp')).toEqual({ type: 'open-project', path: 'C:\\code\\app' });
+    expect(parseDeepLink('agenthq://open?path=..%2Fescape')).toBeNull();
+  });
+
   it('navigates to known views only', () => {
     expect(parseDeepLink('agenthq://view/agents')).toEqual({ type: 'navigate', view: 'agents' });
     expect(parseDeepLink('agenthq://view/Tasks')).toEqual({ type: 'navigate', view: 'tasks' });
@@ -59,11 +65,13 @@ describe('window state', () => {
     }
   });
 
-  it('round-trips through a file and survives a broken one', () => {
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-ws-')), 'nested', 'window-state.json');
+  it('round-trips atomically with no leftover temp files and survives a broken one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-ws-'));
+    const file = path.join(dir, 'nested', 'window-state.json');
     expect(loadWindowState(file)).toEqual(DEFAULT_WINDOW);
     saveWindowState(file, { x: 10, y: 20, width: 1200, height: 800, maximized: true });
     expect(loadWindowState(file)).toEqual({ x: 10, y: 20, width: 1200, height: 800, maximized: true });
+    expect(fs.readdirSync(path.dirname(file)).some((f) => f.includes('.tmp'))).toBe(false);
     fs.writeFileSync(file, '{"width": 10, "height": "x"');
     expect(loadWindowState(file)).toEqual(DEFAULT_WINDOW);
     fs.writeFileSync(file, JSON.stringify({ width: 10, height: 10 }));

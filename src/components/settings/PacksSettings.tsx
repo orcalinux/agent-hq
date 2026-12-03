@@ -362,7 +362,7 @@ export function PacksSettings() {
                           v{pack.version} · by {pack.author}
                         </p>
                       </div>
-                      {installed ? <Badge tone="success">Installed</Badge> : <Badge tone="neutral">{total} items</Badge>}
+                      {installed ? <Badge tone="success">Installed</Badge> : <Badge tone="neutral">{total} {total === 1 ? 'item' : 'items'}</Badge>}
                     </div>
                     <p className="text-[12px] text-fg-muted">{pack.description}</p>
                     <div className="flex flex-wrap gap-1.5 text-[11px] text-fg-subtle">
@@ -490,7 +490,7 @@ export function PacksSettings() {
                         checked={selection.blueprintKeys.includes(b.key)}
                         onChange={(chk) => setSelection((s) => ({ ...s, blueprintKeys: toggleKey(s.blueprintKeys, b.key, chk) }))}
                         title={b.title}
-                        detail={`${b.summary} (${b.items.length} steps)`}
+                        detail={`${b.summary} (${b.items.length} ${b.items.length === 1 ? 'step' : 'steps'})`}
                       />
                     ))}
                   </div>
@@ -533,7 +533,7 @@ export function PacksSettings() {
               />
             </label>
             {importError ? (
-              <p id={importErrorId} className="text-[12px] text-danger">
+              <p id={importErrorId} role="alert" className="text-[12px] text-danger">
                 <span role="img" aria-label="Error">⚠</span> {importError}
               </p>
             ) : null}
@@ -566,7 +566,7 @@ export function PacksSettings() {
                 placeholder="Pack name"
               />
               {showExportNameError ? (
-                <p id={exportErrorId} className="text-[12px] text-danger">
+                <p id={exportErrorId} role="alert" className="text-[12px] text-danger">
                   <span role="img" aria-label="Error">⚠</span> {exportNameError}
                 </p>
               ) : null}
@@ -647,7 +647,7 @@ export function PacksSettings() {
                     <Badge tone="neutral">v{rec.version}</Badge>
                   </div>
                   <p className="text-[11.5px] text-fg-muted">
-                    Added {rec.agentIds.length} agent(s), {rec.lessonIds.length} lesson(s), {rec.commandIds.length} command(s), {rec.blueprintKeys.length} blueprint(s) · Installed {new Date(rec.installedAt).toLocaleDateString()}
+                    Added {rec.agentIds.length} {rec.agentIds.length === 1 ? 'agent' : 'agents'}, {rec.lessonIds.length} {rec.lessonIds.length === 1 ? 'lesson' : 'lessons'}, {rec.commandIds.length} {rec.commandIds.length === 1 ? 'command' : 'commands'}, {rec.blueprintKeys.length} {rec.blueprintKeys.length === 1 ? 'blueprint' : 'blueprints'} · Installed {new Date(rec.installedAt).toLocaleDateString()}
                   </p>
                 </div>
                 <Button size="sm" variant="danger" icon={Trash2} loading={busy} onClick={() => void handleUninstallPack(rec)}>

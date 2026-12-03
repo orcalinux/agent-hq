@@ -19,11 +19,7 @@ function Row({ label, hint, children, off, testId }: { label: string; hint?: Rea
 }
 
 function OnOff({ label, value, onChange, disabled }: { label: string; value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <div className={cn(disabled && 'pointer-events-none')}>
-      <Tabs<'on' | 'off'> label={label} value={value ? 'on' : 'off'} onChange={(v) => onChange(v === 'on')} items={[{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }]} />
-    </div>
-  );
+  return <Tabs<'on' | 'off'> label={label} value={value ? 'on' : 'off'} onChange={(v) => onChange(v === 'on')} disabled={disabled} items={[{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }]} />;
 }
 
 function ago(at?: number, now = Date.now()): string {
@@ -119,14 +115,13 @@ export function UpdatesSettings() {
             <OnOff label="Automatic updates" value={prefs.auto} onChange={(auto) => set({ auto })} />
           </Row>
           <Row label="Check every" hint={prefs.auto ? 'How often Agent HQ looks for a newer version' : 'While automatic updates are on'} off={!prefs.auto}>
-            <div className={cn(!prefs.auto && 'pointer-events-none')}>
-              <Tabs<string>
-                label="Check every"
-                value={String(prefs.everyHours)}
-                onChange={(v) => set({ everyHours: Number(v) as UpdatePrefs['everyHours'] })}
-                items={[{ id: '1', label: '1 h' }, { id: '6', label: '6 h' }, { id: '12', label: '12 h' }, { id: '24', label: '24 h' }]}
-              />
-            </div>
+            <Tabs<string>
+              label="Check every"
+              disabled={!prefs.auto}
+              value={String(prefs.everyHours)}
+              onChange={(v) => set({ everyHours: Number(v) as UpdatePrefs['everyHours'] })}
+              items={[{ id: '1', label: '1 h' }, { id: '6', label: '6 h' }, { id: '12', label: '12 h' }, { id: '24', label: '24 h' }]}
+            />
           </Row>
           <Row
             label="Download automatically"

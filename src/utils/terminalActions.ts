@@ -1,5 +1,6 @@
 import { useAgentStore } from '@/store/useAgentStore';
 import { useLayoutStore, type BottomTab } from '@/store/useLayoutStore';
+import { useTerminalStore } from '@/store/useTerminalStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 
 export const FOCUS_TERMINAL_EVENT = 'agent-hq:focus-terminal';
@@ -7,8 +8,9 @@ export const FOCUS_TERMINAL_EVENT = 'agent-hq:focus-terminal';
 /** Shows the integrated terminal in the workspace and puts the keyboard focus in it. */
 export function openIntegratedTerminal(): void {
   useAgentStore.getState().setActiveView('workspace');
+  useTerminalStore.getState().requestFocus();
   openWorkspaceBottomTab('terminal', false);
-  setTimeout(() => window.dispatchEvent(new Event(FOCUS_TERMINAL_EVENT)), 60);
+  requestAnimationFrame(() => window.dispatchEvent(new Event(FOCUS_TERMINAL_EVENT)));
 }
 
 /** Toggles the Explorer tree in either Chat-first right workbench or classic Code layout. */

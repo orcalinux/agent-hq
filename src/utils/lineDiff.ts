@@ -4,8 +4,10 @@ const MAX_CELLS = 4_000_000;
 
 /** Line diff of `before` → `after`. Common ends are trimmed first; the middle uses an LCS table when it is small enough. */
 export function lineDiff(before: string | null, after: string): DiffOp[] {
-  const a = before === null || before === '' ? [] : before.split('\n');
-  const b = after === '' ? [] : after.split('\n');
+  const normBefore = before === null ? '' : before.replace(/\r\n/g, '\n');
+  const normAfter = after.replace(/\r\n/g, '\n');
+  const a = normBefore === '' ? [] : normBefore.split('\n');
+  const b = normAfter === '' ? [] : normAfter.split('\n');
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;

@@ -4,7 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { getWorkspaceRoot, loadConfig, maskSecret } from './config';
 import { currentEmbedder } from './embeddings';
-import { projectCommand, resolveSpawnTarget } from './execution';
+import { executableEnv, projectCommand, resolveSpawnTarget } from './execution';
 import { repoDetails } from './gitInfo';
 import { runHeadlessMission, type HeadlessRunMode } from './headlessRun';
 import { addLessons, lessonsFor, loadLessons, memoryContext, searchLessons, type LessonInput } from './memory';
@@ -99,6 +99,8 @@ export const MCP_TOOLS: McpToolSpec[] = [
               source: { type: 'string', enum: ['qa', 'mentor', 'verification', 'reflection', 'user'] },
               text: { type: 'string' },
               pinned: { type: 'boolean' },
+              runId: { type: 'string' },
+              taskId: { type: 'string' },
             },
           },
         },
@@ -162,7 +164,6 @@ export const MCP_TOOLS: McpToolSpec[] = [
     description: 'Run a headless ask, plan, or multi-task build prompt against a connected Agent HQ model.',
     inputSchema: {
       type: 'object',
-      required: ['prompt'],
       properties: {
         prompt: { type: 'string' },
         mode: { type: 'string', enum: ['ask', 'plan', 'build'] },
@@ -193,10 +194,12 @@ export const MCP_TOOLS: McpToolSpec[] = [
         id: { type: 'string' },
         title: { type: 'string' },
         summary: { type: 'string' },
+        status: { type: 'string', enum: ['active', 'paused', 'completed', 'archived'] },
         verifyCommand: { type: 'string' },
         acceptanceCriteria: { type: 'array', items: { type: 'string' } },
         decisions: { type: 'array', items: { type: 'string' } },
         items: { type: 'array', items: { type: 'object' } },
+        templatePackId: { type: 'string' },
         setActive: { type: 'boolean' },
       },
     },
@@ -213,8 +216,17 @@ export const MCP_TOOLS: McpToolSpec[] = [
         completedItemIds: { type: 'array', items: { type: 'string' } },
         verifiedItemIds: { type: 'array', items: { type: 'string' } },
         touchedFiles: { type: 'array', items: { type: 'string' } },
+        verification: {
+          type: 'object',
+          properties: {
+            command: { type: 'string' },
+            exitCode: { type: 'integer' },
+          },
+        },
+        qaVerdict: { type: 'string', enum: ['approve', 'reject'] },
         blockers: { type: 'array', items: { type: 'string' } },
         nextHandoff: { type: 'string' },
+        runId: { type: 'string' },
       },
     },
   },
@@ -229,7 +241,7 @@ function readVersionFallback(): string {
       /* ignore */
     }
   }
-  return '0.26.0';
+  return '0.27.0';
 }
 
 function executeAllowedInWorkspace(root: string, command: string, timeoutMs?: unknown): Promise<{ ok: boolean; command: string; stdout: string; stderr: string; exitCode: number | null; durationMs: number }> {
@@ -240,10 +252,11 @@ function executeAllowedInWorkspace(root: string, command: string, timeoutMs?: un
   const start = Date.now();
   const execution = projectCommand(parsed.program!, root, { ...process.env, FORCE_COLOR: '0', CI: '1' });
   const target = resolveSpawnTarget(execution.program, parsed.args!, execution.env);
+  const spawnEnv = executableEnv(target.program, execution.env);
   const limit = 512 * 1024;
   const durationLimit = executionTimeoutMs(timeoutMs);
   return new Promise((resolve) => {
-    const child = spawn(target.program, target.args, { cwd: root, env: execution.env, shell: false });
+    const child = spawn(target.program, target.args, { cwd: root, env: spawnEnv, shell: false });
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -297,9 +310,10 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
       const query = String(args.query ?? '').slice(0, 4000);
       const agentId = typeof args.agentId === 'string' && args.agentId ? args.agentId : undefined;
       const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 50);
-      const candidates = lessonsFor(loadLessons(root), agentId);
+      const all = loadLessons(root);
+      const candidates = lessonsFor(all, agentId);
       const { embedder } = await currentEmbedder();
-      return await searchLessons(root, candidates, query, embedder, limit);
+      return await searchLessons(root, candidates, query, embedder, limit, new Set(all.map((l) => l.id)));
     }
     case 'agent_hq_memory_add': {
       const rawLessons = Array.isArray(args.lessons) ? (args.lessons as LessonInput[]) : [];
@@ -324,12 +338,11 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
       const runId = String(args.runId ?? '');
       const taskId = String(args.taskId ?? '');
       const attempt = typeof args.attempt === 'number' ? args.attempt : 1;
-      const files = Array.isArray(args.files)
-        ? (args.files as Array<{ path?: unknown; content?: unknown }>)
-            .filter((f) => typeof f?.path === 'string' && typeof f?.content === 'string')
-            .map((f) => ({ path: f.path as string, content: f.content as string }))
-        : null;
-      if (!runId || !taskId || !files) throw new Error('runId, taskId, and files are required.');
+      if (!Array.isArray(args.files) || !args.files.every((f) => f && typeof f === 'object' && !Array.isArray(f) && typeof (f as { path?: unknown }).path === 'string' && typeof (f as { content?: unknown }).content === 'string')) {
+        throw new Error('files must be an array of { path, content } objects.');
+      }
+      const files = (args.files as Array<{ path: string; content: string }>).map((f) => ({ path: f.path, content: f.content }));
+      if (!runId || !taskId) throw new Error('runId, taskId, and files are required.');
       return await stageTaskWorkspace(root, runId, taskId, attempt, files);
     }
     case 'agent_hq_worker_verify': {
@@ -390,6 +403,7 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
         worktree: Boolean(args.worktree),
         goalId: typeof args.goalId === 'string' ? args.goalId : undefined,
         continueGoal,
+        source: 'mcp',
       });
     }
     case 'agent_hq_progress_get': {
@@ -402,14 +416,27 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
       return upsertGoal(root, args as unknown as UpsertGoalInput);
     }
     case 'agent_hq_progress_checkpoint': {
+      const rawVer = args.verification && typeof args.verification === 'object' && !Array.isArray(args.verification)
+        ? (args.verification as { command?: unknown; exitCode?: unknown })
+        : null;
+      const verification = rawVer && typeof rawVer.command === 'string'
+        ? {
+            command: rawVer.command,
+            exitCode: typeof rawVer.exitCode === 'number' && Number.isFinite(rawVer.exitCode) ? rawVer.exitCode : null,
+          }
+        : undefined;
+      const qaVerdict = args.qaVerdict === 'approve' || args.qaVerdict === 'reject' ? args.qaVerdict : undefined;
       return addCheckpoint(root, {
         goalId: typeof args.goalId === 'string' ? args.goalId : undefined,
         summary: String(args.summary ?? ''),
         completedItemIds: Array.isArray(args.completedItemIds) ? args.completedItemIds.map(String) : undefined,
         verifiedItemIds: Array.isArray(args.verifiedItemIds) ? args.verifiedItemIds.map(String) : undefined,
         touchedFiles: Array.isArray(args.touchedFiles) ? args.touchedFiles.map(String) : undefined,
+        verification,
+        qaVerdict,
         blockers: Array.isArray(args.blockers) ? args.blockers.map(String) : undefined,
         nextHandoff: typeof args.nextHandoff === 'string' ? args.nextHandoff : undefined,
+        runId: typeof args.runId === 'string' ? args.runId : undefined,
         source: 'mcp',
       });
     }
@@ -509,17 +536,21 @@ export async function startMcpStdioServer(opts: { version?: string; workspace?: 
     rl.on('line', (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
-      chain = chain.then(async () => {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(trimmed);
-        } catch {
-          writeLine({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
-          return;
-        }
-        const reply = await handleMcpRequest(parsed, opts);
-        if (reply !== null) writeLine(reply);
-      });
+      chain = chain
+        .then(async () => {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            writeLine({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+            return;
+          }
+          const reply = await handleMcpRequest(parsed, opts);
+          if (reply !== null) writeLine(reply);
+        })
+        .catch((err) => {
+          writeLine({ jsonrpc: '2.0', id: null, error: { code: -32603, message: (err as Error)?.message || 'Internal MCP error' } });
+        });
     });
     rl.once('close', () => {
       void chain.finally(() => resolve());

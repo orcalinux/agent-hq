@@ -52,15 +52,26 @@ export function computeGoalProgress(goal: ProgressGoal | null | undefined): {
 export function buildContinuePrompt(goal: ProgressGoal, extra?: string): string {
   const latest = goal.checkpoints[goal.checkpoints.length - 1];
   const open = goal.items.filter((i) => i.status !== 'verified');
+  const shown = open.slice(0, 12);
+  const more = open.length > shown.length ? `\n…and ${open.length - shown.length} more` : '';
+  const checkpointLine = latest
+    ? `Latest checkpoint (${new Date(latest.timestamp).toLocaleString()}): ${latest.summary}${latest.nextHandoff?.trim() ? `\nNext handoff: ${latest.nextHandoff.trim()}` : ''}`
+    : '';
+  const itemsBlock = open.length
+    ? `Remaining items (${open.length}):\n${shown
+        .map((i) => `- [${i.status}] ${i.title}${i.description ? ` — ${i.description}` : ''}${i.notes ? `: ${i.notes}` : ''}`)
+        .join('\n')}${more}`
+    : goal.items.length
+      ? 'Verify that all goal acceptance criteria are satisfied and tested.'
+      : 'No checklist items defined yet. Follow the goal summary and acceptance criteria.';
   const lines = [
     `Continue persistent goal "${goal.title}" [${goal.id}].`,
     goal.summary ? `Summary: ${goal.summary}` : '',
+    goal.verifyCommand ? `Verification command: ${goal.verifyCommand}` : '',
     goal.decisions.length ? `Locked decisions:\n${goal.decisions.map((d) => `- ${d}`).join('\n')}` : '',
     goal.acceptanceCriteria.length ? `Acceptance criteria:\n${goal.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}` : '',
-    open.length
-      ? `Remaining items (${open.length}):\n${open.slice(0, 12).map((i) => `- [${i.status}] ${i.title}${i.notes ? `: ${i.notes}` : ''}`).join('\n')}`
-      : 'Verify that all goal acceptance criteria are satisfied and tested.',
-    latest ? `Latest checkpoint (${new Date(latest.timestamp).toLocaleString()}): ${latest.summary}\nNext handoff: ${latest.nextHandoff}` : '',
+    itemsBlock,
+    checkpointLine,
     latest?.blockers?.length ? `Open blockers to resolve:\n${latest.blockers.map((b) => `- ${b}`).join('\n')}` : '',
     extra?.trim() ? `Additional direction: ${extra.trim()}` : '',
   ].filter(Boolean);

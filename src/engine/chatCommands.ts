@@ -77,8 +77,13 @@ export function parseCommandArgs(rest: string): string[] {
   const args: string[] = [];
   const trimmed = rest.trim();
   if (!trimmed) return args;
-  for (const match of trimmed.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
-    args.push(match[1] ?? match[2] ?? match[3] ?? '');
+  for (const match of trimmed.matchAll(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)) {
+    const raw = match[0];
+    if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+      args.push(raw.slice(1, -1));
+    } else {
+      args.push(raw.replace(/"([^"]*)"|'([^']*)'/g, (_m, a?: string, b?: string) => a ?? b ?? ''));
+    }
   }
   return args;
 }
@@ -93,10 +98,10 @@ export function expandCustomCommandTemplate(
   vars?: { file?: string; project?: string },
 ): string {
   const trimmedRest = rest.trim();
-  const usesInput = /\{\{\s*input\s*\}\}|\$ARGUMENTS|\$[1-9]\b/i.test(template);
+  const usesInput = /\{\{\s*input\s*\}\}|\$ARGUMENTS\b|\$[1-9]\b/i.test(template);
   const args = parseCommandArgs(trimmedRest);
   const expanded = template.replace(
-    /\{\{\s*(input|file|project)\s*\}\}|\$ARGUMENTS|\$([1-9])\b/gi,
+    /\{\{\s*(input|file|project)\s*\}\}|\$ARGUMENTS\b|\$([1-9])\b/gi,
     (_full, kind?: string, posIndex?: string) => {
       if (posIndex) return args[Number(posIndex) - 1] ?? '';
       const key = kind?.toLowerCase();

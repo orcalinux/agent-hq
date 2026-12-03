@@ -7,6 +7,7 @@ import type {
   ProgressItem,
   ProgressStoreFile,
 } from '@/types';
+import { useWorkspaceStore } from './useWorkspaceStore';
 
 interface ProgressState {
   goals: ProgressGoal[];
@@ -77,38 +78,63 @@ export const useProgressStore = create<ProgressState>()((set, get) => ({
       const res = await api.progress();
       set({ ...applyStore(res.store), file: res.file, markdownFile: res.markdownFile });
     } catch (err) {
-      set({ loaded: true, loading: false, error: (err as Error).message });
+      set({ goals: [], activeGoalId: null, loaded: true, loading: false, error: (err as Error).message });
     }
   },
 
   upsertGoal: async (input) => {
-    const res = await api.upsertProgressGoal(input);
-    set(applyStore(res.store));
-    return res.goal;
+    try {
+      const res = await api.upsertProgressGoal(input);
+      set(applyStore(res.store));
+      return res.goal;
+    } catch (err) {
+      set({ error: (err as Error).message });
+      throw err;
+    }
   },
 
   patchGoal: async (id, patch) => {
-    const res = await api.patchProgressGoal(id, patch);
-    set(applyStore(res.store));
-    return res.goal;
+    try {
+      const res = await api.patchProgressGoal(id, patch);
+      set(applyStore(res.store));
+      return res.goal;
+    } catch (err) {
+      set({ error: (err as Error).message });
+      throw err;
+    }
   },
 
   setActiveGoal: async (id) => {
     const target = id ?? get().activeGoalId;
     if (!target) return;
-    const res = await api.patchProgressGoal(target, { setActive: id !== null });
-    set(applyStore(res.store));
+    try {
+      const res = await api.patchProgressGoal(target, { setActive: id !== null });
+      set(applyStore(res.store));
+    } catch (err) {
+      set({ error: (err as Error).message });
+      throw err;
+    }
   },
 
   deleteGoal: async (id) => {
-    const res = await api.deleteProgressGoal(id);
-    set(applyStore(res.store));
+    try {
+      const res = await api.deleteProgressGoal(id);
+      set(applyStore(res.store));
+    } catch (err) {
+      set({ error: (err as Error).message });
+      throw err;
+    }
   },
 
   addCheckpoint: async (input) => {
-    const res = await api.addProgressCheckpoint(input);
-    set(applyStore(res.store));
-    return res.checkpoint;
+    try {
+      const res = await api.addProgressCheckpoint(input);
+      set(applyStore(res.store));
+      return res.checkpoint;
+    } catch (err) {
+      set({ error: (err as Error).message });
+      throw err;
+    }
   },
 
   setKeepLocal: async (keepLocal) => {
@@ -122,3 +148,11 @@ export const useProgressStore = create<ProgressState>()((set, get) => ({
     }
   },
 }));
+
+let lastProgressRoot: string | null = null;
+useWorkspaceStore.subscribe((s) => {
+  if (!s.root || s.root === lastProgressRoot) return;
+  lastProgressRoot = s.root;
+  useProgressStore.setState({ goals: [], activeGoalId: null, loaded: false, error: null });
+  void useProgressStore.getState().load();
+});

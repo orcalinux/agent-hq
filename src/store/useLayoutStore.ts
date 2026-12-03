@@ -14,6 +14,7 @@ interface LayoutState {
   workspaceLayout: WorkspaceLayout;
   workbenchOpen: boolean;
   workbenchWidth: number;
+  workbenchWidthCustom: boolean;
   workbenchExplorerVisible: boolean;
   workbenchBottomVisible: boolean;
   explorerWidth: number;
@@ -39,6 +40,7 @@ const DEFAULTS = {
   workspaceLayout: 'chat' as WorkspaceLayout,
   workbenchOpen: false,
   workbenchWidth: 560,
+  workbenchWidthCustom: false,
   workbenchExplorerVisible: false,
   workbenchBottomVisible: false,
   explorerWidth: 248,
@@ -65,20 +67,28 @@ export const useLayoutStore = create<LayoutState>()(
       version: 1,
       storage: safeStorage,
       migrate: (persisted, version) => {
-        const p = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<LayoutState>;
+        const p = (persisted && typeof persisted === 'object' && !Array.isArray(persisted) ? persisted : {}) as Partial<LayoutState>;
+        const validWidth = typeof p.workbenchWidth === 'number' && Number.isFinite(p.workbenchWidth) && p.workbenchWidth > 0 ? p.workbenchWidth : DEFAULTS.workbenchWidth;
         if (version < 1) {
-          const keepChangesOpen = p.bottomTab === 'changes' && p.bottomVisible === true;
+          const keepChangesOpen = p.bottomTab === 'changes' && p.bottomVisible !== false;
           return {
             ...DEFAULTS,
             ...p,
+            chatVisible: true,
             workspaceLayout: 'chat' as WorkspaceLayout,
-            workbenchWidth: typeof p.workbenchWidth === 'number' ? p.workbenchWidth : DEFAULTS.workbenchWidth,
+            workbenchWidth: validWidth,
+            workbenchWidthCustom: false,
             workbenchExplorerVisible: false,
             workbenchOpen: keepChangesOpen,
             workbenchBottomVisible: keepChangesOpen,
           };
         }
-        return { ...DEFAULTS, ...p };
+        return {
+          ...DEFAULTS,
+          ...p,
+          workbenchWidth: validWidth,
+          workbenchWidthCustom: Boolean(p.workbenchWidthCustom),
+        };
       },
       partialize: ({ set: _s, toggle: _t, reset: _r, ...rest }) => rest,
     }

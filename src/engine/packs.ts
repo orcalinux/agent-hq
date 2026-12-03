@@ -74,49 +74,67 @@ export function parsePackJson(raw: string): { ok: true; pack: AgentHqPack } | { 
   const version = String(obj.version ?? '1.0.0').trim().slice(0, 32) || '1.0.0';
   const author = String(obj.author ?? 'Community').trim().slice(0, 80) || 'Community';
   const description = String(obj.description ?? '').trim().slice(0, 400);
-  const tags = Array.isArray(obj.tags)
-    ? obj.tags.map((t) => String(t ?? '').trim().toLowerCase().slice(0, 24)).filter(Boolean).slice(0, 10)
-    : [];
+  const stringList = (arr: unknown, maxItems: number, maxLen: number, lower = false): string[] => {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((v): v is string => typeof v === 'string')
+      .map((v) => {
+        const t = v.trim().slice(0, maxLen);
+        return lower ? t.toLowerCase() : t;
+      })
+      .filter(Boolean)
+      .slice(0, maxItems);
+  };
+  const tags = stringList(obj.tags, 10, 24, true);
 
   const agents: PackAgentTemplate[] = [];
+  const agentKeys = new Set<string>();
   if (obj.agents !== undefined) {
     if (!Array.isArray(obj.agents)) return { ok: false, error: 'Pack agents must be an array.' };
     for (let i = 0; i < Math.min(obj.agents.length, 25); i += 1) {
       const a = obj.agents[i] as Record<string, unknown> | null;
-      if (!a || typeof a !== 'object') return { ok: false, error: `Invalid agent template at index ${i}.` };
+      if (!a || typeof a !== 'object' || Array.isArray(a)) return { ok: false, error: `Invalid agent template at index ${i}.` };
       const role = String(a.role ?? '').trim() as PackAgentTemplate['role'];
       if (!AGENT_ROLES.has(role)) return { ok: false, error: `Invalid agent role "${role}" in pack.` };
       const aName = String(a.name ?? '').trim().slice(0, 40);
       const title = String(a.title ?? '').trim().slice(0, 80);
       const systemPrompt = String(a.systemPrompt ?? '').trim().slice(0, 4000);
       if (!aName || !systemPrompt) return { ok: false, error: `Agent at index ${i} needs a name and systemPrompt.` };
+      const key = String(a.key ?? `agent-${i + 1}`).trim().slice(0, 64) || `agent-${i + 1}`;
+      if (agentKeys.has(key)) return { ok: false, error: `Duplicate agent key "${key}" in pack.` };
+      agentKeys.add(key);
+      const skills = stringList(a.skills, 12, 40);
       agents.push({
-        key: String(a.key ?? `agent-${i + 1}`).trim().slice(0, 64) || `agent-${i + 1}`,
+        key,
         name: aName,
         role,
         title: title || `${role} specialist`,
         ...(typeof a.specialty === 'string' && a.specialty.trim() ? { specialty: a.specialty.trim().slice(0, 120) } : {}),
         ...(typeof a.focus === 'string' && a.focus.trim() ? { focus: a.focus.trim().slice(0, 1200) } : {}),
         systemPrompt,
-        ...(Array.isArray(a.skills) ? { skills: a.skills.map((s) => String(s).trim().slice(0, 40)).filter(Boolean).slice(0, 12) } : {}),
+        ...(a.skills !== undefined && skills.length ? { skills } : {}),
       });
     }
   }
 
   const lessons: PackLessonTemplate[] = [];
+  const lessonKeys = new Set<string>();
   if (obj.lessons !== undefined) {
     if (!Array.isArray(obj.lessons)) return { ok: false, error: 'Pack lessons must be an array.' };
     for (let i = 0; i < Math.min(obj.lessons.length, 50); i += 1) {
       const l = obj.lessons[i] as Record<string, unknown> | null;
-      if (!l || typeof l !== 'object') return { ok: false, error: `Invalid lesson template at index ${i}.` };
+      if (!l || typeof l !== 'object' || Array.isArray(l)) return { ok: false, error: `Invalid lesson template at index ${i}.` };
       const kind = String(l.kind ?? '').trim() as PackLessonTemplate['kind'];
       if (!(LESSON_KINDS as readonly string[]).includes(kind)) {
         return { ok: false, error: `Invalid lesson kind "${kind}" at index ${i}.` };
       }
       const text = String(l.text ?? '').trim().slice(0, 400);
       if (!text) return { ok: false, error: `Lesson at index ${i} cannot be empty.` };
+      const key = String(l.key ?? `lesson-${i + 1}`).trim().slice(0, 64) || `lesson-${i + 1}`;
+      if (lessonKeys.has(key)) return { ok: false, error: `Duplicate lesson key "${key}" in pack.` };
+      lessonKeys.add(key);
       lessons.push({
-        key: String(l.key ?? `lesson-${i + 1}`).trim().slice(0, 64) || `lesson-${i + 1}`,
+        key,
         agentId: typeof l.agentId === 'string' && l.agentId.trim() ? l.agentId.trim().slice(0, 64) : undefined,
         kind,
         text,
@@ -126,11 +144,13 @@ export function parsePackJson(raw: string): { ok: true; pack: AgentHqPack } | { 
   }
 
   const commands: PackCommandTemplate[] = [];
+  const commandKeys = new Set<string>();
+  const commandSlugs = new Set<string>();
   if (obj.commands !== undefined) {
     if (!Array.isArray(obj.commands)) return { ok: false, error: 'Pack commands must be an array.' };
     for (let i = 0; i < Math.min(obj.commands.length, 25); i += 1) {
       const c = obj.commands[i] as Record<string, unknown> | null;
-      if (!c || typeof c !== 'object') return { ok: false, error: `Invalid command template at index ${i}.` };
+      if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, error: `Invalid command template at index ${i}.` };
       const slug = normalizeCommandName(String(c.name ?? ''));
       if (!COMMAND_SLUG_RE.test(slug)) {
         return { ok: false, error: `Invalid command name "${c.name}" in pack.` };
@@ -138,13 +158,20 @@ export function parsePackJson(raw: string): { ok: true; pack: AgentHqPack } | { 
       if (RESERVED_CHAT_COMMANDS.has(slug)) {
         return { ok: false, error: `Pack command "/${slug}" cannot override a built-in command.` };
       }
+      if (commandSlugs.has(slug)) {
+        return { ok: false, error: `Duplicate command "/${slug}" in pack.` };
+      }
+      commandSlugs.add(slug);
       const template = String(c.template ?? '').trim().slice(0, 4000);
       if (!template) return { ok: false, error: `Command "/${slug}" needs a template.` };
+      const key = String(c.key ?? `cmd-${i + 1}`).trim().slice(0, 64) || `cmd-${i + 1}`;
+      if (commandKeys.has(key)) return { ok: false, error: `Duplicate command key "${key}" in pack.` };
+      commandKeys.add(key);
       const modeRaw = typeof c.mode === 'string' ? c.mode.trim().toLowerCase() : undefined;
       const mode: OrchestratorMode | undefined =
         modeRaw === 'ask' || modeRaw === 'plan' || modeRaw === 'build' ? modeRaw : undefined;
       commands.push({
-        key: String(c.key ?? `cmd-${i + 1}`).trim().slice(0, 64) || `cmd-${i + 1}`,
+        key,
         name: slug,
         description: String(c.description ?? '').trim().slice(0, 160),
         template,
@@ -154,28 +181,33 @@ export function parsePackJson(raw: string): { ok: true; pack: AgentHqPack } | { 
   }
 
   const goalBlueprints: PackGoalBlueprint[] = [];
+  const blueprintKeys = new Set<string>();
   if (obj.goalBlueprints !== undefined) {
     if (!Array.isArray(obj.goalBlueprints)) return { ok: false, error: 'Pack goalBlueprints must be an array.' };
     for (let i = 0; i < Math.min(obj.goalBlueprints.length, 20); i += 1) {
       const g = obj.goalBlueprints[i] as Record<string, unknown> | null;
-      if (!g || typeof g !== 'object') return { ok: false, error: `Invalid goal blueprint at index ${i}.` };
+      if (!g || typeof g !== 'object' || Array.isArray(g)) return { ok: false, error: `Invalid goal blueprint at index ${i}.` };
       const bpTitle = String(g.title ?? '').trim().slice(0, 200);
       if (!bpTitle) return { ok: false, error: `Goal blueprint at index ${i} needs a title.` };
+      const key = String(g.key ?? `bp-${i + 1}`).trim().slice(0, 64) || `bp-${i + 1}`;
+      if (blueprintKeys.has(key)) return { ok: false, error: `Duplicate goal blueprint key "${key}" in pack.` };
+      blueprintKeys.add(key);
       const itemsRaw = Array.isArray(g.items) ? (g.items as Array<Record<string, unknown>>) : [];
       const items = itemsRaw
         .map((it) => ({
-          title: String(it?.title ?? '').trim().slice(0, 200),
+          title: typeof it?.title === 'string' ? it.title.trim().slice(0, 200) : '',
           ...(typeof it?.description === 'string' && it.description.trim() ? { description: it.description.trim().slice(0, 800) } : {}),
         }))
         .filter((it) => Boolean(it.title))
         .slice(0, 100);
+      const decisions = stringList(g.decisions, 30, 300);
       goalBlueprints.push({
-        key: String(g.key ?? `bp-${i + 1}`).trim().slice(0, 64) || `bp-${i + 1}`,
+        key,
         title: bpTitle,
         summary: String(g.summary ?? '').trim().slice(0, 1200),
         ...(typeof g.verifyCommand === 'string' && g.verifyCommand.trim() ? { verifyCommand: g.verifyCommand.trim().slice(0, 200) } : {}),
-        acceptanceCriteria: Array.isArray(g.acceptanceCriteria) ? g.acceptanceCriteria.map((c) => String(c).trim().slice(0, 300)).filter(Boolean).slice(0, 30) : [],
-        ...(Array.isArray(g.decisions) ? { decisions: g.decisions.map((d) => String(d).trim().slice(0, 300)).filter(Boolean).slice(0, 30) } : {}),
+        acceptanceCriteria: stringList(g.acceptanceCriteria, 30, 300),
+        ...(Array.isArray(g.decisions) && decisions.length ? { decisions } : {}),
         items,
       });
     }
@@ -219,24 +251,34 @@ export function exportUserPack(input: {
   commands: CustomChatCommand[];
   goals: ProgressGoal[];
 }): AgentHqPack {
-  const agents: PackAgentTemplate[] = input.agents
-    .filter((a) => a.role !== 'manager' && a.role !== 'intern')
-    .map((a, idx) => ({
-      key: `agent-${idx + 1}`,
+  const exportedAgents = input.agents.filter((a) => a.role !== 'manager' && a.role !== 'intern' && a.name.trim() && a.systemPrompt.trim());
+  const agentKeyById = new Map<string, string>();
+  const agents: PackAgentTemplate[] = exportedAgents.map((a, idx) => {
+    const key = `agent-${idx + 1}`;
+    agentKeyById.set(a.id, key);
+    return {
+      key,
       name: a.name,
       role: a.role as PackAgentTemplate['role'],
       title: a.title,
       ...(a.specialty ? { specialty: a.specialty } : {}),
       ...(a.focus ? { focus: a.focus } : {}),
-      systemPrompt: a.systemPrompt,
-    }));
+      systemPrompt: a.systemPrompt.trim(),
+    };
+  });
 
-  const lessons: PackLessonTemplate[] = input.lessons.map((l, idx) => ({
-    key: `lesson-${idx + 1}`,
-    kind: l.kind,
-    text: l.text,
-    ...(l.pinned ? { pinned: true } : {}),
-  }));
+  const lessons: PackLessonTemplate[] = input.lessons
+    .filter((l) => l.text.trim())
+    .map((l, idx) => {
+      const mappedAgent = l.agentId && agentKeyById.has(l.agentId) ? agentKeyById.get(l.agentId) : undefined;
+      return {
+        key: `lesson-${idx + 1}`,
+        ...(mappedAgent ? { agentId: mappedAgent } : {}),
+        kind: l.kind,
+        text: l.text,
+        ...(l.pinned ? { pinned: true } : {}),
+      };
+    });
 
   const commands: PackCommandTemplate[] = input.commands.map((c, idx) => ({
     key: `cmd-${idx + 1}`,
@@ -258,6 +300,10 @@ export function exportUserPack(input: {
       ...(item.description ? { description: item.description } : {}),
     })),
   }));
+
+  if (agents.length + lessons.length + commands.length + goalBlueprints.length === 0) {
+    throw new Error('Select at least one valid item to export a pack.');
+  }
 
   return {
     schemaVersion: 1,

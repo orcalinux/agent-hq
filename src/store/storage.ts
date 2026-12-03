@@ -18,14 +18,22 @@ export const safeStorage = createJSONStorage(() => {
           const saved = desktop.read(key);
           const value = saved.restore ? saved.value : local.getItem(key);
           if (saved.restore) {
-            if (value === null) local.removeItem(key);
-            else local.setItem(key, value);
+            try {
+              if (value === null) local.removeItem(key);
+              else local.setItem(key, value);
+            } catch {
+              /* ignore quota errors when mirroring from desktop state */
+            }
           }
           desktop.write(key, value);
           return value;
         },
         setItem: (key: string, value: string) => {
-          local.setItem(key, value);
+          try {
+            local.setItem(key, value);
+          } catch {
+            /* ignore browser storage quota errors so desktop state still saves */
+          }
           desktop.write(key, value);
         },
         removeItem: (key: string) => {

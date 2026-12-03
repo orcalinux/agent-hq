@@ -58,9 +58,9 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-canvas text-fg">
+    <div className="flex h-full flex-col overflow-clip bg-canvas text-fg">
       <TitleBar />
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-clip">
         <Sidebar />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" aria-label={activeView}>
           <ErrorBoundary key={activeView} scope={activeView.charAt(0).toUpperCase() + activeView.slice(1)}>

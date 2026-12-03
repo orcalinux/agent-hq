@@ -4,7 +4,7 @@ The public site is `https://orcalinux.github.io/agent-hq/`. Its source uses plai
 
 ## Architecture
 
-- `site/index.html`: Semantic HTML document with `<meta name="color-scheme" content="light dark">`, tiny inline FOUC-prevention theme script, 7-screen Studio Tour (`Workspace`, `Agents`, `Tasks`, `Office`, `Growth`, `Reports`, `Connections`), v0.26.0 Capability Bento Grid, Execution Loop, 4-tab Developer Workbench (`Headless CLI`, `MCP Server`, `OpenAPI 3.1 / HTTP`, `Unix Man Pages`), Autonomy & Safeguards, FAQ `<details>`, and Downloads.
+- `site/index.html`: Semantic HTML document with `<meta name="color-scheme" content="light dark">`, tiny inline FOUC-prevention theme script, 7-screen Studio Tour (`Workspace`, `Agents`, `Tasks`, `Office`, `Growth`, `Reports`, `Connections`), v0.27.0 Capability Bento Grid, Execution Loop, 4-tab Developer Workbench (`Headless CLI`, `MCP Server`, `OpenAPI 3.1 / HTTP`, `Unix Man Pages`), Autonomy & Safeguards, FAQ `<details>`, and Downloads.
 - `site/styles/`: Cascade-layered stylesheets (`tokens.css`, `base.css`, `components.css`, `sections.css`, `responsive.css`) concatenated into `site-dist/style.css?v=<hash>`.
 - `site/scripts/`: Focused ES modules (`theme.js`, `navigation.js`, `tour.js`, `workbench.js`, `motion.js`, `releases.js`, `main.js`) with content-hashed relative imports.
 

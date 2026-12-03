@@ -85,17 +85,12 @@ export function computeLineDiff(oldText: string, newText: string): DiffLine[] {
 export function parseUnifiedDiff(patch: string): DiffLine[] {
   const lines = splitLines(patch);
   const out: DiffLine[] = [];
-  const hasHunk = lines.some((l) => l.startsWith('@@'));
+  const hasHunk = lines.some((l) => /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(l));
   if (!hasHunk) {
-    // Treat as +/- prefixed lines if present, else full-file addition
+    // Plain un-hunked snippet (no `@@ ... @@` hunk header): treat all lines as additions so markdown `-`/`+` lists stay verbatim.
     let newNo = 1;
-    let oldNo = 1;
-    const prefixed = lines.some((l) => /^[+-]/.test(l)) && !lines.every((l) => !/^[+\- ]/.test(l));
     for (const line of lines) {
-      if (prefixed && line.startsWith('+')) out.push({ type: 'add', content: line.slice(1), oldLineNumber: null, newLineNumber: newNo++ });
-      else if (prefixed && line.startsWith('-')) out.push({ type: 'del', content: line.slice(1), oldLineNumber: oldNo++, newLineNumber: null });
-      else if (prefixed) out.push({ type: 'context', content: line.startsWith(' ') ? line.slice(1) : line, oldLineNumber: oldNo++, newLineNumber: newNo++ });
-      else out.push({ type: 'add', content: line, oldLineNumber: null, newLineNumber: newNo++ });
+      out.push({ type: 'add', content: line, oldLineNumber: null, newLineNumber: newNo++ });
     }
     return out;
   }
@@ -110,6 +105,10 @@ export function parseUnifiedDiff(patch: string): DiffLine[] {
       newNo = parseInt(header[2], 10);
       inHunk = true;
       out.push({ type: 'hunk', content: line, oldLineNumber: null, newLineNumber: null });
+      continue;
+    }
+    if (/^(diff --git |index [0-9a-f]+\.\.[0-9a-f]+|--- |\+\+\+ |new file mode |deleted file mode )/.test(line)) {
+      inHunk = false;
       continue;
     }
     if (!inHunk) continue;
@@ -155,21 +154,28 @@ export function toSplitRows(lines: DiffLine[]): SplitRow[] {
 /** Collapse long runs of unchanged context lines, keeping `keep` lines around each change. */
 export function collapseContext(lines: DiffLine[], keep = 3): (DiffLine | { type: 'collapsed'; count: number })[] {
   const out: (DiffLine | { type: 'collapsed'; count: number })[] = [];
-  const isChange = lines.map((l) => l.type === 'add' || l.type === 'del' || l.type === 'hunk');
-  const near = lines.map((_, idx) => {
-    for (let k = Math.max(0, idx - keep); k <= Math.min(lines.length - 1, idx + keep); k++) if (isChange[k]) return true;
-    return false;
-  });
+  const near = new Array<boolean>(lines.length).fill(false);
+  let hasChange = false;
+  for (let idx = 0; idx < lines.length; idx++) {
+    const l = lines[idx];
+    if (l.type === 'add' || l.type === 'del' || l.type === 'hunk') {
+      hasChange = true;
+      for (let k = Math.max(0, idx - keep); k <= Math.min(lines.length - 1, idx + keep); k++) near[k] = true;
+    }
+  }
+  if (!hasChange) return [...lines];
   let hidden = 0;
-  lines.forEach((l, idx) => {
-    if (near[idx] || !lines.some((_, k) => isChange[k])) {
+  for (let idx = 0; idx < lines.length; idx++) {
+    if (near[idx]) {
       if (hidden > 0) {
         out.push({ type: 'collapsed', count: hidden });
         hidden = 0;
       }
-      out.push(l);
-    } else hidden++;
-  });
+      out.push(lines[idx]);
+    } else {
+      hidden++;
+    }
+  }
   if (hidden > 0) out.push({ type: 'collapsed', count: hidden });
   return out;
 }

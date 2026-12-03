@@ -60,31 +60,40 @@ export function TerminalPane() {
     if (!element || !runtime) return;
     element.replaceChildren(runtime.host);
     if (!runtime.term.element) runtime.term.open(runtime.host);
-    requestAnimationFrame(() => {
+    let rafId = requestAnimationFrame(() => {
       fitActive();
       runtime.term.refresh(0, runtime.term.rows - 1);
       const focused = document.activeElement;
       const free = !focused || focused === document.body || focused === document.documentElement;
-      if (free || pane.current?.contains(focused)) runtime.term.focus();
+      const requested = useTerminalStore.getState().consumeFocus();
+      if (requested || free || pane.current?.contains(focused)) runtime.term.focus();
     });
     const observer = new ResizeObserver(() => fitActive());
     observer.observe(element);
     return () => {
+      cancelAnimationFrame(rafId);
       observer.disconnect();
       if (runtime.host.parentElement === element) runtime.host.remove();
     };
   }, [activeId, fitActive, sessions.length]);
 
   useEffect(() => {
+    let rafId = 0;
     const focus = () => {
       const runtime = activeId ? getRuntime(activeId) : undefined;
-      requestAnimationFrame(() => {
+      if (!runtime) return;
+      useTerminalStore.getState().consumeFocus();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
         fitActive();
-        runtime?.term.focus();
+        runtime.term.focus();
       });
     };
     window.addEventListener(FOCUS_TERMINAL_EVENT, focus);
-    return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, focus);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener(FOCUS_TERMINAL_EVENT, focus);
+    };
   }, [activeId, fitActive]);
 
   const clear = () => {
@@ -94,7 +103,7 @@ export function TerminalPane() {
   };
 
   return (
-    <div ref={pane} className="flex h-full min-h-0 flex-col" data-testid="integrated-terminal">
+    <div ref={pane} className="agent-hq-terminal flex h-full min-h-0 flex-col" data-testid="integrated-terminal">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line bg-surface-2/60 pl-1.5 pr-1">
         <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {sessions.map((session, index) => {

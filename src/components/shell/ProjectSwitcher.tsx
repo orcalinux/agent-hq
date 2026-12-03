@@ -289,7 +289,7 @@ export function ProjectDialog({ open, onClose, initialTab = 'open' }: { open: bo
                         >
                           <FolderGit2 className="h-4 w-4 shrink-0 text-accent" />
                           <span className="min-w-0">
-                            <span className="block truncate text-[12.5px] font-medium">{r.split('/').filter(Boolean).pop()}</span>
+                            <span className="block truncate text-[12.5px] font-medium">{r.split(/[\\/]/).filter(Boolean).pop() || r}</span>
                             <span className="block truncate font-mono text-[11px] text-fg-subtle">{r}</span>
                           </span>
                         </button>

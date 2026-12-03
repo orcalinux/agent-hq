@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adoptMentorRevision, extractFileBlocks, extractJson, parseQaVerdict, topoOrder } from '../../src/engine/orchestratorParsing';
+import { adoptMentorRevision, extractFileBlocks, extractJson, parsePlan, parseQaVerdict, topoOrder } from '../../src/engine/orchestratorParsing';
 
 describe('orchestrator parsing', () => {
   it('extracts JSON from fenced, bare and reasoning-prefixed responses', () => {
@@ -58,5 +58,51 @@ describe('orchestrator parsing', () => {
     const fixed = '```py path=a.py\nx = 2\n```';
     expect(adoptMentorRevision(junior, fixed)).toBe(fixed);
     expect(adoptMentorRevision('no files here', 'prose')).toBe('prose');
+  });
+
+  it('parses 4-backtick file blocks containing inner triple fences and drops Windows drive paths', () => {
+    const md = '````md path=docs/guide.md\n```ts\nconst x = 1;\n```\n````\n```txt path=C:\\temp\\bad.txt\nno\n```';
+    expect(extractFileBlocks(md)).toEqual([{ path: 'docs/guide.md', content: '```ts\nconst x = 1;\n```\n' }]);
+  });
+
+  it('renames reserved qa-review and duplicate task ids in parsePlan', () => {
+    const agents = {
+      'agent-backend': {
+        id: 'agent-backend',
+        name: 'Titan',
+        title: 'Backend',
+        role: 'backend' as const,
+        description: '',
+        systemPrompt: '',
+        model: '',
+        capabilities: [],
+        reviewResponsibilities: '',
+        autonomyLevel: 'Semi-Autonomous' as const,
+        status: 'idle' as const,
+        avatar: 'TI',
+        accentColor: '#3b82f6',
+        tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, estimatedCostUSD: 0, calls: 0, unpricedTokens: 0 },
+        taskProgress: 0,
+        taskHistory: [],
+      },
+    };
+    const parsed = parsePlan(
+      JSON.stringify({
+        summary: 's',
+        tasks: [
+          { id: 'qa-review', title: 'Hijack QA', description: 'd', agentId: 'agent-backend', dependsOn: [] },
+          { id: 't1', title: 'Step 1', description: 'd', agentId: 'agent-backend', dependsOn: [] },
+          { id: 't1', title: 'Step 2', description: 'd', agentId: 'agent-backend', dependsOn: ['qa-review', 't1'] },
+        ],
+      }),
+      agents,
+    );
+    expect(parsed.tasks.map((t) => t.id).includes('qa-review')).toBe(false);
+    expect(new Set(parsed.tasks.map((t) => t.id)).size).toBe(3);
+  });
+
+  it('extracts JSON from later fences when an earlier code block is not valid JSON', () => {
+    const reply = '```ts\nconst notJson = { broken: true\n```\n```json\n{"ok": true, "count": 2}\n```';
+    expect(extractJson(reply)).toEqual({ ok: true, count: 2 });
   });
 });

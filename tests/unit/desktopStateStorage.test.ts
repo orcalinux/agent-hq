@@ -48,4 +48,10 @@ describe('desktop state across local ports', () => {
     fs.writeFileSync(path.join(directory, 'agent-hq.connections.json'), '{broken');
     expect(storage.read('agent-hq.connections', 'http://127.0.0.1:47822').restore).toBe(false);
   });
+
+  it('leaves no leftover .tmp files after flush', () => {
+    storage.write('agent-hq.state', 'http://127.0.0.1:47821', '{"ok":true}');
+    storage.flush();
+    expect(fs.readdirSync(directory).some((f) => f.includes('.tmp'))).toBe(false);
+  });
 });

@@ -117,7 +117,7 @@ export function AgentGraph() {
 
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
-      <div ref={ref} className="relative min-h-[420px] min-w-0 flex-1 bg-canvas">
+      <div ref={ref} className="relative min-h-[260px] min-w-0 flex-1 bg-canvas lg:min-h-[420px]">
         <PanZoom contentWidth={width} contentHeight={height} onResetLayout={() => setLayout({ graphPositions: {} })} resetLayoutLabel="Reset node positions">
           {(view) => (
         <div className="relative" style={{ width, height }}>
@@ -153,9 +153,10 @@ export function AgentGraph() {
                   }
                 }}
                 aria-pressed={selectedId === agent.id}
+                aria-label={`${agent.name}, ${agent.title}, ${agent.status}`}
                 style={{ left: cx - nodeW / 2, top: cy - NODE_H / 2, width: nodeW, height: NODE_H }}
                 className={cn(
-                  'absolute flex cursor-grab touch-none select-none flex-col gap-1 rounded-xl border bg-surface px-3 py-2 text-left shadow-sm transition-[border-color,box-shadow,background-color] duration-200 hover:bg-surface-2 active:cursor-grabbing',
+                  'absolute flex cursor-grab touch-none select-none flex-col gap-1 rounded-xl border bg-surface px-3 py-2 text-left shadow-sm transition-[border-color,box-shadow,background-color] duration-200 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing',
                   selectedId === agent.id ? 'border-accent ring-2 ring-accent/25' : active ? 'border-accent/60' : 'border-line-strong'
                 )}
               >

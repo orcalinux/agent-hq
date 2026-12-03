@@ -111,8 +111,13 @@ export function loadLessons(root: string): Lesson[] {
 function writeAtomic(file: string, content: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  fs.writeFileSync(tmp, content, 'utf8');
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    throw err;
+  }
 }
 
 export function saveLessons(root: string, lessons: Lesson[]) {
@@ -294,7 +299,7 @@ function loadVectors(root: string, model: string): VectorCache {
 }
 
 /** Embeds lessons that have no current vector, saves the index, and returns vectors by lesson id. */
-export async function indexLessons(root: string, lessons: Lesson[], embedder: Embedder): Promise<Map<string, number[]>> {
+export async function indexLessons(root: string, lessons: Lesson[], embedder: Embedder, liveIds?: Set<string>): Promise<Map<string, number[]>> {
   const cache = loadVectors(root, embedder.model);
   const missing = lessons.filter((l) => cache.vectors[l.id]?.hash !== textHash(l.text));
   for (let i = 0; i < missing.length; i += 32) {
@@ -303,7 +308,7 @@ export async function indexLessons(root: string, lessons: Lesson[], embedder: Em
     if (vectors.length !== batch.length) throw new Error('The embedding model returned the wrong number of vectors.');
     batch.forEach((l, j) => (cache.vectors[l.id] = { hash: textHash(l.text), v: vectors[j].map((x) => Math.round(x * 1e5) / 1e5) }));
   }
-  const live = new Set(lessons.map((l) => l.id));
+  const live = liveIds ?? new Set(lessons.map((l) => l.id));
   const stale = Object.keys(cache.vectors).filter((id) => !live.has(id));
   if (missing.length || stale.length) {
     for (const id of stale) delete cache.vectors[id];
@@ -335,7 +340,8 @@ export async function searchLessons(
   candidates: Lesson[],
   query: string,
   embedder: Embedder | null,
-  limit = 8
+  limit = 8,
+  liveIds?: Set<string>
 ): Promise<SearchResult> {
   const keyword = [...bm25(query, candidates).entries()].sort((a, b) => b[1] - a[1]);
   const fused = new Map<string, { score: number; matchedBy: Set<'keyword' | 'meaning'> }>();
@@ -350,7 +356,7 @@ export async function searchLessons(
   let embeddingError: string | undefined;
   if (embedder && query.trim() && candidates.length) {
     try {
-      const vectors = await indexLessons(root, candidates, embedder);
+      const vectors = await indexLessons(root, candidates, embedder, liveIds);
       const [q] = await embedder.embed([query.slice(0, 4000)], 'query');
       const scored = candidates.map((l) => [l.id, cosine(q, vectors.get(l.id) ?? [])] as const).sort((a, b) => b[1] - a[1]);
       const meaning = scored.filter(([, s]) => standsOut(s, scored.map(([, v]) => v))).slice(0, Math.max(limit * 2, 10));
@@ -386,7 +392,8 @@ export async function memoryContext(
   const candidates = lessonsFor(all, args.agentId);
   if (!candidates.length) return { lessons: [], total: 0, mode: 'keyword' };
   const budget = Math.max(400, Math.min(args.budgetChars ?? 3500, 20_000));
-  const result = await searchLessons(root, candidates, args.query, embedder, candidates.length);
+  const liveIds = new Set(all.map((l) => l.id));
+  const result = await searchLessons(root, candidates, args.query, embedder, candidates.length, liveIds);
   const rank = new Map(result.hits.map((h, i) => [h.lesson.id, i]));
   const fitsAll = candidates.reduce((n, l) => n + l.text.length + 16, 0) <= budget;
   const ordered = [...candidates]

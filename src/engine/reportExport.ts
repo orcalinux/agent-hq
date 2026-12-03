@@ -39,17 +39,19 @@ const CSV_HEADERS = [
 ] as const;
 
 export function buildRunsCsv(runs: RunRecord[]): string {
+  const fmtIso = (ts: number | undefined) => (typeof ts === 'number' && Number.isFinite(ts) ? new Date(ts).toISOString() : '');
   const rows = [CSV_HEADERS.join(',')];
   for (const r of runs) {
-    const durationMs = r.completedAt !== undefined ? Math.max(0, r.completedAt - r.startedAt) : '';
+    const validRange = typeof r.completedAt === 'number' && Number.isFinite(r.completedAt) && Number.isFinite(r.startedAt);
+    const durationMs = validRange ? Math.max(0, r.completedAt! - r.startedAt) : '';
     const totalTokens = (Number.isFinite(r.promptTokens) ? r.promptTokens : 0) + (Number.isFinite(r.completionTokens) ? r.completionTokens : 0);
     const cells = [
       r.id,
       r.title,
       r.source,
       r.status,
-      new Date(r.startedAt).toISOString(),
-      r.completedAt !== undefined ? new Date(r.completedAt).toISOString() : '',
+      fmtIso(r.startedAt),
+      fmtIso(r.completedAt),
       durationMs,
       r.tasksCompleted,
       r.tasksTotal,

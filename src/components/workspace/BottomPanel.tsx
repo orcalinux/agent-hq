@@ -64,11 +64,14 @@ function CommandsTab() {
   const [value, setValue] = useState('');
   const [cursor, setCursor] = useState<number | null>(null);
   const [allowed, setAllowed] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const history = useMemo(() => entries.map((e) => e.command), [entries]);
   const busy = entries.some((e) => e.running);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [entries]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [entries]);
   useEffect(() => {
     api.allowedCommands().then((r) => setAllowed(r.commands.map((c) => (c.subcommands ? `${c.program} (${c.subcommands.join(', ')})` : c.program)).join(' · '))).catch(() => setAllowed(null));
   }, []);
@@ -83,7 +86,7 @@ function CommandsTab() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[12px]">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 font-mono text-[12px]">
         {entries.length === 0 ? (
           <p className="text-fg-subtle">Commands run in the project folder without a shell. {allowed ? `Allowed: ${allowed}.` : ''}</p>
         ) : null}
@@ -100,7 +103,6 @@ function CommandsTab() {
             {e.stderr ? <pre className="whitespace-pre-wrap break-words text-danger">{e.stderr}</pre> : null}
           </div>
         ))}
-        <div ref={endRef} />
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t border-line px-3 py-1.5">
         <span className="font-mono text-[12px] text-accent">$</span>
@@ -143,11 +145,14 @@ function LogsTab() {
   const activity = useAgentStore((s) => s.activity);
   const agents = useAgentStore((s) => s.agents);
   const rows = useMemo(() => activity.slice(-300), [activity]);
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [rows.length]);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [rows.length]);
   if (rows.length === 0) return <EmptyState title="No agent activity yet">Logs appear here while agents work on an approved plan.</EmptyState>;
   return (
-    <div className="h-full overflow-y-auto px-3 py-1.5 font-mono text-[11.5px]">
+    <div ref={listRef} className="h-full overflow-y-auto px-3 py-1.5 font-mono text-[11.5px]">
       {rows.map((e) => (
         <div key={e.id} className="log-row flex gap-2 py-px">
           <span className="shrink-0 text-fg-subtle">{formatClock(e.timestamp)}</span>
@@ -155,7 +160,6 @@ function LogsTab() {
           <span className={cn('break-words', LEVEL_TEXT[e.level])}>{e.text}</span>
         </div>
       ))}
-      <div ref={endRef} />
     </div>
   );
 }
@@ -247,7 +251,7 @@ function ChangesTab() {
               {canRevert(p) ? <Button size="sm" variant="ghost" onClick={() => void undo(p.id)}>Undo</Button> : null}
               {p.status === 'pending' ? (
                 <>
-                  {exists ? <Button size="sm" onClick={() => { showDiff({ path: p.path, content: p.content, label: 'agent proposal' }); void openFile(p.path); }}>Diff</Button> : null}
+                  {exists ? <Button size="sm" onClick={() => { showDiff({ path: p.path, content: p.content, label: 'agent proposal' }); void openFile(p.path, { preserveMode: true }); }}>Diff</Button> : null}
                   <Button size="sm" variant="primary" icon={Check} onClick={() => void apply(p.id)}>Apply</Button>
                   <IconButton icon={X} label="Discard proposal" size="sm" onClick={() => setStatus(p.id, 'discarded')} />
                 </>
