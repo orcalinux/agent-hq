@@ -355,3 +355,16 @@
 .ahq-tooltip { animation: ahq-tooltip-in 120ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 .ahq-tooltip[data-side="above"] { --ahq-tip-shift: 2px; }
 @media (prefers-reduced-motion: reduce) { .ahq-tooltip { animation: none; } }
+
+.agent-hq-terminal .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  width: 5px !important;
+  left: auto !important;
+  right: 2px !important;
+  border-radius: 9999px;
+}
+.agent-hq-terminal .xterm .xterm-viewport {
+  scrollbar-width: none;
+}
+.agent-hq-terminal .xterm .xterm-viewport::-webkit-scrollbar {
+  display: none;
+}

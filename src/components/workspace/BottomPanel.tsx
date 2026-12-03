@@ -301,6 +301,7 @@ export function BottomPanel() {
           label="Panel"
           value={tab}
           onChange={(t) => setLayout({ bottomTab: t })}
+          className="[&_[role=tab]]:px-2 [&_[role=tab]]:text-[12px]"
           items={[
             { id: 'terminal', label: 'Terminal' },
             { id: 'commands', label: 'Agent commands' },

@@ -187,7 +187,7 @@ export function Tabs<T extends string>({ items, value, onChange, className, labe
     if (left < list.scrollLeft || left + tab.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollTo({ left: Math.max(0, left - 8) });
   }, [value]);
   return (
-    <div ref={listRef} role="tablist" aria-label={label} className={cn('relative isolate flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-2/60 p-0.5 [scrollbar-width:none]', className)}>
+    <div ref={listRef} role="tablist" aria-label={label} className={cn('relative isolate flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-2/60 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}>
       <span ref={indicatorRef} aria-hidden="true" data-selection-indicator="" className="ahq-selection rounded-md bg-surface-3 shadow-card" />
       {items.map((item) => (
         <button

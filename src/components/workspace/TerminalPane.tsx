@@ -96,7 +96,7 @@ export function TerminalPane() {
   return (
     <div ref={pane} className="flex h-full min-h-0 flex-col" data-testid="integrated-terminal">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line bg-surface-2/60 pl-1.5 pr-1">
-        <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {sessions.map((session, index) => {
             const selected = session.id === activeId;
             return (
@@ -144,7 +144,7 @@ export function TerminalPane() {
         ) : null}
       </div>
       <div className="relative min-h-0 flex-1 bg-canvas">
-        <div ref={stage} className={cn('absolute inset-0 px-3 pb-1 pt-2', !active && 'hidden')} />
+        <div ref={stage} className={cn('absolute inset-0 pl-3 pr-1 pb-1 pt-2', !active && 'hidden')} />
         {active?.exited ? (
           <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 border-t border-line bg-surface/95 px-3 py-1.5 text-[12px] text-fg-muted backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-fg-subtle" />

@@ -40,6 +40,9 @@ export function terminalTheme(): ITheme {
     cursor: read('--accent', '#6aa3ff'),
     cursorAccent: read('--canvas', '#131316'),
     selectionBackground: light ? 'rgba(37, 99, 235, 0.22)' : 'rgba(106, 163, 255, 0.28)',
+    scrollbarSliderBackground: light ? 'rgba(24, 24, 27, 0.16)' : 'rgba(236, 236, 239, 0.14)',
+    scrollbarSliderHoverBackground: light ? 'rgba(24, 24, 27, 0.3)' : 'rgba(236, 236, 239, 0.28)',
+    scrollbarSliderActiveBackground: light ? 'rgba(37, 99, 235, 0.45)' : 'rgba(106, 163, 255, 0.45)',
     ...(light ? ANSI_LIGHT : ANSI_DARK),
   };
 }
@@ -63,6 +66,7 @@ function createRuntime(info: TerminalInfo): TerminalRuntime {
     scrollback: 5000,
     allowProposedApi: true,
     macOptionIsMeta: true,
+    overviewRuler: { width: 8 },
     theme: terminalTheme(),
   });
   const fit = new FitAddon();
