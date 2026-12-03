@@ -36,6 +36,7 @@ function buildCommands(): Command[] {
     { id: 'v-growth', group: 'Go to', label: 'Growth: agent expertise and learning', hint: 'Alt+6', run: goto('growth') },
     { id: 'v-conn', group: 'Go to', label: 'Connections & Models', hint: 'Alt+5', run: goto('connections') },
     { id: 'v-settings', group: 'Go to', label: 'Settings', hint: 'Ctrl+,', run: goto('settings') },
+    { id: 'appearance', group: 'View', label: 'Appearance & Fonts', run: () => { agent().requestSettingsSection('appearance'); agent().setActiveView('settings'); } },
     { id: 'theme', group: 'View', label: 'Switch theme (System, Light, Dark)', run: () => agent().toggleThemeMode() },
     { id: 'terminal-open', group: 'View', label: 'Open integrated terminal', hint: 'Ctrl+`', run: () => openIntegratedTerminal() },
     { id: 'terminal-external', group: 'View', label: 'Open project in external terminal app', run: () => void api.openTerminal().catch(() => undefined) },

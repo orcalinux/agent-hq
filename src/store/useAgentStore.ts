@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { usageCounts } from '@/utils/usage';
+import { applyTypography, DEFAULT_TYPOGRAPHY, normalizeTypography, type TypographySettings } from '@/utils/typography';
 import type {
   ApprovalMode,
   LearningMode,
@@ -128,6 +129,7 @@ export interface AgentStoreState {
   emailConfig: EmailNotificationConfig;
   sentEmails: SentEmailRecord[];
   verificationCommand: string;
+  typography: TypographySettings;
 
   activeMission: MissionState | null;
   selectedTaskId: string | null;
@@ -153,6 +155,8 @@ export interface AgentStoreState {
   setThemeMode: (mode: ThemeMode) => void;
   setThemePreference: (preference: ThemePreference) => void;
   toggleThemeMode: () => void;
+  setTypography: (patch: Partial<TypographySettings>) => void;
+  resetTypography: () => void;
   selectAgent: (agentId: string | null) => void;
   selectTask: (taskId: string | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -299,6 +303,7 @@ export const useAgentStore = create<AgentStoreState>()(
         emailConfig: DEFAULT_EMAIL_CONFIG,
         sentEmails: [],
         verificationCommand: '',
+        typography: DEFAULT_TYPOGRAPHY,
 
         activeMission: null,
         selectedTaskId: null,
@@ -328,6 +333,15 @@ export const useAgentStore = create<AgentStoreState>()(
           set({ themePreference: preference, themeMode: mode });
         },
         toggleThemeMode: () => get().setThemePreference(nextThemePreference(get().themePreference)),
+        setTypography: (patch) => {
+          const next = normalizeTypography({ ...get().typography, ...patch });
+          applyTypography(next);
+          set({ typography: next });
+        },
+        resetTypography: () => {
+          applyTypography(DEFAULT_TYPOGRAPHY);
+          set({ typography: { ...DEFAULT_TYPOGRAPHY } });
+        },
         selectAgent: (agentId) => set({ selectedAgentId: agentId }),
         selectTask: (taskId) => set({ selectedTaskId: taskId }),
         setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
@@ -1050,6 +1064,7 @@ export const useAgentStore = create<AgentStoreState>()(
         emailConfig: s.emailConfig,
         sentEmails: s.sentEmails,
         verificationCommand: s.verificationCommand,
+        typography: s.typography,
         checkpoints: s.checkpoints,
         runHistory: s.runHistory,
         activity: s.activity.slice(-200),
@@ -1067,6 +1082,8 @@ export const useAgentStore = create<AgentStoreState>()(
         const preference = state.themePreference ?? 'system';
         const resolved = resolveTheme(preference);
         applyTheme(resolved);
+        const typography = normalizeTypography(state.typography);
+        applyTypography(typography);
         const fixed = {
           runLimits: normalizeLimits(state.runLimits),
           budgetPolicy: normalizeBudgetPolicy(state.budgetPolicy),
@@ -1076,6 +1093,7 @@ export const useAgentStore = create<AgentStoreState>()(
           modelScope: (!state.modelScopeChosen && state.modelScope !== 'any' ? 'any' : state.modelScope) as ModelScope,
           themePreference: preference,
           themeMode: resolved,
+          typography,
         };
         Object.assign(state, fixed);
         queueMicrotask(() => {

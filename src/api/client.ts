@@ -18,6 +18,7 @@ import type {
   ProviderState,
   WorkspaceTreeEntry,
 } from '@/types';
+import type { FontsResponse, InstalledFontRecord } from '@/utils/typography';
 
 export interface TerminalInfo {
   id: string;
@@ -241,6 +242,12 @@ export const api = {
     call<{ goal: ProgressGoal | null; text: string; stats: { total: number; verified: number; completed: number; inProgress: number; blocked: number; pending: number } }>('POST', '/api/progress/context', { goalId, budgetChars }),
   setProgressSettings: (keepLocal: boolean) =>
     call<{ store: ProgressStoreFile }>('PUT', '/api/progress/settings', { keepLocal }),
+  fonts: (refresh = false) =>
+    call<FontsResponse>('GET', refresh ? '/api/fonts?refresh=1' : '/api/fonts'),
+  installFont: (id: string, scope: 'app' | 'system' = 'app') =>
+    call<{ ok: true; font: InstalledFontRecord }>('POST', '/api/fonts/install', { id, scope }),
+  removeFont: (id: string) =>
+    call<{ ok: true; id: string }>('DELETE', `/api/fonts?id=${encodeURIComponent(id)}`),
 };
 
 export interface ExecuteResult {

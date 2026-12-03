@@ -571,7 +571,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
           </div>
         </div>
       ) : null}
-      <div className={cn('shrink-0 border-t border-line', isMain ? 'bg-surface/40 px-5 py-3' : 'p-2')}>
+      <div className={cn('shrink-0', isMain ? 'px-5 pb-3.5 pt-1.5' : 'border-t border-line p-2')}>
         <div className={cn(isMain && 'mx-auto w-full max-w-3xl')}>
           {loaded && !modelOk ? (
             <div className="mb-2 flex items-center gap-2 rounded-md border border-warning/30 bg-warning-soft px-2 py-1.5 text-[12px] text-warning">
@@ -590,7 +590,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               ))}
             </div>
           ) : null}
-          <div className={cn('shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft', isMain ? 'rounded-2xl border border-line-strong/80 bg-surface' : 'rounded-xl border border-line bg-surface-2')}>
+          <div className={cn('overflow-hidden shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft', isMain ? 'rounded-2xl border border-line-strong/80 bg-surface' : 'rounded-xl border border-line bg-surface-2')}>
             <ChatInput
               value={draft}
               onChange={setDraft}

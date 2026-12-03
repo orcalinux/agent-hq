@@ -57,6 +57,18 @@ import {
   type AddCheckpointInput,
   type UpsertGoalInput,
 } from './progress';
+import {
+  discoverSystemFonts,
+  EMBEDDED_FONTS,
+  FontError,
+  type FontInstallScope,
+  installNerdFont,
+  listInstalledFonts,
+  NERD_FONT_CATALOG,
+  readInstalledFontFile,
+  removeNerdFont,
+  systemFontsInstallTargetLabel,
+} from './fonts';
 
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -1009,6 +1021,61 @@ const routes: Record<string, Handler> = {
       });
     });
   },
+
+  'GET /api/fonts': async (_req, res, url) => {
+    const refresh = url.searchParams.get('refresh') === '1';
+    const [system, installed] = await Promise.all([
+      discoverSystemFonts(refresh),
+      Promise.resolve(listInstalledFonts()),
+    ]);
+    send(res, 200, {
+      ok: true,
+      embedded: EMBEDDED_FONTS,
+      catalog: NERD_FONT_CATALOG.map(({ id, family, label, description, ligatures, approxSizeMb }) => ({
+        id,
+        family,
+        label,
+        description,
+        ligatures,
+        approxSizeMb,
+      })),
+      installed,
+      system,
+      systemInstallDir: systemFontsInstallTargetLabel(),
+    });
+  },
+
+  'POST /api/fonts/install': async (req, res) => {
+    const body = await readJson(req);
+    const id = typeof body.id === 'string' ? body.id.trim() : '';
+    if (!id) throw new HttpError(400, 'Font id is required.');
+    const rawScope = body.scope;
+    if (rawScope !== undefined && rawScope !== 'app' && rawScope !== 'system') {
+      throw new HttpError(400, 'Font install scope must be "app" or "system".');
+    }
+    const scope: FontInstallScope = rawScope === 'system' ? 'system' : 'app';
+    const font = await installNerdFont(id, { scope });
+    send(res, 200, { ok: true, font });
+  },
+
+  'DELETE /api/fonts': async (_req, res, url) => {
+    const id = url.searchParams.get('id') || '';
+    if (!id) throw new HttpError(400, 'Font id is required.');
+    await removeNerdFont(id);
+    send(res, 200, { ok: true, id });
+  },
+
+  'GET /api/fonts/file': async (_req, res, url) => {
+    const id = url.searchParams.get('id') || '';
+    const file = url.searchParams.get('file') || '';
+    const { buffer, contentType } = readInstalledFontFile(id, file);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(buffer);
+  },
 };
 
 function asHttpError(err: unknown): Error {
@@ -1044,7 +1111,7 @@ export function createApiMiddleware() {
     try {
       await handler(req, res, url);
     } catch (err) {
-      const status = err instanceof HttpError || err instanceof MemoryError || err instanceof ProgressError ? err.status : 500;
+      const status = err instanceof HttpError || err instanceof MemoryError || err instanceof ProgressError || err instanceof FontError ? err.status : 500;
       if (!res.headersSent) send(res, status, { ok: false, error: (err as Error).message });
       else res.end();
     }

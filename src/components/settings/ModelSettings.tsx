@@ -5,7 +5,7 @@ import { useConnectionsStore } from '@/store/useConnectionsStore';
 import { useModelWatchStore } from '@/store/useModelWatchStore';
 import { BALANCES, LOW_QUOTA_PERCENT, QUOTA_POLL_MS, QUOTA_STALE_MS, activeMagpieGroups, useMagpieStore } from '@/store/useMagpieStore';
 import { useRouting } from '@/components/models/useRouting';
-import { Badge, Button, ProgressBar, Tabs, Truncate } from '@/components/ui/primitives';
+import { Badge, Button, Input, ProgressBar, Tabs, Truncate } from '@/components/ui/primitives';
 import { ModelSelect, fmtRelative, fmtUntil } from '@/components/ui/helpers';
 import { COMPLEXITIES, COMPLEXITY_HINT, COMPLEXITY_LABEL, SOURCE_HINT, SOURCE_LABEL } from '@/engine/modelRouting';
 import { CHECK_INTERVALS } from '@/engine/modelWatch';
@@ -16,13 +16,20 @@ type LevelFilter = 'all' | Complexity;
 
 const label = 'text-[12px] font-medium text-fg-muted';
 const hint = 'text-[11.5px] text-fg-subtle';
-const tableWrap = 'overflow-x-auto rounded-xl border border-line bg-surface';
-const tableHead = 'border-b border-line bg-surface-2 text-[11px] uppercase tracking-wide text-fg-subtle';
+const tableWrap = 'ahq-scroll rounded-xl border border-line bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
+const tableBase = 'w-full border-separate border-spacing-0 text-left text-[12px] [&_tbody_tr:not(:last-child)_td]:border-b [&_tbody_tr:not(:last-child)_td]:border-line [&_td]:whitespace-nowrap';
+const tableHead = 'text-[11px] uppercase tracking-wide text-fg-subtle';
 
 function Head({ cols }: { cols: string[] }) {
   return (
     <thead className={tableHead}>
-      <tr>{cols.map((h) => <th key={h} scope="col" className="whitespace-nowrap px-3 py-1.5 font-medium">{h}</th>)}</tr>
+      <tr>
+        {cols.map((h) => (
+          <th key={h} scope="col" className="sticky top-0 z-10 whitespace-nowrap border-b border-line bg-surface-2 px-3 py-1.5 font-medium">
+            {h}
+          </th>
+        ))}
+      </tr>
     </thead>
   );
 }
@@ -155,7 +162,12 @@ function MagpieRouting() {
             </Button>
           </div>
           {quotas.length ? (
-            <ul className="grid gap-2 sm:grid-cols-2">
+            <ul
+              className="ahq-scroll grid max-h-[280px] gap-2 pr-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:grid-cols-2"
+              tabIndex={0}
+              role="region"
+              aria-label="Provider quota list"
+            >
               {quotas.map((q) => (
                 <li key={q.provider} className="space-y-1.5 rounded-xl border border-line bg-surface px-3 py-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -194,12 +206,17 @@ function Decisions() {
     <div className="space-y-2">
       <p className={label}>Recent decisions</p>
       <p className={hint}>The model each approved task got, and which part decided it.</p>
-      <div className={tableWrap}>
-        <table aria-label="Recent model decisions" className="w-full text-left text-[12px] [&_td]:whitespace-nowrap">
+      <div
+        className={`${tableWrap} max-h-[min(240px,34vh)]`}
+        tabIndex={0}
+        role="region"
+        aria-label="Recent model decisions table"
+      >
+        <table aria-label="Recent model decisions" className={tableBase}>
           <Head cols={['Task', 'Agent', 'Level', 'Model', 'Decided by', 'Why']} />
           <tbody>
-            {decisions.slice(0, 12).map((d, i) => (
-              <tr key={`${d.at}-${i}`} className="border-b border-line last:border-0">
+            {decisions.slice(0, 30).map((d, i) => (
+              <tr key={`${d.at}-${i}`}>
                 <td className="max-w-[14rem] px-3 py-1.5"><Truncate className="font-medium">{d.task}</Truncate></td>
                 <td className="max-w-[8rem] px-3 py-1.5 text-fg-muted"><Truncate>{d.agent}</Truncate></td>
                 <td className="px-3 py-1.5 text-fg-muted">{COMPLEXITY_LABEL[d.tier]}</td>
@@ -243,6 +260,7 @@ export function ModelSettings() {
   const check = useModelWatchStore((s) => s.check);
   const resetResults = useModelWatchStore((s) => s.resetResults);
   const [level, setLevel] = useState<LevelFilter>('all');
+  const [query, setQuery] = useState('');
   const nameOf = (ref: string) => providers.flatMap((p) => p.models).find((m) => m.ref === ref)?.name ?? ref;
   const recent = [
     ...history.map((c) => ({ at: c.at, text: [c.added.length ? `New: ${c.added.map((m) => m.name).join(', ')}` : '', c.removed.length ? `Removed: ${c.removed.map((m) => m.name).join(', ')}` : ''].filter(Boolean).join(' · '), who: c.provider })),
@@ -251,7 +269,16 @@ export function ModelSettings() {
     .sort((a, b) => b.at - a.at)
     .slice(0, 6);
 
-  const rows = routing.ranked.filter((m) => level === 'all' || m.tier === level).slice(0, 40);
+  const levelRows = routing.ranked.filter((m) => level === 'all' || m.tier === level);
+  const needle = query.trim().toLowerCase();
+  const rows = needle
+    ? levelRows.filter((m) =>
+        m.name.toLowerCase().includes(needle)
+        || m.ref.toLowerCase().includes(needle)
+        || (m.provider ?? m.vendor ?? '').toLowerCase().includes(needle)
+        || m.why.toLowerCase().includes(needle),
+      )
+    : levelRows;
   const inUse = new Set(COMPLEXITIES.flatMap((c) => routing.peers[c]));
   const learnedCount = Object.keys(routing.results).length;
   const peerLabel = (tier: Complexity) => routing.peers[tier].map((r) => nameOf(r).split(' · ')[0]).join(' + ');
@@ -362,7 +389,7 @@ export function ModelSettings() {
       <MagpieRouting />
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <p className={label}>Ranking</p>
           <Tabs<LevelFilter>
             label="Ranking level"
@@ -370,17 +397,32 @@ export function ModelSettings() {
             onChange={setLevel}
             items={[{ id: 'all', label: 'All' }, ...COMPLEXITIES.slice().reverse().map((c) => ({ id: c as LevelFilter, label: COMPLEXITY_LABEL[c] }))]}
           />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search models…"
+            aria-label="Search model ranking"
+            className="h-6 w-44 max-w-full text-[12px]"
+          />
           <Button size="sm" icon={RotateCcw} disabled={!learnedCount} onClick={resetResults}>
             Reset learned results
           </Button>
+          <span className="ml-auto text-[11.5px] tabular-nums text-fg-subtle">
+            {needle || level !== 'all' ? `${rows.length} of ${routing.ranked.length} models` : `${rows.length} models`}
+          </span>
         </div>
         <p className={hint}>Why each model is picked. Score = size of the model, minus points when a newer version of it exists, plus or minus what real tasks on your projects taught (needs 3 results). Duplicates reached through Magpie are kept as backups.</p>
-        <div className={tableWrap}>
-          <table aria-label="Model ranking" className="w-full text-left text-[12px] [&_td]:whitespace-nowrap">
+        <div
+          className={`${tableWrap} max-h-[min(360px,46vh)]`}
+          tabIndex={0}
+          role="region"
+          aria-label="Model ranking table"
+        >
+          <table aria-label="Model ranking" className={tableBase}>
             <Head cols={['Model', 'Provider', 'Level', 'Score', 'Results', 'Why']} />
             <tbody>
               {rows.map((m) => (
-                <tr key={m.ref} className={'border-b border-line last:border-0' + (m.duplicateOf ? ' opacity-55' : '')}>
+                <tr key={m.ref} className={m.duplicateOf ? 'opacity-55' : undefined}>
                   <td className="max-w-[16rem] px-3 py-1.5"><div className="flex min-w-0 items-center gap-1.5"><Truncate className="font-medium">{m.name.split(' · ')[0]}</Truncate>{inUse.has(m.ref) ? <Badge tone="success">In use</Badge> : m.duplicateOf ? <Badge>backup</Badge> : null}</div></td>
                   <td className="max-w-[9rem] px-3 py-1.5 text-fg-muted"><Truncate>{m.provider ?? m.vendor}</Truncate></td>
                   <td className="px-3 py-1.5 text-fg-muted">{COMPLEXITY_LABEL[m.tier]}</td>
@@ -389,7 +431,7 @@ export function ModelSettings() {
                   <td className="max-w-[22rem] px-3 py-1.5 text-fg-subtle"><Truncate>{m.why}</Truncate></td>
                 </tr>
               ))}
-              {!rows.length ? <tr><td colSpan={6} className="px-3 py-3 text-fg-subtle">No models connected yet.</td></tr> : null}
+              {!rows.length ? <tr><td colSpan={6} className="px-3 py-3 text-fg-subtle">{routing.ranked.length ? 'No models match your filter.' : 'No models connected yet.'}</td></tr> : null}
             </tbody>
           </table>
         </div>

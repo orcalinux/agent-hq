@@ -19,6 +19,8 @@ import { useLayoutStore } from '@/store/useLayoutStore';
 import { useModelWatchStore } from '@/store/useModelWatchStore';
 import { useProgressStore } from '@/store/useProgressStore';
 import { isCheckDue } from '@/engine/modelWatch';
+import { api } from '@/api/client';
+import { registerInstalledFonts } from '@/utils/typography';
 
 const AgentsView = lazy(() => import('@/components/agents/AgentsView'));
 const TasksView = lazy(() => import('@/components/tasks/TasksView'));
@@ -44,6 +46,7 @@ export default function App() {
     };
     const connections = useConnectionsStore.getState().load().then(checkIfDue);
     void useConnectionsStore.getState().detect();
+    void api.fonts().then((res) => registerInstalledFonts(res.installed)).catch(() => undefined);
     const workspace = useWorkspaceStore.getState().load();
     void Promise.allSettled([connections, workspace])
       .then(() => import('@/engine/runJournal'))

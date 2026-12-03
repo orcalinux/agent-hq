@@ -11,6 +11,20 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.28.0] — 2026-12-03
+
+### Added
+- **Embedded bilingual & developer typography (`Settings → Appearance`)**: Bundled offline-ready `IBM Plex Sans Arabic` (default bilingual AR/EN UI font) and `JetBrains Mono` (default code & terminal font) via `@fontsource`, with live independent scaling for application UI (`11px`–`18px`) and terminal/code views (`10px`–`22px`), pre-paint hydration (`public/theme-init.js`), live integrated `xterm.js` & editor font syncing, and an `"Appearance & Fonts"` command palette shortcut.
+- **System font discovery & 1-click Nerd Fonts installer with App vs System scope**: Cross-platform OS font discovery (`fc-list`, macOS font directories, Windows registry) and 8 curated `v3.5.1` Nerd Font packs (`GET/POST/DELETE /api/fonts*`), supporting installation either isolated to **Agent HQ only** (`~/.config/agent-hq/fonts/`) or for **System (all apps)** in the user's OS fonts folder without admin/sudo (`~/.local/share/fonts/agent-hq/` + `fc-cache`, `~/Library/Fonts/AgentHQ/`, `%LOCALAPPDATA%\Microsoft\Windows\Fonts\` + `HKCU` registry), automatic `On system` detection with direct activation, zero-network `Add to system` promotion, and clean dual-scope uninstall.
+- **Expanded tests**: Added `tests/unit/fonts.test.ts` and `tests/unit/settingsScrollSpy.test.ts`, and expanded `tests/e2e/audit-hardening.spec.ts` covering typography scaling, Nerd Fonts App/System installation scopes, 30-model 2D scrollable tables, and Settings ScrollSpy behavior.
+
+### Improved
+- **Borderless chat composer dock**: Removed the horizontal separator line and shaded bottom band above the main floating orchestrator composer for a cleaner Chat-first layout.
+- **Bounded 2D scrollable model tables**: Added `.ahq-scroll` thin custom 2D scrollbars, sticky `<thead>` headers, keyboard-focusable scrollable regions (`tabIndex={0}`, `role="region"`), live search filtering, model counts, and removed the 40-row ranking cap across `Settings → Models and routing` (`Model ranking`, `Recent decisions`, provider quotas) and `Connections → Models`.
+
+### Fixed
+- **Progressive Reading-Line Settings ScrollSpy (`src/components/settings/scrollSpy.ts`, `SettingsView`)**: Replaced the abrupt bottom-jump threshold with a progressive reading-line tracker, exact-aligned sidebar click targets, smooth-scroll anti-flicker locking, `ResizeObserver` layout sync, `tabIndex={-1}` section focusability, and brief card spotlight highlights so short bottom sections (`QA verification`, `Notifications`, `Data`, `Keyboard shortcuts`) are visited cleanly and stay highlighted when clicked.
+
 ## [0.27.1] — 2026-12-03
 
 ### Improved

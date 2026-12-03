@@ -3,6 +3,8 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { api, type TerminalInfo } from '@/api/client';
+import { useAgentStore } from '@/store/useAgentStore';
+import { buildMonoFontStack, DEFAULT_TYPOGRAPHY, TYPOGRAPHY_CHANGED_EVENT } from '@/utils/typography';
 
 export interface TerminalRuntime {
   info: TerminalInfo;
@@ -52,19 +54,49 @@ function applyThemeToAll() {
   for (const runtime of runtimes.values()) runtime.term.options.theme = theme;
 }
 
+function currentTerminalTypography() {
+  const typography = useAgentStore?.getState?.()?.typography ?? DEFAULT_TYPOGRAPHY;
+  return {
+    fontFamily: buildMonoFontStack(typography.monoFont),
+    fontSize: typography.monoFontSize || DEFAULT_TYPOGRAPHY.monoFontSize,
+  };
+}
+
+function applyTypographyToAll() {
+  const { fontFamily, fontSize } = currentTerminalTypography();
+  for (const runtime of runtimes.values()) {
+    runtime.term.options.fontFamily = fontFamily;
+    runtime.term.options.fontSize = fontSize;
+    try {
+      if (runtime.host.offsetWidth > 0 && runtime.host.offsetHeight > 0) {
+        runtime.fit.fit();
+        runtime.term.refresh(0, runtime.term.rows - 1);
+      }
+    } catch {
+      /* terminal not mounted or measurable yet */
+    }
+  }
+}
+
 let themeObserver: MutationObserver | null = null;
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
-  const g = globalThis as typeof globalThis & { __ahqTermThemeObserver?: MutationObserver };
+  const g = globalThis as typeof globalThis & { __ahqTermThemeObserver?: MutationObserver; __ahqTermTypoHandler?: () => void };
   g.__ahqTermThemeObserver?.disconnect();
   themeObserver = new MutationObserver(applyThemeToAll);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   g.__ahqTermThemeObserver = themeObserver;
+  if (typeof window !== 'undefined') {
+    if (g.__ahqTermTypoHandler) window.removeEventListener(TYPOGRAPHY_CHANGED_EVENT, g.__ahqTermTypoHandler);
+    g.__ahqTermTypoHandler = applyTypographyToAll;
+    window.addEventListener(TYPOGRAPHY_CHANGED_EVENT, applyTypographyToAll);
+  }
 }
 
 function createRuntime(info: TerminalInfo): TerminalRuntime {
+  const { fontFamily, fontSize } = currentTerminalTypography();
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize: 12.5,
+    fontFamily,
+    fontSize,
     lineHeight: 1.25,
     cursorBlink: true,
     cursorStyle: 'bar',

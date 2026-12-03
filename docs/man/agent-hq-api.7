@@ -1,4 +1,4 @@
-.TH AGENT-HQ-API 7 "2026-12-03" "Agent HQ 0.27.1" "Miscellaneous"
+.TH AGENT-HQ-API 7 "2026-12-03" "Agent HQ 0.28.0" "Miscellaneous"
 .SH NAME
 agent-hq-api \- local HTTP and Server-Sent Events (SSE) API for building tools on top of Agent HQ
 .SH DESCRIPTION
@@ -401,6 +401,23 @@ Lists exposed computer-use tool schemas when enabled.
 Body:
 .BR "{ ""name"": ""..."", ""arguments""?: { ... } }" .
 Invokes a computer-use tool on the loopback host with request abort propagation.
+.SH TYPOGRAPHY AND FONTS
+.TP
+.B GET /api/fonts
+Optional query:
+.BR ?refresh=1 .
+Returns embedded bilingual UI/monospace defaults, the curated Nerd Font installer catalog, locally installed Nerd Fonts, discovered system fonts, and the per-user OS install target directory.
+.TP
+.B POST /api/fonts/install
+Body:
+.BR "{ ""id"": ""fira-code-nf"", ""scope""?: ""app"" | ""system"" }" .
+Downloads (or reuses cached local binaries), validates, and atomically installs an allow-listed Nerd Font pack either only inside Agent HQ config or also into the user's OS font folder.
+.TP
+.B DELETE /api/fonts?id=<fontId>
+Removes a previously downloaded Nerd Font pack from both Agent HQ and the per-user OS font folder if installed system-wide.
+.TP
+.B GET /api/fonts/file?id=<fontId>&file=<filename>
+Serves an installed TrueType, OpenType, or WOFF2 font binary asset with immutable cache headers.
 .SH INTEGRATION EXAMPLES
 .SS Building a Wrapper CLI on Top of Headless Agent HQ
 Launch the server on a dynamically allocated port and parse its startup JSON:

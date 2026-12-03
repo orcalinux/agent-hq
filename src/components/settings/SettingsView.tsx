@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bell, Brain, CircleArrowUp, Cpu, Database, FolderOpen, Gauge, Keyboard, Package, Palette, ShieldCheck, Terminal, TestTube2, Users, type LucideIcon } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
-import { useLayoutStore } from '@/store/useLayoutStore';
 import { Badge, Button, Field, Input, PageTitle, Tabs } from '@/components/ui/primitives';
-import type { TeamStrategy, ThemePreference } from '@/types';
+import type { TeamStrategy } from '@/types';
 import { fmtDateTime } from '@/components/ui/helpers';
 import { SHORTCUTS } from '@/components/shell/useShortcuts';
 import { ApprovalModeCards } from '@/components/shell/ApprovalMode';
@@ -18,6 +17,8 @@ import { WorkerIsolationSettings } from './WorkerIsolationSettings';
 import { ComputerAccessSettings } from './ComputerAccessSettings';
 import { CustomCommandSettings } from './CustomCommandSettings';
 import { PacksSettings } from './PacksSettings';
+import { AppearanceSettings } from './AppearanceSettings';
+import { computeActiveSection, computeScrollTargetForSection, type ScrollSectionMetric } from './scrollSpy';
 
 const SECTIONS: Array<{ id: string; title: string; hint: string; icon: LucideIcon; tint: string }> = [
   { id: 'project', title: 'Project', hint: 'The folder agents work in', icon: FolderOpen, tint: '#2563EB' },
@@ -28,7 +29,7 @@ const SECTIONS: Array<{ id: string; title: string; hint: string; icon: LucideIco
   { id: 'memory', title: 'Memory and learning', hint: 'What agents learn and how it is found', icon: Brain, tint: '#9333EA' },
   { id: 'team', title: 'Team building', hint: 'Who decides which agents work', icon: Users, tint: '#EA580C' },
   { id: 'models', title: 'Models and routing', hint: 'Who picks each model, Magpie accounts, new models', icon: Cpu, tint: '#4F46E5' },
-  { id: 'appearance', title: 'Appearance', hint: 'Theme and layout', icon: Palette, tint: '#DB2777' },
+  { id: 'appearance', title: 'Appearance', hint: 'Theme, fonts, sizes and Nerd Fonts', icon: Palette, tint: '#DB2777' },
   { id: 'updates', title: 'Updates', hint: 'Version and new releases', icon: CircleArrowUp, tint: '#0EA5E9' },
   { id: 'qa', title: 'QA verification', hint: 'Checks run after each task', icon: TestTube2, tint: '#D97706' },
   { id: 'notifications', title: 'Notifications', hint: 'Local outbox', icon: Bell, tint: '#7C3AED' },
@@ -36,11 +37,18 @@ const SECTIONS: Array<{ id: string; title: string; hint: string; icon: LucideIco
   { id: 'shortcuts', title: 'Keyboard shortcuts', hint: 'Move faster', icon: Keyboard, tint: '#6B7280' },
 ];
 
-function Section({ id, children }: { id: string; children: ReactNode }) {
+function Section({ id, spotlight = false, children }: { id: string; spotlight?: boolean; children: ReactNode }) {
   const meta = SECTIONS.find((x) => x.id === id)!;
   const Icon = meta.icon;
   return (
-    <section id={`settings-${id}`} aria-labelledby={`settings-${id}-title`} className="scroll-mt-4 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+    <section
+      id={`settings-${id}`}
+      tabIndex={-1}
+      aria-labelledby={`settings-${id}-title`}
+      className={`scroll-mt-4 overflow-hidden rounded-2xl border bg-surface shadow-card transition-[box-shadow,border-color] duration-300 focus:outline-none ${
+        spotlight ? 'border-accent/60 ring-2 ring-accent/35' : 'border-line'
+      }`}
+    >
       <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
         <span className="shrink-0"><IconTile icon={Icon} tint={meta.tint} /></span>
         <div className="min-w-0 flex-1">
@@ -112,21 +120,85 @@ function TeamSettings() {
 
 export default function SettingsView() {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingNavRef = useRef<{ id: string; targetTop: number; startTop: number; timer: number } | null>(null);
+  const spotlightTimerRef = useRef<number | null>(null);
   const [active, setActive] = useState('project');
+  const [spotlightId, setSpotlightId] = useState<string | null>(null);
   const updatesRequested = useUpdateStore((store) => store.settingsRequested);
   const requestedSection = useAgentStore((store) => store.settingsSectionRequested);
 
-  const scrollToSection = useCallback((id: string, behavior: ScrollBehavior = 'smooth') => {
-    const container = scrollRef.current;
-    const target = document.getElementById(`settings-${id}`);
-    if (!container || !target) return;
-    const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16;
-    container.scrollTo({ top: Math.max(0, top), behavior });
+  const clearPendingNav = useCallback(() => {
+    const p = pendingNavRef.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pendingNavRef.current = null;
   }, []);
+
+  const readGeometry = useCallback((container: HTMLDivElement) => {
+    const containerTop = container.getBoundingClientRect().top;
+    const sections: ScrollSectionMetric[] = [];
+    for (const sec of SECTIONS) {
+      const el = document.getElementById(`settings-${sec.id}`);
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      sections.push({
+        id: sec.id,
+        top: rect.top - containerTop + container.scrollTop,
+        height: rect.height,
+      });
+    }
+    return {
+      scrollTop: container.scrollTop,
+      clientHeight: container.clientHeight,
+      scrollHeight: container.scrollHeight,
+      sections,
+    };
+  }, []);
+
+  const scrollToSection = useCallback(
+    (id: string, behavior: ScrollBehavior = 'smooth', opts: { spotlight?: boolean } = {}) => {
+      const container = scrollRef.current;
+      if (!container) return;
+      const geom = readGeometry(container);
+      const targetTop = computeScrollTargetForSection(id, geom);
+      if (targetTop === null) return;
+
+      const reduced =
+        typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const effectiveBehavior: ScrollBehavior = behavior === 'smooth' && reduced ? 'auto' : behavior;
+
+      clearPendingNav();
+      setActive(id);
+
+      if (opts.spotlight) {
+        if (spotlightTimerRef.current !== null) {
+          window.clearTimeout(spotlightTimerRef.current);
+        }
+        setSpotlightId(id);
+        spotlightTimerRef.current = window.setTimeout(() => {
+          setSpotlightId((cur) => (cur === id ? null : cur));
+          spotlightTimerRef.current = null;
+        }, 850);
+      }
+
+      if (effectiveBehavior === 'smooth' && Math.abs(container.scrollTop - targetTop) > 4) {
+        pendingNavRef.current = {
+          id,
+          targetTop,
+          startTop: container.scrollTop,
+          timer: window.setTimeout(() => {
+            pendingNavRef.current = null;
+          }, 550),
+        };
+      }
+
+      container.scrollTo({ top: targetTop, behavior: effectiveBehavior });
+    },
+    [clearPendingNav, readGeometry],
+  );
 
   useEffect(() => {
     if (!updatesRequested) return;
-    setActive('updates');
     scrollToSection('updates', 'auto');
     useUpdateStore.setState({ settingsRequested: false });
   }, [updatesRequested, scrollToSection]);
@@ -134,7 +206,6 @@ export default function SettingsView() {
   useEffect(() => {
     if (!requestedSection) return;
     const targetId = requestedSection;
-    setActive(targetId);
     const rafId = requestAnimationFrame(() => {
       scrollToSection(targetId, 'auto');
       useAgentStore.getState().requestSettingsSection(null);
@@ -145,28 +216,60 @@ export default function SettingsView() {
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
+
     const syncActive = () => {
-      if (container.scrollHeight - container.scrollTop - container.clientHeight <= 8) {
-        setActive(SECTIONS[SECTIONS.length - 1].id);
-        return;
+      const pending = pendingNavRef.current;
+      if (pending) {
+        const st = container.scrollTop;
+        const arrived = Math.abs(st - pending.targetTop) <= 4;
+        const wentOpposite =
+          (pending.targetTop >= pending.startTop && st < pending.startTop - 8)
+          || (pending.targetTop < pending.startTop && st > pending.startTop + 8);
+        const overshot =
+          (pending.targetTop >= pending.startTop && st > pending.targetTop + 16)
+          || (pending.targetTop < pending.startTop && st < pending.targetTop - 16);
+        if (!arrived && !wentOpposite && !overshot) return;
+        clearPendingNav();
       }
-      const threshold = container.getBoundingClientRect().top + 48;
-      let current = SECTIONS[0].id;
-      for (const sec of SECTIONS) {
-        const el = document.getElementById(`settings-${sec.id}`);
-        if (el && el.getBoundingClientRect().top <= threshold) {
-          current = sec.id;
-        }
-      }
-      setActive((prev) => (prev === current ? prev : current));
+      const next = computeActiveSection(readGeometry(container));
+      if (next) setActive((prev) => (prev === next ? prev : next));
     };
+
+    const onScrollEnd = () => {
+      clearPendingNav();
+      syncActive();
+    };
+    const interruptSmooth = () => clearPendingNav();
+
     container.addEventListener('scroll', syncActive, { passive: true });
-    return () => container.removeEventListener('scroll', syncActive);
-  }, []);
+    container.addEventListener('scrollend', onScrollEnd);
+    container.addEventListener('wheel', interruptSmooth, { passive: true });
+    container.addEventListener('touchstart', interruptSmooth, { passive: true });
+    container.addEventListener('pointerdown', interruptSmooth, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => syncActive());
+      ro.observe(container);
+      if (container.firstElementChild) ro.observe(container.firstElementChild);
+    }
+
+    return () => {
+      container.removeEventListener('scroll', syncActive);
+      container.removeEventListener('scrollend', onScrollEnd);
+      container.removeEventListener('wheel', interruptSmooth);
+      container.removeEventListener('touchstart', interruptSmooth);
+      container.removeEventListener('pointerdown', interruptSmooth);
+      ro?.disconnect();
+      clearPendingNav();
+      if (spotlightTimerRef.current !== null) {
+        window.clearTimeout(spotlightTimerRef.current);
+        spotlightTimerRef.current = null;
+      }
+    };
+  }, [clearPendingNav, readGeometry]);
 
   const openNotes = useUpdateStore((s) => s.openNotes);
-  const themePreference = useAgentStore((s) => s.themePreference);
-  const setThemePreference = useAgentStore((s) => s.setThemePreference);
   const verification = useAgentStore((s) => s.verificationCommand);
   const setVerification = useAgentStore((s) => s.setVerificationCommand);
   const clearRunHistory = useAgentStore((s) => s.clearRunHistory);
@@ -180,7 +283,6 @@ export default function SettingsView() {
   const recent = useWorkspaceStore((s) => s.recent);
   const locked = useWorkspaceStore((s) => s.lockedByEnv);
   const setRoot = useWorkspaceStore((s) => s.setRoot);
-  const resetLayout = useLayoutStore((s) => s.reset);
   const [path, setPath] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -212,7 +314,7 @@ export default function SettingsView() {
                   key={sec.id}
                   type="button"
                   aria-current={on || undefined}
-                  onClick={() => { setActive(sec.id); scrollToSection(sec.id, 'smooth'); }}
+                  onClick={() => scrollToSection(sec.id, 'smooth', { spotlight: true })}
                   className={`relative flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] transition-colors ${on ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg'}`}
                 >
                   <span aria-hidden className={`absolute left-0 h-4 w-0.5 rounded-full bg-gradient-to-b from-accent to-accent-2 transition-opacity ${on ? 'opacity-100' : 'opacity-0'}`} />
@@ -230,8 +332,8 @@ export default function SettingsView() {
               What's new
             </button>
           </nav>
-          <div className="min-w-0 flex-1 space-y-5 pb-10">
-          <Section id="project">
+          <div className="min-w-0 flex-1 space-y-5 pb-16">
+          <Section id="project" spotlight={spotlightId === 'project'}>
             <p className="text-[12.5px]">Current folder: <code className="font-mono text-[12px]">{root || 'none'}</code></p>
             {locked ? <p className="text-[12px] text-fg-subtle">The folder is fixed by the AGENT_HQ_WORKSPACE environment variable.</p> : (
               <>
@@ -253,61 +355,46 @@ export default function SettingsView() {
             <p className="text-[11.5px] text-fg-subtle">Agents and the editor can only read and write inside this folder.</p>
           </Section>
 
-          <Section id="permissions">
+          <Section id="permissions" spotlight={spotlightId === 'permissions'}>
             <WorkerIsolationSettings />
             <ComputerAccessSettings />
             <p className="text-[12.5px] text-fg-muted">Choose how much the agents may do without asking. Changes are always reviewed by QA first, stay inside the project folder, and can be undone from the Changes panel.</p>
             <ApprovalModeCards />
           </Section>
 
-          <Section id="limits">
+          <Section id="limits" spotlight={spotlightId === 'limits'}>
             <RunLimitSettings />
           </Section>
 
-          <Section id="commands">
+          <Section id="commands" spotlight={spotlightId === 'commands'}>
             <CustomCommandSettings />
           </Section>
 
-          <Section id="packs">
+          <Section id="packs" spotlight={spotlightId === 'packs'}>
             <PacksSettings />
           </Section>
 
-          <Section id="memory">
+          <Section id="memory" spotlight={spotlightId === 'memory'}>
             <MemorySettings />
           </Section>
 
-          <Section id="team">
+          <Section id="team" spotlight={spotlightId === 'team'}>
             <TeamSettings />
           </Section>
 
-          <Section id="models">
+          <Section id="models" spotlight={spotlightId === 'models'}>
             <ModelSettings />
           </Section>
 
-          <Section id="appearance">
-            <div className="space-y-1">
-              <p className="text-[12px] font-medium text-fg-muted">Theme</p>
-              <Tabs<ThemePreference>
-                label="Theme"
-                value={themePreference}
-                onChange={setThemePreference}
-                className="w-fit"
-                items={[
-                  { id: 'system', label: 'System' },
-                  { id: 'light', label: 'Light' },
-                  { id: 'dark', label: 'Dark' },
-                ]}
-              />
-              <p className="text-[11.5px] text-fg-subtle">System follows your operating system and switches when it does.</p>
-            </div>
-            <Button onClick={resetLayout}>Reset panel layout</Button>
+          <Section id="appearance" spotlight={spotlightId === 'appearance'}>
+            <AppearanceSettings />
           </Section>
 
-          <Section id="updates">
+          <Section id="updates" spotlight={spotlightId === 'updates'}>
             <UpdatesSettings />
           </Section>
 
-          <Section id="qa">
+          <Section id="qa" spotlight={spotlightId === 'qa'}>
             <Field label="Verification command" hint="Checked before work starts and rerun after changes. Failed tests feed back into repair; a missing test runner blocks completion until you fix the environment and Resume. For example npm test or npx tsc --noEmit. Must be an allowed command; see the terminal.">
               <div className="flex gap-2">
                 <Input value={verify} onChange={(e) => { setVerify(e.target.value); setSaved(false); }} placeholder="npm test" />
@@ -317,7 +404,7 @@ export default function SettingsView() {
             {saved ? <p className="text-[12px] text-success" role="status">Saved</p> : null}
           </Section>
 
-          <Section id="notifications">
+          <Section id="notifications" spotlight={spotlightId === 'notifications'}>
             <p className="text-[12px] text-fg-muted">
               <Badge tone="warning">Not delivered</Badge> Agent HQ has no mail server. Messages are written to a local outbox below and never sent.
             </p>
@@ -332,7 +419,7 @@ export default function SettingsView() {
             ) : null}
           </Section>
 
-          <Section id="data">
+          <Section id="data" spotlight={spotlightId === 'data'}>
             <div className="flex flex-wrap gap-2">
               <Button onClick={clearChat}>Clear conversation</Button>
               <Button onClick={clearRunHistory}>Clear run history</Button>
@@ -341,7 +428,7 @@ export default function SettingsView() {
             <p className="text-[11.5px] text-fg-subtle">API keys are not stored in the browser. They live in the local config file managed by the Agent HQ server.</p>
           </Section>
 
-          <Section id="shortcuts">
+          <Section id="shortcuts" spotlight={spotlightId === 'shortcuts'}>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 text-[12.5px]">
               {SHORTCUTS.map((s) => (<div key={s.keys} className="contents"><dt className="whitespace-nowrap font-mono text-[12px] text-fg-muted">{s.keys}</dt><dd className="truncate">{s.action}</dd></div>))}
             </dl>

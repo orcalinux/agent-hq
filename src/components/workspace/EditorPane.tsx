@@ -1,13 +1,12 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Check, Code2, Columns2, RotateCcw, Save, X } from 'lucide-react';
 import { isDirty, useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { useAgentStore } from '@/store/useAgentStore';
 import { Badge, Button, EmptyState, IconButton, Spinner } from '@/components/ui/primitives';
 import { GetStarted } from './GetStarted';
 import { computeLineDiff, highlightLine, diffStats } from '@/utils/diffParser';
 import { cn } from '@/utils/cn';
-import { useState } from 'react';
 
-const LINE_HEIGHT = 18;
 const SAVE_SHORTCUT = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘S' : 'Ctrl+S';
 
 function fileDot(name: string): string {
@@ -22,12 +21,12 @@ function fileDot(name: string): string {
 }
 const HIGHLIGHT_LIMIT_LINES = 4000;
 
-const HighlightedLines = memo(function HighlightedLines({ content, language }: { content: string; language: string }) {
+const HighlightedLines = memo(function HighlightedLines({ content, language, lineHeight }: { content: string; language: string; lineHeight: number }) {
   const lines = useMemo(() => content.split('\n'), [content]);
   return (
     <>
       {lines.map((line, i) => (
-        <div key={i} style={{ height: LINE_HEIGHT }}>
+        <div key={i} style={{ height: lineHeight }}>
           {line === '' ? '\u200b' : highlightLine(line, language).map((t, j) => (
             <span key={j} className={t.className}>{t.text}</span>
           ))}
@@ -40,23 +39,26 @@ const HighlightedLines = memo(function HighlightedLines({ content, language }: {
 function CodeView({ path }: { path: string }) {
   const buffer = useWorkspaceStore((s) => s.buffers[path]);
   const edit = useWorkspaceStore((s) => s.editBuffer);
+  const monoFontSize = useAgentStore((s) => s.typography.monoFontSize);
+  const lineHeight = Math.max(16, Math.round(monoFontSize * 1.48));
   const content = buffer?.content ?? '';
   const lineCount = useMemo(() => content.split('\n').length, [content]);
   const widest = useMemo(() => content.split('\n').reduce((n, l) => Math.max(n, l.length), 0), [content]);
   const highlight = lineCount <= HIGHLIGHT_LIMIT_LINES;
-  const gutterWidth = String(lineCount).length * 8 + 20;
-  const font = 'font-mono text-[12px]';
+  const gutterWidth = Math.max(32, String(lineCount).length * Math.ceil(monoFontSize * 0.65) + 20);
+  const font = 'font-mono';
+  const textStyle = { fontSize: `${monoFontSize}px`, lineHeight: `${lineHeight}px` };
 
   return (
     <div className="relative min-h-0 flex-1 overflow-auto bg-surface">
-      <div className="relative flex min-w-full" style={{ height: lineCount * LINE_HEIGHT + 24, minHeight: '100%', width: `calc(${widest + 4}ch + ${gutterWidth}px)` }}>
-        <div aria-hidden className={cn('sticky left-0 z-10 select-none border-r border-line bg-surface pr-2 pt-3 text-right text-fg-subtle', font)} style={{ width: gutterWidth, lineHeight: `${LINE_HEIGHT}px` }}>
+      <div className="relative flex min-w-full" style={{ height: lineCount * lineHeight + 24, minHeight: '100%', width: `calc(${widest + 4}ch + ${gutterWidth}px)` }}>
+        <div aria-hidden className={cn('sticky left-0 z-10 select-none border-r border-line bg-surface pr-2 pt-3 text-right text-fg-subtle', font)} style={{ width: gutterWidth, ...textStyle }}>
           {Array.from({ length: lineCount }, (_, i) => <div key={i}>{i + 1}</div>)}
         </div>
         <div className="relative flex-1">
           {highlight ? (
-            <pre aria-hidden className={cn('pointer-events-none absolute inset-0 m-0 px-3 pt-3', font)} style={{ lineHeight: `${LINE_HEIGHT}px` }}>
-              <HighlightedLines content={content} language={buffer?.language ?? 'text'} />
+            <pre aria-hidden className={cn('pointer-events-none absolute inset-0 m-0 px-3 pt-3', font)} style={textStyle}>
+              <HighlightedLines content={content} language={buffer?.language ?? 'text'} lineHeight={lineHeight} />
             </pre>
           ) : null}
           <textarea
@@ -66,7 +68,7 @@ function CodeView({ path }: { path: string }) {
             spellCheck={false}
             wrap="off"
             className={cn('absolute inset-0 m-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent px-3 pt-3 outline-none', font, highlight ? 'text-transparent caret-[var(--fg)]' : 'text-fg')}
-            style={{ lineHeight: `${LINE_HEIGHT}px`, tabSize: 2 }}
+            style={{ ...textStyle, tabSize: 2 }}
             onKeyDown={(e) => {
               if (e.key === 'Tab' && !e.shiftKey) {
                 e.preventDefault();
@@ -86,6 +88,8 @@ function CodeView({ path }: { path: string }) {
 function DiffView({ path }: { path: string }) {
   const buffer = useWorkspaceStore((s) => s.buffers[path]);
   const target = useWorkspaceStore((s) => s.diffTarget);
+  const monoFontSize = useAgentStore((s) => s.typography.monoFontSize);
+  const lineHeight = Math.max(16, Math.round(monoFontSize * 1.48));
   const proposed = target && target.path === path ? target : null;
   const lines = useMemo(() => {
     if (!buffer) return [];
@@ -102,7 +106,7 @@ function DiffView({ path }: { path: string }) {
         <span className="text-danger">−{stats.deletions}</span>
       </div>
       {!changed ? <EmptyState title="No differences">{proposed ? 'The proposed content matches the file on disk.' : 'The editor matches the file on disk.'}</EmptyState> : null}
-      <div className="w-max min-w-full font-mono text-[12px]" style={{ lineHeight: `${LINE_HEIGHT}px` }}>
+      <div className="w-max min-w-full font-mono" style={{ fontSize: `${monoFontSize}px`, lineHeight: `${lineHeight}px` }}>
         {lines.map((line, i) => (
           <div key={i} className={cn('flex whitespace-pre', line.type === 'add' && 'bg-success-soft', line.type === 'del' && 'bg-danger-soft', line.type === 'hunk' && 'bg-surface-2 text-fg-subtle')}>
             <span className="w-10 shrink-0 select-none pr-2 text-right text-fg-subtle">{line.oldLineNumber ?? ''}</span>

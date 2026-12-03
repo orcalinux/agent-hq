@@ -497,6 +497,48 @@ const ROUTE_SPECS: RouteSpec[] = [
     summary: 'Toggle whether .agent-hq/progress is gitignored locally or shared in Git',
     requestBody: { required: true, requiredProps: ['keepLocal'], properties: { keepLocal: { type: 'boolean' } } },
   },
+
+  // Typography & Fonts
+  {
+    method: 'GET',
+    path: '/api/fonts',
+    tag: 'Typography',
+    summary: 'List embedded defaults, Nerd Font catalog, installed Nerd Fonts, and discovered system fonts',
+    query: [{ name: 'refresh', description: 'Pass 1 to bypass the system font discovery cache', schema: { type: 'string' } }],
+  },
+  {
+    method: 'POST',
+    path: '/api/fonts/install',
+    tag: 'Typography',
+    summary: 'Download and install a curated Nerd Font pack for Agent HQ only or for the OS user session',
+    requestBody: {
+      required: true,
+      requiredProps: ['id'],
+      properties: {
+        id: { type: 'string' },
+        scope: { type: 'string', enum: ['app', 'system'] },
+      },
+    },
+  },
+  {
+    method: 'DELETE',
+    path: '/api/fonts',
+    tag: 'Typography',
+    summary: 'Remove a locally installed Nerd Font pack',
+    query: [{ name: 'id', required: true, description: 'Nerd Font identifier', schema: { type: 'string' } }],
+  },
+  {
+    method: 'GET',
+    path: '/api/fonts/file',
+    tag: 'Typography',
+    summary: 'Serve an installed Nerd Font binary file',
+    query: [
+      { name: 'id', required: true, description: 'Nerd Font identifier', schema: { type: 'string' } },
+      { name: 'file', required: true, description: 'Font file name', schema: { type: 'string' } },
+    ],
+    responseContentType: 'font/ttf',
+    responseDescription: 'Binary TrueType, OpenType, or WOFF2 font asset',
+  },
 ];
 
 function readPackageVersion(): string {

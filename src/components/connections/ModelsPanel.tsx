@@ -50,7 +50,7 @@ function ModelRow({ model, provider }: { model: ModelInfo; provider: ProviderSta
   const editable = pricing?.source !== 'provider' && pricing?.source !== 'local' && pricing?.source !== 'account';
 
   return (
-    <tr className="border-b border-line align-top">
+    <tr className="align-top hover:bg-surface-2/50">
       <td className="ahq-flex-cell px-3 py-1.5">
         <div className="truncate font-medium">{model.name}</div>
         <div className="truncate font-mono text-[11px] text-fg-subtle">{model.ref}</div>
@@ -111,30 +111,56 @@ function ModelRow({ model, provider }: { model: ModelInfo; provider: ProviderSta
 export function ModelsPanel() {
   const providers = useConnectionsStore((s) => s.providers);
   const [q, setQ] = useState('');
+  const allRows = useMemo(
+    () =>
+      providers
+        .filter((p) => p.connection)
+        .flatMap((p) => p.models.filter((model) => model.selectable !== false).map((m) => ({ model: m, provider: p }))),
+    [providers],
+  );
+  const needle = q.trim().toLowerCase();
   const rows = useMemo(() => {
-    const needle = q.toLowerCase();
-    return providers
-      .filter((p) => p.connection)
-      .flatMap((p) => p.models.filter((model) => model.selectable !== false).map((m) => ({ model: m, provider: p })))
-      .filter(({ model }) => !needle || model.ref.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle));
-  }, [providers, q]);
+    if (!needle) return allRows;
+    return allRows.filter(
+      ({ model, provider }) =>
+        model.ref.toLowerCase().includes(needle)
+        || model.name.toLowerCase().includes(needle)
+        || provider.name.toLowerCase().includes(needle),
+    );
+  }, [allRows, needle]);
 
   if (!providers.some((p) => p.connection)) {
     return <EmptyState icon={Plug} title="No models yet">Connect a provider to discover its models. Nothing is listed until a provider has been verified.</EmptyState>;
   }
   return (
     <div className="space-y-2">
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter models" aria-label="Filter models" className="max-w-xs" />
-      <div className="@container overflow-x-auto rounded-xl border border-line bg-surface shadow-card">
-        <table className="w-full text-left text-[12.5px]">
-          <thead className="border-b border-line bg-surface-2 text-[11.5px] uppercase tracking-wide text-fg-subtle">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter models" aria-label="Filter models" className="max-w-xs" />
+        <span className="text-[11.5px] tabular-nums text-fg-subtle">
+          {needle ? `${rows.length} of ${allRows.length} models` : `${allRows.length} models`}
+        </span>
+      </div>
+      <div
+        className="@container ahq-scroll max-h-[min(520px,58vh)] rounded-xl border border-line bg-surface shadow-card focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        tabIndex={0}
+        role="region"
+        aria-label="Connected models table"
+      >
+        <table
+          aria-label="Connected models"
+          className="w-full border-separate border-spacing-0 text-left text-[12.5px] [&_tbody_tr:not(:last-child)_td]:border-b [&_tbody_tr:not(:last-child)_td]:border-line"
+        >
+          <thead className="text-[11.5px] uppercase tracking-wide text-fg-subtle">
             <tr>
               {([['Model', ''], ['Provider', ''], ['Context', COLUMN.context], ['Capabilities', COLUMN.capabilities], ['Pricing (USD)', COLUMN.pricing], ['Assigned to', COLUMN.assigned], ['Inference', '']] as const).map(([h, column]) => (
-                <th key={h} className={cn('px-3 py-1.5 font-medium', column)}>{h}</th>
+                <th key={h} scope="col" className={cn('sticky top-0 z-10 whitespace-nowrap border-b border-line bg-surface-2 px-3 py-1.5 font-medium', column)}>{h}</th>
               ))}
             </tr>
           </thead>
-          <tbody>{rows.map(({ model, provider }) => <ModelRow key={model.ref} model={model} provider={provider} />)}</tbody>
+          <tbody>
+            {rows.map(({ model, provider }) => <ModelRow key={model.ref} model={model} provider={provider} />)}
+            {!rows.length ? <tr><td colSpan={7} className="px-3 py-3 text-[12px] text-fg-subtle">No models match your filter.</td></tr> : null}
+          </tbody>
         </table>
       </div>
       <p className="text-[11.5px] text-fg-subtle">Context size, capabilities and pricing come from the provider when it reports them. Claude account rates are the API rate card the signed-in Claude Code CLI caches for your account; on a subscription they value usage at API prices and are not a bill. Prices you enter yourself are used only to estimate cost.</p>
