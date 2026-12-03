@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Moon, Sun, SunMoon } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import type { AgentProfile } from '@/types';
@@ -9,6 +9,14 @@ import { PanZoom } from './PanZoom';
 import { useAgentFlows, useRecentAgentMessages, useReducedMotion } from './flows';
 import { AgentAvatar, VizSidebar } from './vizShared';
 import { DOORS, GLASS, INNER, PLAN_H, PLAN_W, ROOMS, WINDOWS, assignSeats, lightsFor, type RoomId, type Slot } from './office/officePlan';
+import {
+  BUBBLE_MAX_W,
+  buildAgentObstacles,
+  computeLeaderLine,
+  computePillMaxWidths,
+  estimateBubbleSize,
+  layoutOfficeBubbles,
+} from './office/bubbleLayout';
 import {
   BeanBag,
   Bookshelf,
@@ -154,14 +162,94 @@ export function AgentOffice() {
   const selectedId = useAgentStore((s) => s.selectedAgentId);
   const select = useAgentStore((s) => s.selectAgent);
   const theme = useAgentStore((s) => s.themeMode);
+  const uiFontSize = useAgentStore((s) => s.typography.uiFontSize);
   const flows = useAgentFlows();
   const messages = useRecentAgentMessages();
   const reduced = useReducedMotion();
   const [lightMode, setLightMode] = useState<LightMode>('auto');
   const night = lightMode === 'auto' ? theme === 'dark' : lightMode === 'night';
+  const bubbleRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [measuredSizes, setMeasuredSizes] = useState<Record<string, { w: number; h: number }>>({});
 
   const list = useMemo(() => Object.values(agents), [agents]);
   const seats = useMemo(() => assignSeats(list), [list]);
+  const pillMaxWidths = useMemo(() => computePillMaxWidths(seats), [seats]);
+  const roomRects = useMemo(() => new Map(ROOMS.map((r) => [r.id, r.rect])), []);
+  const agentObstacles = useMemo(() => buildAgentObstacles(seats, pillMaxWidths), [seats, pillMaxWidths]);
+  const signObstacles = useMemo(
+    () => ROOMS.map((r) => ({ x: r.sign.x, y: r.sign.y, w: 150, h: 24 })),
+    [],
+  );
+
+  const speakingAgents = useMemo(
+    () => list.filter((a) => Boolean(messages[a.id]) && seats.has(a.id)),
+    [list, messages, seats],
+  );
+  const speakingKey = useMemo(
+    () => speakingAgents.map((a) => `${a.id}:${messages[a.id] ?? ''}`).join('|'),
+    [speakingAgents, messages],
+  );
+
+  useLayoutEffect(() => {
+    const syncSizes = () => {
+      const activeIds = new Set(speakingAgents.map((a) => a.id));
+      setMeasuredSizes((prev) => {
+        let changed = Object.keys(prev).some((id) => !activeIds.has(id));
+        const next: Record<string, { w: number; h: number }> = {};
+        for (const id of activeIds) {
+          const el = bubbleRefs.current.get(id);
+          if (el) {
+            const w = el.offsetWidth;
+            const h = el.offsetHeight;
+            if (w > 0 && h > 0) {
+              next[id] = { w, h };
+              if (!prev[id] || Math.abs(prev[id].w - w) >= 1 || Math.abs(prev[id].h - h) >= 1) {
+                changed = true;
+              }
+              continue;
+            }
+          }
+          if (prev[id]) next[id] = prev[id];
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    syncSizes();
+    if (typeof ResizeObserver === 'undefined' || speakingAgents.length === 0) return undefined;
+    const ro = new ResizeObserver(() => syncSizes());
+    for (const a of speakingAgents) {
+      const el = bubbleRefs.current.get(a.id);
+      if (el) ro.observe(el);
+    }
+    return () => ro.disconnect();
+  }, [speakingKey, uiFontSize]);
+
+  const fontScale = uiFontSize / 13;
+  const placedBubbles = useMemo(() => {
+    const inputs = speakingAgents.map((agent) => {
+      const seat = seats.get(agent.id)!;
+      const text = messages[agent.id] ?? '';
+      const measured = measuredSizes[agent.id];
+      const est = estimateBubbleSize(text, fontScale);
+      return {
+        id: agent.id,
+        x: seat.slot.x,
+        y: seat.slot.y,
+        facing: seat.slot.facing,
+        w: measured?.w ?? est.w,
+        h: measured?.h ?? est.h,
+        roomRect: roomRects.get(seat.room),
+        priority: selectedId === agent.id,
+      };
+    });
+    return layoutOfficeBubbles(inputs, {
+      planW: PLAN_W,
+      planH: PLAN_H,
+      agentObstacles,
+      signObstacles,
+    });
+  }, [speakingAgents, seats, messages, measuredSizes, fontScale, roomRects, agentObstacles, signObstacles, selectedId]);
   const bySlot = useMemo(() => {
     const m = new Map<Slot, AgentProfile>();
     list.forEach((a) => {
@@ -269,20 +357,9 @@ export function AgentOffice() {
                 if (!seat) return null;
                 const { x, y, facing } = seat.slot;
                 const up = facing === 'up';
-                const bubble = messages[agent.id];
                 const selected = selectedId === agent.id;
                 return (
                   <div key={agent.id} data-no-pan className="absolute" style={{ left: x, top: y }}>
-                    {bubble ? (
-                      <div
-                        role="status"
-                        className="ahq-bubble ahq-glass pointer-events-none absolute left-0 z-20 w-max max-w-[170px] rounded-xl px-2.5 py-1.5 text-[11px] leading-snug text-fg"
-                        style={{ bottom: up ? 20 : 38, transform: 'translateX(-50%)' }}
-                      >
-                        <span className="line-clamp-2">{bubble}</span>
-                        <span className="ahq-typing mt-0.5 block text-fg-subtle" aria-hidden><i /><i /><i /></span>
-                      </div>
-                    ) : null}
                     <button
                       type="button"
                       onClick={() => select(selected ? null : agent.id)}
@@ -297,15 +374,69 @@ export function AgentOffice() {
                       </span>
                     </button>
                     <span
+                      data-agent-pill={agent.id}
                       className="pointer-events-none absolute left-0 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-white/10 bg-black/55 px-2 py-px text-[10px] font-medium leading-tight text-white shadow-lg backdrop-blur-md"
-                      style={up ? { top: 19 } : { bottom: 19 }}
+                      style={{ ...(up ? { top: 19 } : { bottom: 19 }), maxWidth: pillMaxWidths.get(agent.id) ?? 96 }}
                     >
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_DOT[statusTone(agent.status)] }} />
-                      {agent.name}
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: STATUS_DOT[statusTone(agent.status)] }} />
+                      <span className="truncate">{agent.name}</span>
                     </span>
                   </div>
                 );
               })}
+
+              <svg width={PLAN_W} height={PLAN_H} className="pointer-events-none absolute inset-0 z-10" aria-hidden>
+                {speakingAgents.map((agent) => {
+                  const placed = placedBubbles.get(agent.id);
+                  if (!placed) return null;
+                  const leader = computeLeaderLine(placed);
+                  if (!leader.visible) return null;
+                  return (
+                    <g key={agent.id}>
+                      <line
+                        x1={leader.x1}
+                        y1={leader.y1}
+                        x2={leader.x2}
+                        y2={leader.y2}
+                        stroke={agent.accentColor}
+                        strokeWidth={1.5}
+                        strokeOpacity={0.65}
+                        strokeLinecap="round"
+                      />
+                      <circle cx={leader.x2} cy={leader.y2} r={2.5} fill={agent.accentColor} fillOpacity={0.85} />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              <div className="pointer-events-none absolute inset-0 z-20">
+                {speakingAgents.map((agent) => {
+                  const placed = placedBubbles.get(agent.id);
+                  const bubble = messages[agent.id];
+                  if (!placed || !bubble) return null;
+                  return (
+                    <div
+                      key={agent.id}
+                      ref={(el) => {
+                        if (el) bubbleRefs.current.set(agent.id, el);
+                        else bubbleRefs.current.delete(agent.id);
+                      }}
+                      role="status"
+                      data-office-bubble={agent.id}
+                      title={`${agent.name}: ${bubble}`}
+                      className="ahq-bubble ahq-glass pointer-events-none absolute w-max rounded-xl px-2.5 py-1.5 text-[11px] leading-snug text-fg transition-[left,top] duration-200 ease-out"
+                      style={{ left: placed.x, top: placed.y, maxWidth: BUBBLE_MAX_W }}
+                    >
+                      <span dir="auto" className="line-clamp-2 break-words">{bubble}</span>
+                      <span className="mt-0.5 flex items-center gap-1.5" aria-hidden>
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: agent.accentColor }} />
+                        {placed.displaced ? <span className="truncate text-[9.5px] font-medium text-fg-muted">{agent.name}</span> : null}
+                        <span className="ahq-typing text-fg-subtle"><i /><i /><i /></span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </PanZoom>

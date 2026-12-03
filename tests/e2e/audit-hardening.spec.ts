@@ -634,3 +634,157 @@ test('settings scrollspy visits short bottom sections without skipping and keeps
 
   expect(errors).toEqual([]);
 });
+
+test('office view prevents speech bubbles and name pills from overlapping when adjacent agents work in parallel', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page, 250);
+
+  const parallelPlan = {
+    summary: 'Parallel tasks for adjacent seated agents.',
+    tasks: [
+      {
+        id: 't1',
+        title: 'Implementing responsive checkout UI & state synchronization',
+        description: 'Frontend task.',
+        stage: 'implementation',
+        agentId: 'agent-frontend',
+        priority: 'high',
+        dependsOn: [],
+      },
+      {
+        id: 't2',
+        title: 'جاري تحديث مسارات الواجهة البرمجية وفحص الاتصال الآن',
+        description: 'Backend task.',
+        stage: 'implementation',
+        agentId: 'agent-backend',
+        priority: 'high',
+        dependsOn: [],
+      },
+      {
+        id: 't3',
+        title: 'Writing unit tests and verifying edge cases for form validation',
+        description: 'Intern 1 task.',
+        stage: 'implementation',
+        agentId: 'agent-intern-1',
+        priority: 'medium',
+        dependsOn: [],
+      },
+      {
+        id: 't4',
+        title: 'Benchmarking bundle chunks and auditing accessibility attributes',
+        description: 'Intern 2 task.',
+        stage: 'implementation',
+        agentId: 'agent-intern-2',
+        priority: 'medium',
+        dependsOn: [],
+      },
+    ],
+  };
+
+  await page.route('**/api/chat', async (route) => {
+    const body = route.request().postDataJSON() as { system: string };
+    let reply: string;
+    if (body.system.includes('Mode: PLAN')) {
+      reply = JSON.stringify(parallelPlan);
+    } else if (body.system.includes('"verdict"')) {
+      reply = JSON.stringify({ verdict: 'approve', summary: 'All parallel checks passed.', issues: [] });
+    } else {
+      await new Promise((r) => setTimeout(r, 250));
+      reply = 'Done.\n```ts path=src/ok.ts\nexport const ok = true;\n```';
+    }
+    const events = [
+      { type: 'start', model: 'anthropic:mock-model', via: 'api_key' },
+      { type: 'delta', text: reply },
+      { type: 'done', usage: { inputTokens: 50, outputTokens: 25 }, latencyMs: 5 },
+    ];
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+      body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.getByRole('tab', { name: 'Role defaults' }).click();
+  await page.getByRole('button', { name: 'Fill empty roles' }).click();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Workspace', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await pick(page, 'Team strategy', 'Only use my existing agents');
+  await page.getByRole('textbox', { name: 'Message Sovereign' }).fill('Run four parallel tasks in the office.');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByText('Proposed plan · 4 tasks')).toBeVisible();
+  await page.getByRole('button', { name: 'Approve & run' }).click();
+
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Agents', exact: true }).click();
+  await page.getByRole('tab', { name: 'Office', exact: true }).click();
+
+  for (const id of ['agent-frontend', 'agent-backend', 'agent-intern-1', 'agent-intern-2']) {
+    await expect(page.locator(`[data-office-bubble="${id}"]`)).toBeVisible({ timeout: 15_000 });
+  }
+  // Allow CSS left/top transition & ResizeObserver pass to settle before reading bounding boxes
+  await page.waitForTimeout(300);
+
+  const layoutCheck = await page.evaluate(() => {
+    const planEl = document.querySelector<SVGElement>('svg[aria-label="Office floor plan"]');
+    const planRect = planEl?.getBoundingClientRect();
+    const readBoxes = (selector: string) =>
+      [...document.querySelectorAll<HTMLElement>(selector)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.getAttribute('data-office-bubble') ?? el.getAttribute('data-agent-pill') ?? '',
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+        };
+      });
+
+    const findOverlaps = (boxes: ReturnType<typeof readBoxes>) => {
+      const hits: Array<[string, string]> = [];
+      for (let i = 0; i < boxes.length; i++) {
+        const a = boxes[i];
+        for (let j = i + 1; j < boxes.length; j++) {
+          const b = boxes[j];
+          const overlapX = a.left < b.right - 0.5 && a.right > b.left + 0.5;
+          const overlapY = a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+          if (overlapX && overlapY) hits.push([a.id, b.id]);
+        }
+      }
+      return hits;
+    };
+
+    const bubbles = readBoxes('[data-office-bubble]');
+    const pills = readBoxes('[data-agent-pill]');
+    const outOfBounds = planRect
+      ? bubbles
+          .filter(
+            (b) =>
+              b.left < planRect.left - 1
+              || b.right > planRect.right + 1
+              || b.top < planRect.top - 1
+              || b.bottom > planRect.bottom + 1,
+          )
+          .map((b) => b.id)
+      : ['missing-floor-plan'];
+
+    return {
+      bubbleCount: bubbles.length,
+      pillCount: pills.length,
+      bubbleOverlaps: findOverlaps(bubbles),
+      pillOverlaps: findOverlaps(pills),
+      outOfBounds,
+    };
+  });
+
+  expect(layoutCheck.bubbleCount).toBeGreaterThanOrEqual(4);
+  expect(layoutCheck.pillCount).toBeGreaterThanOrEqual(4);
+  expect(layoutCheck.bubbleOverlaps).toEqual([]);
+  expect(layoutCheck.pillOverlaps).toEqual([]);
+  expect(layoutCheck.outOfBounds).toEqual([]);
+  expect(errors).toEqual([]);
+});

@@ -11,6 +11,12 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.28.1] — 2026-12-03
+
+### Fixed
+- **Collision-free Office speech bubbles & name pills (`src/components/agents/office/bubbleLayout.ts`, `AgentOffice`)**: Added a deterministic 2D solver with real DOM `offsetWidth`/`offsetHeight` measurement feedback and `ResizeObserver` updates so adjacent agents working simultaneously never overlap speech bubbles (`>= 10px` separation), avatars, name pills, or room labels; draws colored SVG leader lines and compact agent badges when a bubble moves aside, supports `dir="auto"` wrapping, and caps same-row name pill widths by neighbor spacing (`computePillMaxWidths`).
+- **Tests**: Added 6 unit tests in `tests/unit/officeBubbleLayout.test.ts` (side-by-side desks, 3-desk QA row, 8-seat Incubator Pod, 18-agent crowd stress test, priority selection, and pill width bounds) plus a 4-worker parallel Office Playwright E2E test in `tests/e2e/audit-hardening.spec.ts`.
+
 ## [0.28.0] — 2026-12-03
 
 ### Added
