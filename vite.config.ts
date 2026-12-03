@@ -41,6 +41,21 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'zustand',
+      'zustand/middleware',
+      'clsx',
+      'tailwind-merge',
+      'lucide-react',
+      '@xterm/xterm',
+      '@xterm/addon-fit',
+      '@xterm/addon-web-links',
+    ],
+  },
   server: {
     port: 5173,
     host: '127.0.0.1',
