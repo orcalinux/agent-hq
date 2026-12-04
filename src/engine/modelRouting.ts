@@ -51,14 +51,15 @@ export function vendorOf(model: RoutingModel): string {
   if (/claude|opus|sonnet|haiku|fable/.test(t)) return 'Anthropic';
   if (/\bgpt|codex|\bo[1-9]\b/.test(t)) return 'OpenAI';
   if (/gemini/.test(t)) return 'Google';
+  if (/deepseek/.test(t)) return 'DeepSeek';
   return providerOfRef(model.ref) ?? 'other';
 }
 
 function sizeClass(model: RoutingModel): SizeClass {
   const t = cleanLabel(model);
   if (/\bnano\b|\bmini\b|flash-?lite|\blite\b|\bsmall\b|haiku|\bflash\b|\bluna\b/.test(t)) return 'small';
-  if (/opus|fable|\bultra\b|\blarge\b|\bmax\b|\bpro\b|\bo[1-9]\b|\bastra\b|\bsol\b/.test(t)) return 'large';
-  if (/sonnet|\bmedium\b|gemini|\bterra\b/.test(t)) return 'mid';
+  if (/opus|fable|\bultra\b|\blarge\b|\bmax\b|\bpro\b|\bo[1-9]\b|\bastra\b|\bsol\b|\breasoner\b|\br1\b/.test(t)) return 'large';
+  if (/sonnet|\bmedium\b|gemini|\bterra\b|deepseek[- ]?(?:chat|coder|v\d+)/.test(t)) return 'mid';
   if (/\bcodex\b/.test(model.name.split(' · ')[0].toLowerCase())) return 'large';
   if (model.price !== undefined) return model.price >= 3 ? 'large' : model.price >= 0.8 ? 'mid' : 'small';
   if (/^gpt[- ]?\d+(\.\d+)?o?$/.test(model.name.split(' · ')[0].trim().toLowerCase())) return 'large';
@@ -188,7 +189,7 @@ export function rankModels<T extends RoutingModel & { provider?: string; context
     const dup = providerOfRef(m.ref) === 'magpie' ? direct.get(modelKey(m)) : undefined;
     const size = providerOfRef(m.ref) === 'ollama' ? null : sizeClass(m);
     const parts = [
-      size ? `${CLASS_LABEL[size]}${m.price !== undefined && size !== 'unknown' && !/opus|fable|sonnet|haiku|luna|sol\b|terra|astra/i.test(text(m)) ? ` (${PRICE_LABEL})` : ''}` : 'Local model, free but weaker',
+      size ? `${CLASS_LABEL[size]}${m.price !== undefined && size !== 'unknown' && !/opus|fable|sonnet|haiku|luna|sol\b|terra|astra|reasoner|r1|deepseek/i.test(text(m)) ? ` (${PRICE_LABEL})` : ''}` : 'Local model, free but weaker',
       index === 0 ? `newest ${vendor === 'local' ? 'local' : vendor} at this size` : `${index} newer version${index === 1 ? '' : 's'} exist (−${agePenalty})`,
       learned ? `${learned > 0 ? '+' : ''}${learned} from ${res!.passed + res!.failed} real tasks` : '',
       dup ? 'also offered directly, used as backup' : '',

@@ -1,9 +1,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearJournal, loadJournal, saveJournal } from '../../server/runJournal';
-import { restorableFromJournal } from '@/engine/runJournal';
+import { runJournalApi } from '@/api/client';
+import { restorableFromJournal, startRunJournal } from '@/engine/runJournal';
+import { useAgentStore } from '@/store/useAgentStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 
 describe('server run journal', () => {
   let dir: string;
@@ -65,5 +68,77 @@ describe('restoring from the journal', () => {
     };
     expect(restorableFromJournal(paused)).toEqual(paused);
     expect(restorableFromJournal({ ...paused, providerLimit: undefined })).toBeNull();
+  });
+});
+
+describe('startRunJournal lifecycle', () => {
+  it('saves running missions after debounce, clears immediately on completion, and ignores post-completion edits', async () => {
+    const prevMission = useAgentStore.getState().activeMission;
+    const prevRoot = useWorkspaceStore.getState().root;
+    const saveSpy = vi.spyOn(runJournalApi, 'save').mockResolvedValue({ ok: true });
+    const clearSpy = vi.spyOn(runJournalApi, 'clear').mockResolvedValue({ ok: true });
+    vi.useFakeTimers();
+    let stop: (() => void) | null = null;
+    try {
+      useWorkspaceStore.setState({ root: '/work/journal-lifecycle' });
+      useAgentStore.setState({ activeMission: null });
+      stop = startRunJournal();
+
+      const liveMission = {
+        id: 'run-live',
+        title: 'Live run',
+        source: 'live',
+        status: 'running',
+        tasks: [{ id: 't1', status: 'in_progress', progress: 25 }],
+      } as never;
+      useAgentStore.setState({ activeMission: liveMission });
+
+      await vi.advanceTimersByTimeAsync(799);
+      expect(saveSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).toHaveBeenCalledWith(liveMission);
+
+      // Schedule another debounced write, then complete before it flushes
+      useAgentStore.setState({
+        activeMission: {
+          ...liveMission,
+          tasks: [{ id: 't1', status: 'in_progress', progress: 75 }],
+        } as never,
+      });
+      useAgentStore.setState({
+        activeMission: {
+          ...liveMission,
+          status: 'completed',
+          tasks: [{ id: 't1', status: 'completed', progress: 100 }],
+        } as never,
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(800);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+
+      // Post-completion updates (e.g. proposal status changes) neither save nor re-clear
+      useAgentStore.setState({
+        activeMission: {
+          ...liveMission,
+          status: 'completed',
+          proposedChanges: [{ id: 'p1', path: 'a.ts', status: 'applied' }],
+          tasks: [{ id: 't1', status: 'completed', progress: 100 }],
+        } as never,
+      });
+      await vi.advanceTimersByTimeAsync(800);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      stop?.();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      useAgentStore.setState({ activeMission: prevMission });
+      useWorkspaceStore.setState({ root: prevRoot });
+    }
   });
 });

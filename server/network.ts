@@ -2,6 +2,7 @@ const CLOUD_ORIGINS = new Set([
   'https://api.anthropic.com',
   'https://api.openai.com',
   'https://generativelanguage.googleapis.com',
+  'https://api.deepseek.com',
   'https://openrouter.ai',
 ]);
 

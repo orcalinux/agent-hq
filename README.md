@@ -191,6 +191,7 @@ Agent HQ only uses supported mechanisms. It never reads or reuses another tool's
 | Anthropic | API key, environment key, **Claude Code CLI** (uses its own sign-in) |
 | OpenAI | API key, environment key, **Codex CLI** (uses its own sign-in) |
 | Google | API key, Gemini CLI (when installed) |
+| DeepSeek | API key, environment key (`DEEPSEEK_API_KEY`) |
 | Ollama | Local HTTP endpoint, installed models are listed |
 | [Magpie](https://usemagpie.ai) | Its local gateway: every model and routing group you set up in Magpie, with its subscriptions and failover |
 

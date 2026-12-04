@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 
-export type ProviderId = 'anthropic' | 'openai' | 'google' | 'openrouter' | 'ollama' | 'magpie';
+export type ProviderId = 'anthropic' | 'openai' | 'google' | 'deepseek' | 'openrouter' | 'ollama' | 'magpie';
 export type ConnectionMethod = 'api_key' | 'env_key' | 'cli' | 'local_endpoint';
 
 export interface StoredConnection {

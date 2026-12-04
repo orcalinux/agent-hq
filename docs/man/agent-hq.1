@@ -1,4 +1,4 @@
-.TH AGENT-HQ 1 "2026-12-03" "Agent HQ 0.28.1" "User Commands"
+.TH AGENT-HQ 1 "2026-12-03" "Agent HQ 0.29.0" "User Commands"
 .SH NAME
 agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding agents
 .SH SYNOPSIS
@@ -49,7 +49,7 @@ agent-hq \- local command center and HTTP/SSE runtime for teams of AI coding age
 .B Agent HQ
 is an open-source (MIT) desktop workspace and loopback HTTP/SSE server for
 coordinating teams of AI coding agents across connected providers (Anthropic,
-OpenAI, Google Gemini, OpenRouter, Ollama, and Magpie gateways).
+OpenAI, Google Gemini, DeepSeek, OpenRouter, Ollama, and Magpie gateways).
 .PP
 An orchestrator agent
 .RB ( Sovereign )
@@ -441,7 +441,7 @@ Optional caller bearer token sent to the Magpie gateway.
 Ollama endpoint base URL (default:
 .IR http://127.0.0.1:11434 ).
 .TP
-.BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY ", " GOOGLE_API_KEY ", " OPENROUTER_API_KEY
+.BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY ", " GOOGLE_API_KEY ", " DEEPSEEK_API_KEY ", " OPENROUTER_API_KEY
 Optional provider API keys read from the process environment when selected via
 .B env_key
 connections.

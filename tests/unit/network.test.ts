@@ -13,6 +13,7 @@ describe('provider endpoint policy', () => {
     expect(checkedRequestUrl('http://localhost:3425/v1/models').hostname).toBe('localhost');
     expect(checkedRequestUrl('https://localhost:3425/v1/models').hostname).toBe('localhost');
     expect(checkedRequestUrl('https://api.anthropic.com/v1/models').origin).toBe('https://api.anthropic.com');
+    expect(checkedRequestUrl('https://api.deepseek.com/models').origin).toBe('https://api.deepseek.com');
     expect(endpointFromHost('localhost:11434', 'http://127.0.0.1:11434')).toBe('http://localhost:11434');
     expect(endpointFromHost('https://localhost:11434', 'http://127.0.0.1:11434')).toBe('https://localhost:11434');
   });
@@ -24,6 +25,7 @@ describe('provider endpoint policy', () => {
       'http://[::ffff:a9fe:a9fe]/',
       'http://192.168.1.20:11434',
       'https://api.openai.com.attacker.example/v1/models',
+      'https://api.deepseek.com.attacker.example/models',
       'http://localhost.attacker.example',
       'http://localhost@attacker.example',
       'http://user:password@127.0.0.1:3425',

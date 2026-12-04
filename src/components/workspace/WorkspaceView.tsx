@@ -18,6 +18,10 @@ const EDITOR_MIN = 320;
 const CHAT_MIN = 360;
 const WORKBENCH_MIN = 340;
 
+// Persist auto-open suppression across view switches so closing Changes stays closed.
+let lastAutoOpenedRoot: string | null = null;
+let lastAutoOpenedKey: string | null = null;
+
 export function WorkspaceView() {
   const L = useLayoutStore();
   const root = useWorkspaceStore((s) => s.root);
@@ -29,27 +33,27 @@ export function WorkspaceView() {
   const proposedCount = mission?.proposedChanges?.length ?? 0;
   const chatFocus = L.workspaceLayout === 'chat';
   const panesRef = useRef<HTMLDivElement>(null);
-  const autoOpenedRef = useRef<string | null>(null);
-  const prevRootRef = useRef(root);
   const available = useElementWidth(panesRef);
+  const compactChat = available > 0 && available < 760;
 
   useEffect(() => {
-    if (prevRootRef.current !== root) {
-      prevRootRef.current = root;
-      autoOpenedRef.current = null;
+    if (lastAutoOpenedRoot !== root) {
+      lastAutoOpenedRoot = root;
+      lastAutoOpenedKey = null;
     }
     if (!chatFocus || !mission || proposedCount === 0) {
-      if (proposedCount === 0) autoOpenedRef.current = null;
+      if (proposedCount === 0) lastAutoOpenedKey = null;
       return;
     }
+    const narrowWindow = typeof window !== 'undefined' && window.innerWidth < 760;
+    if (mission.interrupted || compactChat || narrowWindow) return;
     const key = `${mission.id}:${proposedCount}`;
-    if (autoOpenedRef.current !== key) {
-      autoOpenedRef.current = key;
+    if (lastAutoOpenedKey !== key) {
+      lastAutoOpenedKey = key;
       L.set({ workbenchOpen: true, workbenchBottomVisible: true, bottomTab: 'changes' });
     }
-  }, [chatFocus, root, mission?.id, proposedCount, L.set]);
+  }, [chatFocus, compactChat, root, mission?.id, mission?.interrupted, proposedCount, L.set]);
 
-  const compactChat = available > 0 && available < 760;
   const workbenchMax = available > 0 ? Math.max(WORKBENCH_MIN, available - CHAT_MIN) : 900;
   const responsiveCap = available > 0 ? Math.max(WORKBENCH_MIN, Math.min(workbenchMax, Math.round(available * 0.48))) : L.workbenchWidth;
   const workbenchWidth = available > 0

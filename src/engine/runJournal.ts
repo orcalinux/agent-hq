@@ -5,13 +5,17 @@ import { useConnectionsStore } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import type { MissionState } from '@/types';
 
+function isRestorableLiveMission(mission: MissionState | null | undefined): mission is MissionState {
+  if (!mission || mission.source !== 'live' || !Array.isArray(mission.tasks)) return false;
+  return mission.status === 'running'
+    || (mission.status === 'paused' && !!mission.providerLimit)
+    || (mission.status === 'cancelled' && mission.interrupted === true);
+}
+
 /** Only an unfinished live run is worth bringing back; finished or dismissed runs stay gone. */
 export function restorableFromJournal(mission: unknown): MissionState | null {
   const candidate = mission as MissionState | null;
-  if (!candidate || candidate.source !== 'live' || !Array.isArray(candidate.tasks)) return null;
-  const unfinished = candidate.status === 'running' || (candidate.status === 'paused' && !!candidate.providerLimit)
-    || (candidate.status === 'cancelled' && candidate.interrupted === true);
-  return unfinished ? reconcileInterrupted(candidate) : null;
+  return isRestorableLiveMission(candidate) ? reconcileInterrupted(candidate) : null;
 }
 
 /** If browser storage lost the active run (cleared data, new profile), bring it back from the server's journal. */
@@ -63,15 +67,17 @@ export function startRunJournal(): () => void {
 
   const unsubAgent = useAgentStore.subscribe((state) => {
     const mission = state.activeMission;
-    if (mission === last) return;
-    const dismissed = last !== null && mission === null;
+    const prev = last;
+    if (mission === prev) return;
+    const dismissed = prev !== null && mission === null;
+    const finished = isRestorableLiveMission(prev) && !isRestorableLiveMission(mission);
     last = mission;
     if (timer !== undefined) {
       clearTimeout(timer);
       timer = undefined;
     }
     pendingMission = null;
-    if (dismissed) {
+    if (dismissed || finished) {
       const expectedRoot = useWorkspaceStore.getState().root;
       enqueue(() => {
         if (useWorkspaceStore.getState().root !== expectedRoot) return Promise.resolve();
@@ -79,7 +85,7 @@ export function startRunJournal(): () => void {
       });
       return;
     }
-    if (!mission || mission.source !== 'live') return;
+    if (!isRestorableLiveMission(mission)) return;
     pendingMission = mission;
     pendingRoot = useWorkspaceStore.getState().root;
     timer = setTimeout(flushPending, 800);

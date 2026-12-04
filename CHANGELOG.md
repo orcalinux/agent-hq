@@ -11,6 +11,16 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.29.0] — 2026-12-03
+
+### Added
+- **DeepSeek API provider (`server/providers.ts`, `server/network.ts`, `src/engine/modelRouting.ts`)**: Connect DeepSeek directly via API key or `DEEPSEEK_API_KEY` environment variable in **Connections**, with HTTPS origin allowlisting (`https://api.deepseek.com`), live model discovery (`GET /models`), OpenAI-compatible SSE chat streaming (`POST /chat/completions`) that filters `reasoning_content` while capturing `prompt_cache_hit_tokens` cache-read usage, HTTP `402` balance error guidance, and complexity tier routing (`deepseek-reasoner`/`r1` as complex, `deepseek-chat` as standard).
+- **Tests & documentation**: Added `tests/unit/deepseek.test.ts`, DeepSeek allowlist tests in `tests/unit/network.test.ts`, a Playwright connection-wizard E2E test in `tests/e2e/audit-hardening.spec.ts`, and updated `docs/man/agent-hq.1`, `README.md`, and `site/index.html`.
+
+### Fixed
+- **Immediate run-journal cleanup on run completion (`src/engine/runJournal.ts`)**: Live runs now cancel any pending debounced write and clear the server run journal immediately upon reaching a terminal state (`completed`, `failed`, or non-interrupted `cancelled`), preventing stale mid-run snapshots from falsely restoring as interrupted runs on next launch.
+- **Workspace Changes drawer auto-open behavior (`src/components/workspace/WorkspaceView.tsx`)**: Preserved auto-open state across view switches and guarded against auto-opening the right-hand Changes workbench for restored interrupted runs or on compact viewports (`< 760px`) where it would obscure the chat composer.
+
 ## [0.28.1] — 2026-12-03
 
 ### Fixed

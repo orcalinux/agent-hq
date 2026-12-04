@@ -16,6 +16,7 @@ export const FIXTURE_FILES: Record<string, string> = {
 /** Recreates the fixture project with exactly the fixture files. */
 export function resetFixtureWorkspace(): void {
   fs.rmSync(E2E_WORKSPACE, { recursive: true, force: true });
+  fs.rmSync(path.join(E2E_CONFIG_DIR, 'runs'), { recursive: true, force: true });
   for (const [rel, content] of Object.entries(FIXTURE_FILES)) {
     const full = path.join(E2E_WORKSPACE, rel);
     fs.mkdirSync(path.dirname(full), { recursive: true });

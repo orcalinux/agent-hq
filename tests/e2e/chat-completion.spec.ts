@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { resetFixtureWorkspace } from './fixture';
+
+test.beforeEach(() => resetFixtureWorkspace());
 
 test('commands and mentions complete by keyboard or mouse without sending the draft', async ({ page }) => {
   const modelRequests: string[] = [];

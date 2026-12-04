@@ -788,3 +788,118 @@ test('office view prevents speech bubbles and name pills from overlapping when a
   expect(layoutCheck.outOfBounds).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('connects DeepSeek via API key in Connections wizard and lists discovered models', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page, 100);
+
+  const deepseekModels = [
+    {
+      ref: 'deepseek:deepseek-chat',
+      providerId: 'deepseek',
+      id: 'deepseek-chat',
+      name: 'deepseek-chat',
+      via: 'api_key',
+      contextWindow: 131_072,
+      capabilities: ['chat'],
+      selectable: true,
+    },
+    {
+      ref: 'deepseek:deepseek-reasoner',
+      providerId: 'deepseek',
+      id: 'deepseek-reasoner',
+      name: 'deepseek-reasoner',
+      via: 'api_key',
+      contextWindow: 131_072,
+      capabilities: ['chat', 'reasoning'],
+      selectable: true,
+    },
+  ];
+
+  let deepseekConnected = false;
+  const seenTestPayloads: Array<{ providerId: string; method: string; apiKey?: string }> = [];
+  const baseProviders = [
+    {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      methods: ['api_key', 'env_key'],
+      envVars: ['DEEPSEEK_API_KEY'],
+      envKeyPresent: false,
+      docsUrl: 'https://platform.deepseek.com/api_keys',
+      notes: 'API keys come from the DeepSeek Platform.',
+    },
+  ];
+
+  await page.route('**/api/connections', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        providers: baseProviders.map((p) =>
+          deepseekConnected
+            ? {
+                ...p,
+                connection: { method: 'api_key', connectedAt: new Date().toISOString(), maskedKey: 'sk-d••••-key' },
+                models: deepseekModels,
+              }
+            : { ...p, connection: null, models: [] },
+        ),
+      },
+    }),
+  );
+
+  await page.route('**/api/connections/test', async (route) => {
+    const body = route.request().postDataJSON() as { providerId: string; method: string; apiKey?: string };
+    seenTestPayloads.push(body);
+    await route.fulfill({
+      json: {
+        ok: true,
+        detail: 'Verified · 2 models available',
+        models: deepseekModels,
+      },
+    });
+  });
+
+  await page.route('**/api/connections/connect', async (route) => {
+    deepseekConnected = true;
+    await route.fulfill({
+      json: {
+        ok: true,
+        detail: 'Verified · 2 models available',
+        models: deepseekModels,
+      },
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Connections', exact: true }).click();
+  const row = page.locator('tr', { hasText: 'DeepSeek' });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Connect', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Connect a provider' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('radio', { name: /^API key/ }).click();
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+
+  await dialog.getByPlaceholder('Paste key').fill('sk-deepseek-demo-key');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+
+  await expect(dialog.getByText('2 models discovered')).toBeVisible();
+  await expect(dialog.getByText('deepseek-reasoner', { exact: true })).toBeVisible();
+  expect(seenTestPayloads).toEqual([
+    { providerId: 'deepseek', method: 'api_key', apiKey: 'sk-deepseek-demo-key' },
+  ]);
+
+  await dialog.getByRole('button', { name: 'Save connection', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+  await expect(row).toContainText('Connected');
+  await page.getByRole('tab', { name: 'Models', exact: true }).click();
+  const modelsRegion = page.getByRole('region', { name: 'Connected models table' });
+  await expect(modelsRegion.getByText('deepseek:deepseek-chat', { exact: true })).toBeVisible();
+  await expect(modelsRegion.getByText('deepseek:deepseek-reasoner', { exact: true })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

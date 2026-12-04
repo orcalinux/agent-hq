@@ -98,6 +98,15 @@ export const PROVIDERS: ProviderDescriptor[] = [
       'API keys come from Google AI Studio. The Gemini CLI ("gemini") can be used with its own sign-in in non-interactive prompt mode.',
   },
   {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    methods: ['api_key', 'env_key'],
+    envVars: ['DEEPSEEK_API_KEY'],
+    docsUrl: 'https://platform.deepseek.com/api_keys',
+    notes:
+      'API keys come from the DeepSeek Platform. Supports DeepSeek chat and reasoning models over the OpenAI-compatible API.',
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter',
     methods: ['api_key', 'env_key'],
@@ -373,11 +382,13 @@ function describeHttpError(status: number, body: unknown): string {
   const prefix =
     status === 401 || status === 403
       ? 'Authentication failed'
-      : status === 404
-        ? 'Not found'
-        : status === 429
-          ? 'Rate limited or out of quota'
-          : `HTTP ${status}`;
+      : status === 402
+        ? 'Insufficient balance or payment required'
+        : status === 404
+          ? 'Not found'
+          : status === 429
+            ? 'Rate limited or out of quota'
+            : `HTTP ${status}`;
   return msg ? `${prefix}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}` : prefix;
 }
 
@@ -443,6 +454,42 @@ async function streamingPost(url: string, headers: Record<string, string>, paylo
 
 const OPENAI_NON_CHAT = /(embedding|whisper|tts|dall-e|moderation|davinci|babbage|image|audio|realtime|transcribe|search|computer-use|sora)/i;
 
+export interface DeepSeekModelEntry {
+  id?: unknown;
+  name?: unknown;
+  display_name?: unknown;
+  context_length?: unknown;
+  context_window?: unknown;
+}
+
+export function parseDeepSeekModels(
+  data: { data?: DeepSeekModelEntry[] },
+  via: ConnectionMethod = 'api_key',
+): ModelInfo[] {
+  const models: ModelInfo[] = [];
+  for (const m of data.data ?? []) {
+    if (typeof m.id !== 'string' || !m.id || /embedding/i.test(m.id)) continue;
+    const name =
+      typeof m.display_name === 'string' && m.display_name.trim()
+        ? m.display_name.trim()
+        : typeof m.name === 'string' && m.name.trim()
+          ? m.name.trim()
+          : m.id;
+    const ctx = Number(m.context_length ?? m.context_window);
+    const capabilities = /reasoner|\br1\b|\bpro\b/i.test(m.id) ? ['chat', 'reasoning'] : ['chat'];
+    models.push({
+      ref: `deepseek:${m.id}`,
+      providerId: 'deepseek',
+      id: m.id,
+      name,
+      via,
+      ...(Number.isFinite(ctx) && ctx > 0 ? { contextWindow: ctx } : {}),
+      capabilities,
+    });
+  }
+  return models.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<ModelInfo[]> {
   const { providerId, method } = conn;
   if (method === 'cli') return cliModels(conn, cwd);
@@ -493,6 +540,13 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
             capabilities: ['chat'],
           };
         });
+    }
+    case 'deepseek': {
+      if (!key) throw new Error('No API key available.');
+      const data = (await httpJson('https://api.deepseek.com/models', {
+        headers: { authorization: `Bearer ${key}` },
+      })) as { data?: DeepSeekModelEntry[] };
+      return parseDeepSeekModels(data, method);
     }
     case 'openrouter': {
       if (!key) throw new Error('No API key available.');
@@ -767,15 +821,19 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
       break;
     }
     case 'openai':
+    case 'deepseek':
     case 'openrouter':
     case 'magpie': {
       const isMagpie = connection.providerId === 'magpie';
+      const isDeepSeek = connection.providerId === 'deepseek';
       if (!key && !isMagpie) throw new Error('No API key available.');
       const url = isMagpie
         ? `${(connection.endpointUrl || magpieEndpoint()).replace(/\/+$/, '')}/v1/chat/completions`
         : connection.providerId === 'openai'
           ? 'https://api.openai.com/v1/chat/completions'
-          : 'https://openrouter.ai/api/v1/chat/completions';
+          : isDeepSeek
+            ? 'https://api.deepseek.com/chat/completions'
+            : 'https://openrouter.ai/api/v1/chat/completions';
       const headers: Record<string, string> = isMagpie
         ? magpieHeaders()
         : { authorization: `Bearer ${key}`, ...(connection.providerId === 'openrouter' ? { 'X-Title': 'Agent HQ' } : {}) };
@@ -786,6 +844,7 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
           model,
           stream: true,
           stream_options: { include_usage: true },
+          ...(isDeepSeek && req.maxTokens ? { max_tokens: req.maxTokens } : {}),
           messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages],
         },
         signal,
@@ -807,6 +866,8 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
         if (ev.usage) {
           usage.inputTokens = ev.usage.prompt_tokens;
           usage.outputTokens = ev.usage.completion_tokens;
+          const cacheHit = ev.usage.prompt_cache_hit_tokens ?? ev.usage.prompt_tokens_details?.cached_tokens;
+          if (typeof cacheHit === 'number' && cacheHit > 0) usage.cacheReadTokens = cacheHit;
         }
       }
       break;
