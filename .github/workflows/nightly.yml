@@ -1,0 +1,57 @@
+name: Nightly Verification
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node24-compat:
+    name: Node 24 compatibility & benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run bench:ci
+
+  packaged-linux-install:
+    name: Packaged Linux clean install & updater checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:electron
+      - name: Install rpm and display tooling
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm openbox
+      - name: Build Linux packages
+        run: npx electron-builder --linux --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify .deb and .rpm metadata
+        run: node scripts/verify-linux-package.mjs release/*.deb release/*.rpm
+      - name: Verify packaged auto-updater flow
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" bash -c '
+            openbox --sm-disable &
+            sleep 2
+            npm run test:updates:packaged
+          '
+      - name: Clean Ubuntu 24.04 container install smoke test
+        run: bash scripts/test-clean-install.sh ubuntu:24.04 release/*.deb

@@ -437,6 +437,14 @@ export interface EmailNotificationConfig {
   autoSendOnComplete: boolean;
 }
 
+export interface NotificationPreferences {
+  onRunComplete: boolean;
+  onRunFailed: boolean;
+  onPlanReady: boolean;
+  onQuotaPause: boolean;
+  playSound: boolean;
+}
+
 export interface SentEmailRecord {
   id: string;
   to: string;

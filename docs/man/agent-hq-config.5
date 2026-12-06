@@ -1,4 +1,4 @@
-.TH AGENT-HQ-CONFIG 5 "2026-12-03" "Agent HQ 0.29.0" "File Formats"
+.TH AGENT-HQ-CONFIG 5 "2026-12-06" "Agent HQ 0.30.0" "File Formats"
 .SH NAME
 agent-hq-config \- configuration files, encrypted secrets, memory, journals, and state storage for Agent HQ
 .SH DESCRIPTION
@@ -203,6 +203,33 @@ Zero packs are pre-installed by default so users can train agents from scratch;
 uninstalling a pack removes only items tagged with its
 .B sourcePackId
 while keeping manually created agents, commands, and blueprints intact.
+.TP
+.BR failoverOrder ", " maxTransientRetries
+Configurable cross-provider failover priority order across connected providers
+and transient error retry cap
+.RB ( 0 \- 5 ,
+default
+.BR 2 )
+configured in
+.BR "Settings \-> Models and routing" .
+.TP
+.B notificationPrefs
+Per-event notification switches
+.RB ( onRunComplete ", " onRunFailed ", " onPlanReady ", " onQuotaPause )
+and optional Web Audio
+.B playSound
+chime configured in
+.BR "Settings \-> Notifications" .
+.TP
+.I agent-hq-profile.json
+Portable secret-free settings profile bundle
+.RB ( schemaVersion ": 1)"
+exported and imported via
+.B Settings \-> Data
+covering theme, typography, routing, failover order, retry limits, budgets,
+verification commands, custom slash commands, and notification preferences.
+Excludes all API keys and server secrets, and enforces size, schema, and
+prototype/nesting validation on import.
 .SH SECURITY NOTES
 .IP \(bu 2
 The HTTP server binds

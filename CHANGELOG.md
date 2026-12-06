@@ -11,6 +11,20 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.30.0] — 2026-12-06
+
+### Added
+- **Configurable failover priority & transient retry limit (`Settings → Models and routing`, `src/engine/failover.ts`, `src/engine/modelRouting.ts`, `src/engine/retry.ts`, `src/engine/liveOrchestrator.ts`)**: Reorder provider failover priority across all 7 supported providers (`anthropic`, `openai`, `google`, `deepseek`, `openrouter`, `magpie`, `ollama`), reset to defaults in one click, and tune the temporary error retry cap (`0`–`5`, default `2`).
+- **Granular notifications & Web Audio chime (`Settings → Notifications`, `src/desktop/bridge.ts`, `src/utils/sound.ts`)**: Toggle per-event desktop alerts (`onRunComplete`, `onRunFailed`, `onPlanReady`, `onQuotaPause`), enable a subtle 2-tone Web Audio chime in both desktop and web UI modes, and preview it with `Test chime`.
+- **Portable secret-free Settings Profile Export/Import (`Settings → Data`, `src/utils/profileExport.ts`)**: Export and import schema-validated (`schemaVersion: 1`, 256 KiB cap, prototype-pollution and deep-nesting checks) JSON profiles covering theme, typography, routing, failover order, limits, budgets, verification commands, custom commands, and notification preferences while keeping all API keys strictly on the local server.
+- **Benchmark Suite v2 & Deterministic CI Engine Benchmark (`scripts/benchmark.mjs`, `scripts/bench-orchestrator.ts`, `scripts/compare-desktop.mjs`, `docs/benchmark.md`)**: Expanded live coding benchmarks from 8 to 25 tiered tasks (`easy`, `medium`, `hard`, `adversarial`) with `deepseek`, `openrouter`, `openai`, `ollama`, and `magpie` presets, `Pass@1`, `p95` latency, reasoning/cache token telemetry, `--self-test` (`25/25`), plus zero-network `npm run bench:ci` across 7 core engine workloads.
+- **Expanded security, chaos, concurrency & E2E suites**: Added `tests/unit/benchmarkSuite.test.ts`, `tests/unit/securityFuzz.test.ts`, `tests/unit/providerChaos.test.ts`, `tests/unit/orchestratorConcurrency.test.ts`, `tests/unit/electronAndUtilsCoverage.test.ts`, and `tests/e2e/hardening-and-settings.spec.ts`, plus `@vitest/coverage-v8` (`npm run test:coverage`).
+- **Upgraded parallel multi-OS CI, Nightly verification & Dependabot (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`, `.github/dependabot.yml`)**: 6 parallel CI jobs with Ubuntu/Windows/macOS unit testing, coverage summaries/artifacts, production `npm audit` (root + `demo`), deterministic `bench:ci`, sharded Playwright dev & built E2E (`1/2`, `2/2`), Electron desktop checks, daily Node 24 + clean-container `.deb`/`.rpm` + packaged updater verification, and grouped weekly Dependabot updates.
+
+### Fixed
+- **DeepSeek HTTP `402` automatic quota failover (`src/engine/failover.ts`)**: HTTP `402` / insufficient balance / payment required errors are now recognized as quota/billing failures and automatically fail over along `failoverOrder` instead of failing the task immediately.
+- **Sandbox execution timeout in `scripts/benchmark.mjs`**: Candidate test invocations now execute inside `vm.runInContext(..., { timeout })` so infinite-loop submissions terminate cleanly within the timeout budget.
+
 ## [0.29.0] — 2026-12-03
 
 ### Added

@@ -68,5 +68,12 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.test.ts'],
     exclude: ['tests/e2e/**', 'node_modules/**', 'dist/**'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'json-summary', 'lcov'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.{ts,tsx}', 'server/**/*.ts', 'electron/**/*.ts'],
+      exclude: ['**/*.d.ts', 'src/main.tsx', 'src/tray.tsx'],
+    },
   },
 } as Parameters<typeof defineConfig>[0]);

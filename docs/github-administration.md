@@ -85,9 +85,7 @@ real credential, revoke or rotate that credential and remove it from the commits
 before retrying. Follow [`SECURITY.md`](../SECURITY.md) to report vulnerabilities.
 Do not include secrets in issues, screenshots or documentation.
 
-Dependabot security updates can open pull requests even without a
-`dependabot.yml`. Version updates are a separate setting; broad scheduled dependency
-upgrades were left unconfigured during this setup.
+Dependabot security updates and scheduled weekly grouped version updates are configured in [`.github/dependabot.yml`](../.github/dependabot.yml) covering root `npm`, `/demo` `npm`, and GitHub Actions.
 
 ## GitHub Actions
 
@@ -102,7 +100,8 @@ Workflow files may declare their own permissions. The checked-in workflows are:
 
 | Workflow | File | Trigger and purpose |
 | --- | --- | --- |
-| CI | [ci.yml](../.github/workflows/ci.yml) | Pushes to `main` and pull requests; type checks, unit tests, builds, browser regressions and desktop tests |
+| CI | [ci.yml](../.github/workflows/ci.yml) | Pushes to `main` and pull requests; cross-OS unit matrix + coverage (`ubuntu`/`windows`/`macos`), `npm audit` + `bench:ci`, website checks, sharded dev/built E2E, and Electron desktop tests |
+| Nightly Verification | [nightly.yml](../.github/workflows/nightly.yml) | Daily schedule (`04:00 UTC`) and manual dispatch; Node 24 compatibility + benchmark, Linux `.deb`/`.rpm` packaging, updater check, and clean container install |
 | Website | [pages.yml](../.github/workflows/pages.yml) | Relevant site, version or workflow changes on `main`, or manual dispatch; builds and deploys Pages |
 | Release | [release.yml](../.github/workflows/release.yml) | `v*` tags, or manual dispatch; builds desktop installers |
 | CodeQL | Managed by GitHub default setup | Security analysis; configuration is stored in GitHub |

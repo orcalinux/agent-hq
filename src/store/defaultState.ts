@@ -4,6 +4,7 @@ import type {
   AIModelId,
   EmailNotificationConfig,
   ManagerChatMessage,
+  NotificationPreferences,
   SOPStage,
 } from '../types';
 import { PRELOADED_MISSIONS } from '../engine/preloadedMissions';
@@ -221,6 +222,26 @@ export const DEFAULT_EMAIL_CONFIG: EmailNotificationConfig = {
   enabled: false,
   autoSendOnComplete: false,
 };
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  onRunComplete: true,
+  onRunFailed: true,
+  onPlanReady: true,
+  onQuotaPause: true,
+  playSound: false,
+};
+
+export function normalizeNotificationPrefs(input: unknown): NotificationPreferences {
+  if (!input || typeof input !== 'object') return { ...DEFAULT_NOTIFICATION_PREFS };
+  const r = input as Record<string, unknown>;
+  return {
+    onRunComplete: typeof r.onRunComplete === 'boolean' ? r.onRunComplete : DEFAULT_NOTIFICATION_PREFS.onRunComplete,
+    onRunFailed: typeof r.onRunFailed === 'boolean' ? r.onRunFailed : DEFAULT_NOTIFICATION_PREFS.onRunFailed,
+    onPlanReady: typeof r.onPlanReady === 'boolean' ? r.onPlanReady : DEFAULT_NOTIFICATION_PREFS.onPlanReady,
+    onQuotaPause: typeof r.onQuotaPause === 'boolean' ? r.onQuotaPause : DEFAULT_NOTIFICATION_PREFS.onQuotaPause,
+    playSound: typeof r.playSound === 'boolean' ? r.playSound : DEFAULT_NOTIFICATION_PREFS.playSound,
+  };
+}
 
 export function emptyUsage() {
   return { ...EMPTY_USAGE };

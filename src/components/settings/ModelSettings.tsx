@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, RefreshCw, RotateCcw } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useConnectionsStore } from '@/store/useConnectionsStore';
 import { useModelWatchStore } from '@/store/useModelWatchStore';
 import { BALANCES, LOW_QUOTA_PERCENT, QUOTA_POLL_MS, QUOTA_STALE_MS, activeMagpieGroups, useMagpieStore } from '@/store/useMagpieStore';
 import { useRouting } from '@/components/models/useRouting';
-import { Badge, Button, Input, ProgressBar, Tabs, Truncate } from '@/components/ui/primitives';
+import { Badge, Button, IconButton, Input, ProgressBar, Tabs, Truncate } from '@/components/ui/primitives';
 import { ModelSelect, fmtRelative, fmtUntil } from '@/components/ui/helpers';
 import { COMPLEXITIES, COMPLEXITY_HINT, COMPLEXITY_LABEL, SOURCE_HINT, SOURCE_LABEL } from '@/engine/modelRouting';
 import { CHECK_INTERVALS } from '@/engine/modelWatch';
 import type { MagpieBalance } from '@/api/client';
-import type { Complexity, LevelMode, ModelScope } from '@/types';
+import type { AIProviderId, Complexity, LevelMode, ModelScope } from '@/types';
 
 type LevelFilter = 'all' | Complexity;
 
@@ -19,6 +19,95 @@ const hint = 'text-[11.5px] text-fg-subtle';
 const tableWrap = 'ahq-scroll rounded-xl border border-line bg-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40';
 const tableBase = 'w-full border-separate border-spacing-0 text-left text-[12px] [&_tbody_tr:not(:last-child)_td]:border-b [&_tbody_tr:not(:last-child)_td]:border-line [&_td]:whitespace-nowrap';
 const tableHead = 'text-[11px] uppercase tracking-wide text-fg-subtle';
+
+const PROVIDER_LABELS: Record<AIProviderId, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google Gemini',
+  deepseek: 'DeepSeek',
+  openrouter: 'OpenRouter',
+  magpie: 'Magpie gateway',
+  ollama: 'Ollama (local)',
+};
+
+function FailoverPolicy() {
+  const providers = useConnectionsStore((s) => s.providers);
+  const failoverOrder = useAgentStore((s) => s.failoverOrder);
+  const setFailoverOrder = useAgentStore((s) => s.setFailoverOrder);
+  const resetFailoverOrder = useAgentStore((s) => s.resetFailoverOrder);
+  const maxRetries = useAgentStore((s) => s.maxTransientRetries);
+  const setMaxRetries = useAgentStore((s) => s.setMaxTransientRetries);
+  const connectedIds = new Set(providers.filter((p) => p.connection).map((p) => p.id));
+
+  const move = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= failoverOrder.length) return;
+    const next = [...failoverOrder];
+    const [picked] = next.splice(idx, 1);
+    next.splice(target, 0, picked);
+    setFailoverOrder(next);
+  };
+
+  return (
+    <div className="space-y-2.5 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <p className={label}>Failover priority &amp; retries</p>
+        <Button size="sm" icon={RotateCcw} onClick={resetFailoverOrder} className="ml-auto">
+          Reset order
+        </Button>
+      </div>
+      <p className={hint}>
+        When a provider runs out of credit or returns HTTP 402/429, Agent HQ falls back through connected providers in this order before pausing.
+      </p>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line" aria-label="Failover provider priority">
+        {failoverOrder.map((pid, idx) => {
+          const title = PROVIDER_LABELS[pid] ?? pid;
+          return (
+            <li key={pid} className="flex items-center gap-2 px-3 py-1.5 text-[12px]">
+              <span className="w-5 shrink-0 font-mono text-[11px] text-fg-subtle">{idx + 1}.</span>
+              <Truncate className="min-w-0 flex-1 font-medium">{title}</Truncate>
+              {connectedIds.has(pid) ? <Badge tone="success">connected</Badge> : <Badge>offline</Badge>}
+              <div className="flex shrink-0 items-center gap-0.5">
+                <IconButton
+                  icon={ChevronUp}
+                  size="sm"
+                  label={`Move ${title} up`}
+                  disabled={idx === 0}
+                  onClick={() => move(idx, -1)}
+                />
+                <IconButton
+                  icon={ChevronDown}
+                  size="sm"
+                  label={`Move ${title} down`}
+                  disabled={idx === failoverOrder.length - 1}
+                  onClick={() => move(idx, 1)}
+                />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <p className={label}>Retries on temporary errors</p>
+        <Tabs<string>
+          label="Retries on temporary errors"
+          value={String(maxRetries)}
+          onChange={(v) => setMaxRetries(Number(v))}
+          items={[
+            { id: '0', label: '0' },
+            { id: '1', label: '1' },
+            { id: '2', label: '2' },
+            { id: '3', label: '3' },
+            { id: '5', label: '5' },
+          ]}
+        />
+      </div>
+      <p className={hint}>
+        Applies exponential backoff for 5xx/network hiccups; 402/429 quota errors reroute immediately.
+      </p>
+    </div>
+  );
+}
 
 function Head({ cols }: { cols: string[] }) {
   return (
@@ -387,6 +476,8 @@ export function ModelSettings() {
       </div>
 
       <MagpieRouting />
+
+      <FailoverPolicy />
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2.5">

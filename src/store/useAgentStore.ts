@@ -12,6 +12,7 @@ import type {
   AgentRole,
   AgentStatus,
   AIModelId,
+  AIProviderId,
   ModelInfo,
   AutonomyLevel,
   ChatUsage,
@@ -25,6 +26,7 @@ import type {
   MissionPreset,
   MissionState,
   NewAgentSpec,
+  NotificationPreferences,
   OrchestratorMode,
   TeamStrategy,
   Complexity,
@@ -48,10 +50,14 @@ import {
   DEFAULT_CHECKPOINTS,
   DEFAULT_EMAIL_CONFIG,
   DEFAULT_MANAGER_CHAT_MESSAGES,
+  DEFAULT_NOTIFICATION_PREFS,
   DEFAULT_PRESETS,
   DEFAULT_ROLE_MODELS,
   emptyUsage,
+  normalizeNotificationPrefs,
 } from './defaultState';
+import { DEFAULT_FAILOVER_ORDER, normalizeFailoverOrder } from '../engine/failover';
+import { MAX_TRANSIENT_RETRIES, normalizeMaxRetries } from '../engine/retry';
 import { createNewInternProfile, promoteGraduatedIntern, applyInternXpGain } from '../engine/internshipSystem';
 import { juniorsOf, mentorCandidates, suggestMentor } from '../engine/team';
 import { getSOPStageIndex, simulationController } from '../engine/simulationEngine';
@@ -117,6 +123,8 @@ export interface AgentStoreState {
   tierModes: Partial<Record<Complexity, LevelMode>>;
   /** Force my setup: pins and locked agents always win; Sovereign cannot change models. */
   forceSetup: boolean;
+  failoverOrder: AIProviderId[];
+  maxTransientRetries: number;
   approvalMode: ApprovalMode;
   learningMode: LearningMode;
   managerChatMessages: ManagerChatMessage[];
@@ -128,6 +136,7 @@ export interface AgentStoreState {
   installedGoalBlueprints: InstalledGoalBlueprint[];
   emailConfig: EmailNotificationConfig;
   sentEmails: SentEmailRecord[];
+  notificationPrefs: NotificationPreferences;
   verificationCommand: string;
   typography: TypographySettings;
 
@@ -172,6 +181,9 @@ export interface AgentStoreState {
   setTierModel: (tier: Complexity, model: AIModelId) => void;
   setTierMode: (tier: Complexity, mode: LevelMode) => void;
   setForceSetup: (on: boolean) => void;
+  setFailoverOrder: (order: AIProviderId[]) => void;
+  resetFailoverOrder: () => void;
+  setMaxTransientRetries: (count: number) => void;
   setAgentModelLocked: (agentId: string, locked: boolean) => void;
   setApprovalMode: (mode: ApprovalMode) => void;
   setLearningMode: (mode: LearningMode) => void;
@@ -207,9 +219,10 @@ export interface AgentStoreState {
   addGoalBlueprints: (blueprints: InstalledGoalBlueprint[]) => void;
   removeGoalBlueprint: (id: string) => void;
 
-  // Notifications (local outbox only)
+  // Notifications (local outbox + desktop notification prefs)
   updateEmailConfig: (cfg: Partial<EmailNotificationConfig>) => void;
   sendExecutiveEmail: (customSubject?: string) => Promise<SentEmailRecord>;
+  updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
   setVerificationCommand: (command: string) => void;
 
   // Live runs
@@ -291,6 +304,8 @@ export const useAgentStore = create<AgentStoreState>()(
         tierModels: {},
         tierModes: {},
         forceSetup: false,
+        failoverOrder: [...DEFAULT_FAILOVER_ORDER],
+        maxTransientRetries: MAX_TRANSIENT_RETRIES,
         approvalMode: 'ask',
         learningMode: 'every-run',
         managerChatMessages: DEFAULT_MANAGER_CHAT_MESSAGES,
@@ -302,6 +317,7 @@ export const useAgentStore = create<AgentStoreState>()(
         installedGoalBlueprints: [],
         emailConfig: DEFAULT_EMAIL_CONFIG,
         sentEmails: [],
+        notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS },
         verificationCommand: '',
         typography: DEFAULT_TYPOGRAPHY,
 
@@ -362,6 +378,9 @@ export const useAgentStore = create<AgentStoreState>()(
           }),
         setTierMode: (tier, mode) => set((s) => ({ tierModes: { ...s.tierModes, [tier]: mode } })),
         setForceSetup: (on) => set({ forceSetup: on }),
+        setFailoverOrder: (order) => set({ failoverOrder: normalizeFailoverOrder(order) }),
+        resetFailoverOrder: () => set({ failoverOrder: [...DEFAULT_FAILOVER_ORDER] }),
+        setMaxTransientRetries: (count) => set({ maxTransientRetries: normalizeMaxRetries(count) }),
         setAgentModelLocked: (agentId, locked) =>
           set((s) => {
             const agent = s.agents[agentId];
@@ -610,6 +629,7 @@ export const useAgentStore = create<AgentStoreState>()(
 
         // ---------------------------------------------------------- Notifications
         updateEmailConfig: (cfg) => set((s) => ({ emailConfig: { ...s.emailConfig, ...cfg } })),
+        updateNotificationPrefs: (patch) => set((s) => ({ notificationPrefs: normalizeNotificationPrefs({ ...s.notificationPrefs, ...patch }) })),
         sendExecutiveEmail: async (customSubject) => {
           const s = get();
           const missionTitle = s.activeMission?.title || 'No mission';
@@ -1055,6 +1075,8 @@ export const useAgentStore = create<AgentStoreState>()(
         tierModels: s.tierModels,
         tierModes: s.tierModes,
         forceSetup: s.forceSetup,
+        failoverOrder: s.failoverOrder,
+        maxTransientRetries: s.maxTransientRetries,
         approvalMode: s.approvalMode,
         learningMode: s.learningMode,
         managerChatMessages: s.managerChatMessages.slice(-100).map((m) => (m.streaming ? { ...m, streaming: false, error: m.error ?? 'Interrupted' } : m)),
@@ -1063,6 +1085,7 @@ export const useAgentStore = create<AgentStoreState>()(
         installedGoalBlueprints: s.installedGoalBlueprints,
         emailConfig: s.emailConfig,
         sentEmails: s.sentEmails,
+        notificationPrefs: s.notificationPrefs,
         verificationCommand: s.verificationCommand,
         typography: s.typography,
         checkpoints: s.checkpoints,
@@ -1088,6 +1111,9 @@ export const useAgentStore = create<AgentStoreState>()(
           runLimits: normalizeLimits(state.runLimits),
           budgetPolicy: normalizeBudgetPolicy(state.budgetPolicy),
           customCommands: normalizeCustomCommands(state.customCommands),
+          failoverOrder: normalizeFailoverOrder(state.failoverOrder),
+          maxTransientRetries: normalizeMaxRetries(state.maxTransientRetries),
+          notificationPrefs: normalizeNotificationPrefs(state.notificationPrefs),
           installedPacks: Array.isArray(state.installedPacks) ? state.installedPacks : [],
           installedGoalBlueprints: Array.isArray(state.installedGoalBlueprints) ? state.installedGoalBlueprints : [],
           modelScope: (!state.modelScopeChosen && state.modelScope !== 'any' ? 'any' : state.modelScope) as ModelScope,

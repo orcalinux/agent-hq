@@ -1,13 +1,44 @@
-import type { AIModelId, ProviderState } from '@/types';
+import type { AIModelId, AIProviderId, ProviderState } from '@/types';
 import { providerOfRef } from '@/types';
 
 export const EXHAUSTED_COOLDOWN_MS = 30 * 60 * 1000;
 
+export const DEFAULT_FAILOVER_ORDER: AIProviderId[] = [
+  'anthropic',
+  'openai',
+  'google',
+  'deepseek',
+  'openrouter',
+  'magpie',
+  'ollama',
+];
+
+const KNOWN_PROVIDERS = new Set<string>(DEFAULT_FAILOVER_ORDER);
+
+export function normalizeFailoverOrder(input: unknown): AIProviderId[] {
+  const raw = Array.isArray(input) ? input : [];
+  const seen = new Set<AIProviderId>();
+  const out: AIProviderId[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && KNOWN_PROVIDERS.has(item) && !seen.has(item as AIProviderId)) {
+      const id = item as AIProviderId;
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  for (const id of DEFAULT_FAILOVER_ORDER) {
+    if (!seen.has(id)) out.push(id);
+  }
+  return out;
+}
+
 const QUOTA_PATTERNS = [
+  /\b402\b/,
   /\b429\b/,
   /rate.?limit/i,
   /quota/i,
-  /insufficient[_ ]?(funds|credit|quota)/i,
+  /insufficient[_ ]?(funds|credit|quota|balance)/i,
+  /payment required/i,
   /credit balance/i,
   /billing/i,
   /usage limit/i,
@@ -72,17 +103,26 @@ export function isProviderExhausted(exhausted: ExhaustedMap, providerId: string 
 
 /**
  * Pick a replacement model on a different, non-exhausted, connected provider.
- * Hosted providers come first, local Ollama last (free and always available, but usually weaker).
+ * When preferredOrder is set, providers follow that priority; otherwise hosted
+ * providers come first and local Ollama comes last.
  */
 export function pickFallbackModel(
   providers: ProviderState[],
   exhausted: ExhaustedMap,
   failedRef: AIModelId,
-  now = Date.now()
+  now = Date.now(),
+  preferredOrder?: readonly AIProviderId[],
 ): AIModelId | null {
   const failedProvider = providerOfRef(failedRef);
+  const rankMap = preferredOrder?.length
+    ? new Map(normalizeFailoverOrder(preferredOrder).map((id, idx) => [id, idx]))
+    : null;
   const candidates = providers
     .filter((p) => p.connection && p.id !== failedProvider && !isProviderExhausted(exhausted, p.id, now) && p.models.some((model) => model.selectable !== false))
-    .sort((a, b) => Number(a.id === 'ollama') - Number(b.id === 'ollama'));
+    .sort((a, b) => (
+      rankMap
+        ? (rankMap.get(a.id) ?? 999) - (rankMap.get(b.id) ?? 999)
+        : Number(a.id === 'ollama') - Number(b.id === 'ollama')
+    ));
   return candidates[0]?.models.find((model) => model.selectable !== false)?.ref ?? null;
 }

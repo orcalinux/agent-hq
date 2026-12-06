@@ -1,20 +1,36 @@
 # Benchmark
 
-`scripts/benchmark.mjs` is a small, reproducible check that a connected model can write working code. It is a smoke test for provider connections, **not a ranking of models**.
+Agent HQ separates model-level coding smoke checks from deterministic engine benchmarks:
 
-## Method
+1. **Model Benchmark Suite v2 (`scripts/benchmark.mjs`)**: 25 tiered JavaScript coding tasks (`easy`, `medium`, `hard`, `adversarial`) across algorithms, parsing, security hardening, bug fixing, concurrency, and architecture, graded in a strict Node `vm` sandbox (2 second per-check timeout). Works against any OpenAI-compatible endpoint (`--provider deepseek|openrouter|openai|ollama|magpie`).
+2. **Deterministic CI Orchestration Benchmark (`scripts/bench-orchestrator.ts`)**: Zero-network performance + correctness regression suite (`npm run bench:ci`) running on every push and PR to verify `modelRouting`, `officeBubbleLayout`, `graphLayout`, `scheduler`, `lineDiff`/`diffParser`, `memory.bm25`, and offline validation of all 25 Benchmark v2 tasks (`npm run bench:self-test`).
 
-- Ten JavaScript tasks: six easy (slugify, merging ranges, Roman numerals, grouping anagrams, parsing durations, an LRU cache simulation) and four harder (an expression evaluator with precedence and malformed input, word wrapping with long-word splitting, a deterministic dependency order with cycle detection, minimum window substring).
-- Each model gets the same prompt and must reply with one code block. Hidden tests run in a Node `vm` sandbox with a 2 second timeout; a task passes only if every test passes.
-- Any OpenAI-compatible endpoint works. Run it yourself:
+## Model Benchmark Suite v2
+
+### Usage
 
 ```bash
-node scripts/benchmark.mjs --base http://127.0.0.1:3425/v1 --models claude/claude-haiku-5-5,codex/gpt-6-luna --runs 2
+# Offline validation of all 25 tasks and reference solutions
+npm run bench:self-test
+
+# Compare DeepSeek models directly (reads DEEPSEEK_API_KEY)
+node scripts/benchmark.mjs --provider deepseek --models deepseek-chat,deepseek-reasoner --runs 2
+
+# Filter by difficulty or write a Markdown table
+node scripts/benchmark.mjs --provider openrouter --models deepseek/deepseek-r1,anthropic/claude-sonnet-4 --tier hard,adversarial --markdown bench-summary.md
+
+# Local Ollama check
+node scripts/benchmark.mjs --provider ollama --models qwen2.5:7b --runs 2
 ```
 
-Raw per-attempt results are written to `docs/benchmark-results.json`.
+### Task tiers (`25` tasks)
 
-## Results (2026-11-22, 2 runs per task, 10 tasks, through a local Magpie gateway)
+- **Easy (`6`)**: `slugify`, `rangeMerge`, `romanToInt`, `groupAnagrams`, `parseDuration`, `formatBytesTable`
+- **Medium (`8`)**: `wrapText`, `buildOrder`, `lru`, `semverSort`, `sanitizeCsvCell`, `sseParser`, `fixOffByOneBinarySearch`, `parseIniStrict`
+- **Hard (`8`)**: `evalExpr`, `minWindow`, `cronNext`, `diffMyers`, `tokenBucket`, `dagParallelSchedule`, `mergeIntervalsWeighted`, `circuitBreaker`
+- **Adversarial / Security (`3`)**: `safePathResolve`, `jsonPatchApply`, `globMatch` (ReDoS stress)
+
+## Baseline Results (2026-11-22, v1 10-task smoke check, through a local Magpie gateway)
 
 | Model | Passed | Median latency | Completion tokens |
 | --- | --- | --- | --- |
@@ -23,8 +39,9 @@ Raw per-attempt results are written to `docs/benchmark-results.json`.
 | codex/gpt-6-luna | 20 / 20 | 4.6 s | 4,129 |
 | codex/gpt-6.1-terra | 20 / 20 | 4.5 s | 4,415 |
 
-## What this does and does not show
+See [desktop-comparison-protocol.md](desktop-comparison-protocol.md) and [competitive-study.md](competitive-study.md) for full-project Tier 2/3 benchmarks (`tabsplit` 3.0 and `pulsequeue` 2.0).
 
-- Every model passed every task, even the harder four, so the suite still cannot separate them. Token counts differ a lot (Haiku used about 3.5 times more than the Codex models for the same passes), but the gateway may count reasoning differently per provider, so treat that as a cost hint, not a finding. Latency includes the gateway, so do not compare it across providers.
-- It does show that both Claude and Codex models connect through the same path and produce working code.
-- It does not cover multi-file edits, long tasks, other operating systems or Agent HQ's orchestration. A harder suite and a second operating system are still open (see [ROADMAP.md](../ROADMAP.md) item 6), and until they exist the README makes no "best" or "fastest" claims.
+## What `benchmark.mjs` does and does not show
+
+- The v1 10-task set saturated at `20 / 20`; Suite v2 adds 15 harder parsing, concurrency, prototype-pollution, path-containment, and ReDoS checks plus p95 latency, Pass@1, reasoning-token, and cache-read reporting.
+- Live latency includes provider network round-trips; use `npm run bench:ci` for hardware-local regression tracking of Agent HQ itself.

@@ -5,21 +5,19 @@ on:
     branches: [main]
   pull_request:
 
-jobs:
-  windows-unit:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
-  check:
-    runs-on: ubuntu-latest
+jobs:
+  unit:
+    name: Unit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,21 +26,141 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - name: Run unit tests with coverage (Linux)
+        if: runner.os == 'Linux'
+        run: npm run test:coverage
+      - name: Publish coverage summary
+        if: runner.os == 'Linux'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const s = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8")).total;
+            const lines = [
+              "## Unit Coverage Summary",
+              "",
+              "| Metric | Covered | Total | % |",
+              "| --- | --- | --- | --- |",
+              ...["statements", "branches", "functions", "lines"].map((k) => `| ${k} | ${s[k].covered} | ${s[k].total} | ${s[k].pct}% |`),
+              "",
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          '
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: unit-coverage
+          path: coverage/
+      - name: Run unit tests (Windows & macOS)
+        if: runner.os != 'Linux'
+        run: npm test
+
+  security-and-bench:
+    name: Security audit, builds & engine benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Production dependency audit (root)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Production dependency audit (demo)
+        run: npm --prefix demo audit --audit-level=high
       - run: npm run build
+      - run: npm run build:electron
+      - name: Validate release notes & version
+        run: node scripts/release-notes.mjs "v$(node -p "require('./package.json').version")"
+      - name: Run deterministic engine benchmark
+        run: npm run bench:ci -- --markdown "${{ runner.temp }}/bench-summary.md"
+      - name: Publish benchmark summary
+        if: always()
+        run: test -f "${{ runner.temp }}/bench-summary.md" && cat "${{ runner.temp }}/bench-summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  site:
+    name: Website & layout checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:site
-      - run: npm run test:e2e
-      - name: Built UI regression tests
-        run: npm run test:e2e
+
+  e2e-dev:
+    name: Playwright E2E dev (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --shard=${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-dev-shard-${{ strategy.job-index }}
+          path: test-results/
+
+  e2e-built:
+    name: Playwright E2E built (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Run built Playwright E2E shard
+        run: npx playwright test --shard=${{ matrix.shard }}
         env:
           AGENT_HQ_E2E_BUILT: '1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-built-shard-${{ strategy.job-index }}
+          path: test-results/
+
+  desktop:
+    name: Electron desktop app tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - run: npm run build:electron
       - name: Download the Electron binary
         run: node node_modules/electron/install.js
       - name: Install a window manager for the virtual display
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openbox
-      - name: Desktop app tests
+      - name: Run desktop Playwright suite
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" bash -c '
             openbox --sm-disable &
@@ -52,7 +170,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results
-          path: |
-            test-results/
-            test-results-desktop/
+          name: playwright-results-desktop
+          path: test-results-desktop/

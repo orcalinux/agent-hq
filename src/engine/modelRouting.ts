@@ -1,4 +1,5 @@
-import { providerOfRef, type AIModelId, type Complexity, type LevelMode, type ModelScope, type ModelSource, type ProviderState } from '@/types';
+import { providerOfRef, type AIModelId, type AIProviderId, type Complexity, type LevelMode, type ModelScope, type ModelSource, type ProviderState } from '@/types';
+import { normalizeFailoverOrder } from './failover';
 
 export const COMPLEXITIES: Complexity[] = ['simple', 'standard', 'complex'];
 
@@ -484,10 +485,28 @@ export function routingFor(providers: ProviderState[], settings: RoutingSettings
  * When a provider runs out of credit: the best model of the same level on another provider that is
  * still available (an Opus task moves to the strongest complex model elsewhere, a Haiku task to a cheap one).
  */
-export function fallbackForTier(providers: ProviderState[], failedRef: AIModelId, unavailable: (providerId: string) => boolean): AIModelId | null {
+export function fallbackForTier(
+  providers: ProviderState[],
+  failedRef: AIModelId,
+  unavailable: (providerId: string) => boolean,
+  preferredOrder?: readonly AIProviderId[],
+): AIModelId | null {
   const failedProvider = providerOfRef(failedRef);
   const known = providers.flatMap((p) => p.models).find((m) => m.ref === failedRef);
   const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef, price: known?.pricing?.inputPerM });
+  if (preferredOrder?.length) {
+    for (const pid of normalizeFailoverOrder(preferredOrder)) {
+      if (pid === failedProvider || unavailable(pid)) continue;
+      const p = providers.find((item) => item.id === pid && item.connection);
+      if (!p) continue;
+      const candidateModels = p.models
+        .filter((m) => m.selectable !== false && !isManagedGroup(m.ref))
+        .map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM }));
+      if (!candidateModels.length) continue;
+      const match = rankModels(candidateModels).find((m) => m.tier === tier);
+      if (match) return match.ref;
+    }
+  }
   const { models, tiers } = routingFor(providers, { scope: 'any', overrides: {}, sovereignModel: undefined, skip: (id) => id === failedProvider || unavailable(id) });
   return models.length ? tiers[tier] || null : null;
 }

@@ -8,6 +8,7 @@ import { makeTraySnapshot } from './traySnapshot';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useMemoryStore } from '@/store/useMemoryStore';
 import type { ViewMode } from '@/types';
+import { playNotificationChime } from '@/utils/sound';
 import { openIntegratedTerminal } from '@/utils/terminalActions';
 import type { DesktopApi, DesktopCommand, DesktopStatus } from './types';
 
@@ -75,16 +76,17 @@ function handleCommand(command: DesktopCommand): void {
 }
 
 function windowInBackground(): boolean {
-  return document.hidden || !document.hasFocus();
+  return typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
 }
 
-/** Connects the app to the desktop shell: tray status, notifications and menu commands. No-op in a browser. */
+/** Connects the app to the desktop shell: tray status, notifications and menu commands. Keeps Web Audio notification chimes active in browser mode too. */
 export function installDesktopBridge(): () => void {
   const api = desktopApi();
-  if (!api) return () => {};
-  document.documentElement.dataset.desktop = api.platform;
+  if (api && typeof document !== 'undefined') {
+    document.documentElement.dataset.desktop = api.platform;
+  }
 
-  const offCommand = api.onCommand(handleCommand);
+  const offCommand = api ? api.onCommand(handleCommand) : undefined;
 
   let lastStatus = '';
   let lastTheme = '';
@@ -94,25 +96,39 @@ export function installDesktopBridge(): () => void {
   for (const m of useAgentStore.getState().managerChatMessages) if (m.plan?.status === 'proposed') notifiedPlans.add(m.id);
 
   const publish = (state: ReturnType<typeof useAgentStore.getState>) => {
-    if (state.themeMode !== lastTheme) {
-      lastTheme = state.themeMode;
-      api.setTheme(state.themeMode === 'light' ? 'light' : 'dark');
-    }
-    const status = statusFrom(state);
-    const key = JSON.stringify(status);
-    if (key !== lastStatus) {
-      lastStatus = key;
-      api.setStatus(status);
+    if (api) {
+      if (state.themeMode !== lastTheme) {
+        lastTheme = state.themeMode;
+        api.setTheme(state.themeMode === 'light' ? 'light' : 'dark');
+      }
+      const status = statusFrom(state);
+      const key = JSON.stringify(status);
+      if (key !== lastStatus) {
+        lastStatus = key;
+        api.setStatus(status);
+      }
     }
 
     const mission = state.activeMission;
+    const prefs = state.notificationPrefs;
     if (mission && mission.status !== lastMissionStatus) {
-      if (windowInBackground()) {
-        if (mission.status === 'completed') {
+      const completed = mission.status === 'completed';
+      const failed = mission.status === 'failed';
+      const quotaPaused = mission.status === 'paused' && Boolean(mission.providerLimit);
+      const shouldNotify = (completed && prefs?.onRunComplete !== false)
+        || (failed && prefs?.onRunFailed !== false)
+        || (quotaPaused && prefs?.onQuotaPause !== false);
+      if (prefs?.playSound && shouldNotify) {
+        playNotificationChime(completed ? 'success' : 'attention');
+      }
+      if (api && windowInBackground()) {
+        if (completed && prefs?.onRunComplete !== false) {
           const changes = mission.proposedChanges?.filter((c) => c.status === 'pending').length ?? 0;
           api.notify('Run finished', `${mission.title}${changes ? ` · ${changes} change${changes === 1 ? '' : 's'} ready to review` : ''}`);
-        } else if (mission.status === 'failed') {
+        } else if (failed && prefs?.onRunFailed !== false) {
           api.notify('Run failed', mission.error || mission.title);
+        } else if (quotaPaused && prefs?.onQuotaPause !== false) {
+          api.notify('Run paused (quota)', `${mission.providerLimit!.provider} quota reached · waiting to resume`);
         }
       }
     }
@@ -121,15 +137,19 @@ export function installDesktopBridge(): () => void {
     for (const m of state.managerChatMessages) {
       if (m.plan?.status !== 'proposed' || notifiedPlans.has(m.id)) continue;
       notifiedPlans.add(m.id);
-      if (windowInBackground()) {
-        const n = m.plan.tasks.length;
-        api.notify('Plan ready for review', `${n} task${n === 1 ? '' : 's'} · approve it to start the run`);
+      if (prefs?.onPlanReady !== false) {
+        if (prefs?.playSound) playNotificationChime('attention');
+        if (api && windowInBackground()) {
+          const n = m.plan.tasks.length;
+          api.notify('Plan ready for review', `${n} task${n === 1 ? '' : 's'} · approve it to start the run`);
+        }
       }
     }
   };
 
   publish(useAgentStore.getState());
   const publishSnapshot = () => {
+    if (!api) return;
     const state = useAgentStore.getState();
     const providers = useConnectionsStore.getState().providers;
     const memory = useMemoryStore.getState();
@@ -142,15 +162,18 @@ export function installDesktopBridge(): () => void {
     }
   };
   publishSnapshot();
-  const offStore = useAgentStore.subscribe((state) => { publish(state); publishSnapshot(); });
-  const offWorkspace = useWorkspaceStore.subscribe(publishSnapshot);
-  const offConnections = useConnectionsStore.subscribe(publishSnapshot);
-  const offMemory = useMemoryStore.subscribe(publishSnapshot);
+  const offStore = useAgentStore.subscribe((state) => {
+    publish(state);
+    publishSnapshot();
+  });
+  const offWorkspace = api ? useWorkspaceStore.subscribe(publishSnapshot) : undefined;
+  const offConnections = api ? useConnectionsStore.subscribe(publishSnapshot) : undefined;
+  const offMemory = api ? useMemoryStore.subscribe(publishSnapshot) : undefined;
   return () => {
-    offCommand();
+    offCommand?.();
     offStore();
-    offWorkspace();
-    offConnections();
-    offMemory();
+    offWorkspace?.();
+    offConnections?.();
+    offMemory?.();
   };
 }

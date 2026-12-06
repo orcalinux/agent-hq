@@ -40,7 +40,7 @@ import { BALANCES, activeMagpieGroups, isLowQuota, useMagpieStore } from '@/stor
 import { useModelWatchStore } from '@/store/useModelWatchStore';
 import { DESKTOP_INTERRUPTED, shouldAutoResume } from './runRecovery';
 import { interpretChatCommand, expandTaskMentions, parseChatCommand } from './chatCommands';
-import { abortableSleep, isTransientError, MAX_TRANSIENT_RETRIES, retryDelayMs } from './retry';
+import { abortableSleep, isTransientError, normalizeMaxRetries, retryDelayMs } from './retry';
 import type { ViewMode } from '@/types';
 import { checkLimits, describeLimit, WARN_RATIO, type LimitKind, type LimitReading } from './runLimits';
 import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget, monthKeyOf } from './budgets';
@@ -206,7 +206,9 @@ async function callAgent(
   }
   const conns = useConnectionsStore.getState;
   const reroute = (reason: string): boolean => {
-    const fallback = fallbackForTier(conns().providers, model, (id) => isProviderExhausted(conns().exhausted, id)) ?? pickFallbackModel(conns().providers, conns().exhausted, model);
+    const order = agentsState().failoverOrder;
+    const fallback = fallbackForTier(conns().providers, model, (id) => isProviderExhausted(conns().exhausted, id), order)
+      ?? pickFallbackModel(conns().providers, conns().exhausted, model, Date.now(), order);
     if (!fallback) return false;
     agentsState().logActivity({
       kind: 'info',
@@ -268,14 +270,15 @@ async function callAgent(
       const message = (err as Error).message ?? '';
       if (isAbort(err)) throw err;
       if (!isQuotaError(message)) {
-        if (!isTransientError(message) || transientRetries >= MAX_TRANSIENT_RETRIES) throw err;
+        const maxRetries = normalizeMaxRetries(agentsState().maxTransientRetries);
+        if (!isTransientError(message) || transientRetries >= maxRetries) throw err;
         transientRetries += 1;
         const delay = retryDelayMs(transientRetries);
         agentsState().logActivity({
           kind: 'info',
           level: 'warn',
           agentId: agent.id,
-          text: `${providerOfRef(model)} had a temporary error (${truncate(message, 100)}). Retrying in ${Math.round(delay / 100) / 10}s (${transientRetries} of ${MAX_TRANSIENT_RETRIES}).`,
+          text: `${providerOfRef(model)} had a temporary error (${truncate(message, 100)}). Retrying in ${Math.round(delay / 100) / 10}s (${transientRetries} of ${maxRetries}).`,
           model,
         });
         await abortableSleep(delay, args.signal);

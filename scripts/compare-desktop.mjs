@@ -17,16 +17,20 @@ Build first: npm run build && npm run build:electron
 Usage: node scripts/compare-desktop.mjs --workspace FRESH_CLONE --output NEW_EVIDENCE_DIR
   --model anthropic:cli:claude-haiku-5-5
           openai:cli:gpt-6-sol
+          deepseek:deepseek-reasoner
+          google:gemini-2.5-pro
+          openrouter:deepseek/deepseek-r1
+          ollama:qwen2.5:7b
   --attach SPEC.md,ISSUES.md
   --strategy adaptive|fixed
   --timeout-minutes 30
   --verify "python -m pytest -q"   Verification command Agent HQ runs on the proposed changes (default: none).
-  --wait-quota          Wait for the selected provider's local Magpie quota to show headroom.
+  --wait-quota          Wait for the selected provider's local Magpie quota to show headroom (CLI providers only).
   --resume-from DIR     Copy a stopped attempt's profile into NEW_EVIDENCE_DIR and resume its unfinished run.
   --stop-after-tasks N  Use the ordinary Stop action after N finished tasks; retain the attempt for a recovery test.
   --unlimited          Disable token, cost and per-agent call caps; keep the runner's wall-time limit.
   --run                Actually submit the task; otherwise only prepare the UI.
-Uses TASK.md from the clone, a separate desktop profile, and your existing CLI login.
+Uses TASK.md from the clone, a separate desktop profile, and your existing CLI/API connection.
 Evidence includes local paths and prompts; review before sharing.`);
   process.exit(args.help ? 0 : 1);
 }
@@ -42,10 +46,13 @@ const attachments = args.attach ? String(args.attach).split(',').filter(Boolean)
 const strategy = String(args.strategy || previous?.strategy || 'adaptive');
 const timeoutMinutes = Number(args['timeout-minutes'] || 30);
 const stopAfterTasks = args['stop-after-tasks'] === undefined ? null : Number(args['stop-after-tasks']);
-const providerId = model.startsWith('anthropic:cli:') ? 'anthropic' : model.startsWith('openai:cli:') ? 'openai' : null;
-if (!providerId) throw new Error('Choose an exact anthropic:cli: or openai:cli: model.');
+const SUPPORTED_PREFIXES = ['anthropic:cli:', 'openai:cli:', 'deepseek:', 'google:', 'openrouter:', 'ollama:'];
+const matchedPrefix = SUPPORTED_PREFIXES.find((p) => model.startsWith(p));
+const providerId = matchedPrefix ? matchedPrefix.split(':')[0] : null;
+if (!providerId) throw new Error(`Choose a pinned model with prefix: ${SUPPORTED_PREFIXES.join(', ')}`);
 if (model.endsWith(':default') || /:cli:(?:group\/|sonnet$|haiku$|opus$)/.test(model)) throw new Error('Benchmarks require a pinned model, not an alias or routing group.');
-const quotaProvider = providerId === 'openai' ? 'codex' : 'claude';
+const quotaProvider = model.startsWith('openai:cli:') ? 'codex' : model.startsWith('anthropic:cli:') ? 'claude' : null;
+const connectionMethod = model.includes(':cli:') ? 'cli' : providerId === 'ollama' ? 'local_endpoint' : 'env_key';
 if (!['adaptive', 'fixed'].includes(strategy)) throw new Error('Unknown team strategy.');
 if (!Number.isFinite(timeoutMinutes) || timeoutMinutes <= 0) throw new Error('Invalid timeout.');
 if (stopAfterTasks !== null && (!Number.isSafeInteger(stopAfterTasks) || stopAfterTasks < 1)) throw new Error('Invalid completed-task checkpoint.');
@@ -87,7 +94,7 @@ if (resumeFrom) {
   fs.mkdirSync(config, { mode: 0o700 });
   fs.writeFileSync(path.join(config, 'config.json'), JSON.stringify({
     workspaceRoot: workspace,
-    connections: { [providerId]: { providerId, method: 'cli', connectedAt: new Date().toISOString() } },
+    connections: { [providerId]: { providerId, method: connectionMethod, ...(providerId === 'ollama' ? { endpoint: 'http://127.0.0.1:11434' } : {}), connectedAt: new Date().toISOString() } },
     memory: { embeddingModel: 'off' },
   }), { mode: 0o600 });
 }
@@ -110,6 +117,7 @@ const metadata = {
 write('metadata.json', metadata);
 
 async function waitForQuota() {
+  if (!quotaProvider) return;
   let announced = 0;
   for (;;) {
     const all = JSON.parse(execFileSync('magpie', ['quota', '--json'], { encoding: 'utf8', timeout: 15_000 }));

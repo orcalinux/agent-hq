@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Brain, CircleArrowUp, Cpu, Database, FolderOpen, Gauge, Keyboard, Package, Palette, ShieldCheck, Terminal, TestTube2, Users, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Bell, Brain, CircleArrowUp, Cpu, Database, Download, FolderOpen, Gauge, Keyboard, Package, Palette, ShieldCheck, Terminal, TestTube2, Upload, Users, Volume2, type LucideIcon } from 'lucide-react';
+import { applySettingsProfile, exportSettingsProfile, parseSettingsProfile } from '@/utils/profileExport';
+import { playNotificationChime } from '@/utils/sound';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { Badge, Button, Field, Input, PageTitle, Tabs } from '@/components/ui/primitives';
@@ -32,8 +34,8 @@ const SECTIONS: Array<{ id: string; title: string; hint: string; icon: LucideIco
   { id: 'appearance', title: 'Appearance', hint: 'Theme, fonts, sizes and Nerd Fonts', icon: Palette, tint: '#DB2777' },
   { id: 'updates', title: 'Updates', hint: 'Version and new releases', icon: CircleArrowUp, tint: '#0EA5E9' },
   { id: 'qa', title: 'QA verification', hint: 'Checks run after each task', icon: TestTube2, tint: '#D97706' },
-  { id: 'notifications', title: 'Notifications', hint: 'Local outbox', icon: Bell, tint: '#7C3AED' },
-  { id: 'data', title: 'Data', hint: 'History and counters', icon: Database, tint: '#0D9488' },
+  { id: 'notifications', title: 'Notifications', hint: 'Desktop alerts, chime and local outbox', icon: Bell, tint: '#7C3AED' },
+  { id: 'data', title: 'Data', hint: 'Backup, history and counters', icon: Database, tint: '#0D9488' },
   { id: 'shortcuts', title: 'Keyboard shortcuts', hint: 'Move faster', icon: Keyboard, tint: '#6B7280' },
 ];
 
@@ -279,14 +281,52 @@ export default function SettingsView() {
   const updateEmail = useAgentStore((s) => s.updateEmailConfig);
   const sendEmail = useAgentStore((s) => s.sendExecutiveEmail);
   const sentEmails = useAgentStore((s) => s.sentEmails);
+  const notificationPrefs = useAgentStore((s) => s.notificationPrefs);
+  const updateNotificationPrefs = useAgentStore((s) => s.updateNotificationPrefs);
   const root = useWorkspaceStore((s) => s.root);
   const recent = useWorkspaceStore((s) => s.recent);
   const locked = useWorkspaceStore((s) => s.lockedByEnv);
   const setRoot = useWorkspaceStore((s) => s.setRoot);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [verify, setVerify] = useState(verification);
+  const [chimeStatus, setChimeStatus] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const exportProfile = () => {
+    const profile = exportSettingsProfile(useAgentStore.getState());
+    const blob = new Blob([`${JSON.stringify(profile, null, 2)}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'agent-hq-profile.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setProfileStatus({ ok: true, text: 'Exported portable settings profile (no API keys included).' });
+  };
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseSettingsProfile(text);
+      if (!parsed.ok) {
+        setProfileStatus({ ok: false, text: parsed.error });
+        return;
+      }
+      applySettingsProfile(parsed.profile);
+      setVerify(parsed.profile.verificationCommand);
+      setProfileStatus({ ok: true, text: `Imported ${parsed.fieldsApplied.length} settings from ${file.name}.` });
+    } catch (err) {
+      setProfileStatus({ ok: false, text: (err as Error).message || 'Could not read settings file.' });
+    }
+  };
 
   const changeRoot = async (next: string) => {
     setError(null);
@@ -405,6 +445,43 @@ export default function SettingsView() {
           </Section>
 
           <Section id="notifications" spotlight={spotlightId === 'notifications'}>
+            <div className="space-y-2 border-b border-line pb-3">
+              <p className="text-[12px] font-medium text-fg-muted">Desktop alerts &amp; sound</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ['onRunComplete', 'Run finished'],
+                    ['onRunFailed', 'Run failed'],
+                    ['onPlanReady', 'Plan ready for approval'],
+                    ['onQuotaPause', 'Quota paused'],
+                    ['playSound', 'Play subtle sound chime'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex cursor-pointer items-center gap-2 text-[12.5px] text-fg">
+                    <input
+                      type="checkbox"
+                      checked={notificationPrefs[key]}
+                      onChange={(e) => updateNotificationPrefs({ [key]: e.target.checked })}
+                      className="h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  size="sm"
+                  icon={Volume2}
+                  onClick={() => {
+                    const played = playNotificationChime('success');
+                    setChimeStatus(played ? 'Played subtle notification chime.' : 'Audio preview unavailable in this browser environment.');
+                  }}
+                >
+                  Test chime
+                </Button>
+                {chimeStatus ? <span className="text-[11.5px] text-fg-subtle" role="status">{chimeStatus}</span> : null}
+              </div>
+            </div>
             <p className="text-[12px] text-fg-muted">
               <Badge tone="warning">Not delivered</Badge> Agent HQ has no mail server. Messages are written to a local outbox below and never sent.
             </p>
@@ -421,11 +498,29 @@ export default function SettingsView() {
 
           <Section id="data" spotlight={spotlightId === 'data'}>
             <div className="flex flex-wrap gap-2">
+              <Button icon={Download} onClick={exportProfile}>Export settings</Button>
+              <Button icon={Upload} onClick={() => importInputRef.current?.click()}>Import settings</Button>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Import settings file"
+                className="hidden"
+                onChange={(e) => void handleImportFile(e)}
+              />
               <Button onClick={clearChat}>Clear conversation</Button>
               <Button onClick={clearRunHistory}>Clear run history</Button>
               <Button onClick={resetUsage}>Reset agent usage counters</Button>
             </div>
-            <p className="text-[11.5px] text-fg-subtle">API keys are not stored in the browser. They live in the local config file managed by the Agent HQ server.</p>
+            {profileStatus ? (
+              <p
+                role={profileStatus.ok ? 'status' : 'alert'}
+                className={`text-[12px] ${profileStatus.ok ? 'text-success' : 'text-danger'}`}
+              >
+                {profileStatus.text}
+              </p>
+            ) : null}
+            <p className="text-[11.5px] text-fg-subtle">Exported profiles include preferences, routing, budgets, and custom commands. API keys are never exported and stay in the local server config.</p>
           </Section>
 
           <Section id="shortcuts" spotlight={spotlightId === 'shortcuts'}>

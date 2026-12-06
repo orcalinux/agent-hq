@@ -275,7 +275,8 @@ The desktop app runs the same UI and server inside one window, so there is nothi
 - **Custom title bar** in the app's design, with the project name, the live run status and an application menu; the native window buttons follow the light or dark theme.
 - **Tray quick status**: click the icon beside your system's battery and network icons to see the project, task progress, measured usage, agent models and recent activity. Its Overview, Agents and Activity tabs use the app's theme; select an agent to open its configuration. Escape or clicking outside dismisses the panel. **View → Quick status** (`Ctrl+Shift+Space`, or `Cmd+Shift+Space` on macOS) opens the same panel. Some Linux tray hosts show a menu first; choose **Quick status** there.
 - Closing the main window keeps Agent HQ in the tray, including when idle. Use **Quit** in the panel or application menu to exit.
-- **Notifications** when a plan is ready for review or a run finishes or fails while the window is in the background.
+- **Desktop alerts, failover order & portable profiles.** In **Settings → Models and routing**, configure custom provider failover priority (including DeepSeek HTTP `402` balance failover) and temporary-error retry limits; in **Settings → Notifications**, toggle per-event desktop alerts and subtle audio chime previews; in **Settings → Data**, export/import portable JSON settings profiles without including API keys.
+- **Notifications** when a plan is ready for review or a run finishes, pauses on quota, or fails while the window is in the background.
 - **Native menu**: open a project (`Ctrl+O`), switch views, command palette, zoom, full screen.
 - **`agenthq://` links**: `agenthq://open?path=/abs/project` opens a project after asking you, `agenthq://view/agents` shows a view.
 - **Single instance**, remembered window size and position.
@@ -301,7 +302,7 @@ Desktop tests also open every view from the built app, check the role cards and 
 
 `npm run demo` makes a narrated walkthrough video of the whole app from the same scripted run, with no credit used; see [docs/demo-video.md](docs/demo-video.md).
 
-To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots`. After changing the logo, `npm run icons` renders the app, installer and tray icons. CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, build, the e2e suite and the desktop tests on every push and pull request.
+To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots`. After changing the logo, `npm run icons` renders the app, installer and tray icons. Run `npm run test:coverage` for unit coverage across frontend, server, and Electron modules, `npm run bench:self-test` for offline Benchmark Suite v2 verification (`scripts/benchmark.mjs`), and `npm run bench:ci` for the zero-network orchestration benchmark (`scripts/bench-orchestrator.ts`). GitHub CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs cross-OS unit tests (`ubuntu-latest`, `windows-latest`, `macos-latest`), dependency audits, `bench:ci`, website checks, sharded dev/built E2E suites, and Electron desktop tests, alongside nightly clean-container install and Node 24 checks ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)).
 
 ## Benchmarks
 
