@@ -1,5 +1,6 @@
 import type { ApprovalMode, OrchestratorMode, ProposedFileChange } from '@/types';
 import type { QaVerdict } from './orchestratorParsing';
+import { mergeManyThreeWay } from './threeWayMerge';
 
 export function evidencedQaIssues(verdict: QaVerdict, changes: ProposedFileChange[], inspected: Array<{ path: string; content: string }> = []): QaVerdict['issues'] {
   const latest = new Map<string, ProposedFileChange>();
@@ -139,7 +140,7 @@ export function autoStartsRuns(mode: ApprovalMode, orchestratorMode: Orchestrato
   return mode === 'full' && orchestratorMode === 'build';
 }
 
-interface TaskLink {
+export interface TaskLink {
   id: string;
   dependsOn?: string[];
 }
@@ -204,6 +205,98 @@ export function selectAutoApply(changes: ProposedFileChange[], tasks: TaskLink[]
     superseded: clean.filter((c) => !keep.has(c.id)),
     conflicted,
   };
+}
+
+export interface ConflictMergeResolution {
+  changes: ProposedFileChange[];
+  merged: string[];
+  unresolved: string[];
+}
+
+/**
+ * Deterministically resolves clashing pending proposals whose edits do not overlap
+ * (or are identical) via line-level 3-way merge. Cleanly merged paths are replaced
+ * via `replaceMergedProposals` with one pending merged proposal carrying combined
+ * `sourceTaskIds` provenance; genuine overlapping conflicts stay untouched and marked conflicted.
+ */
+export function resolveNonOverlappingConflicts(
+  changes: ProposedFileChange[],
+  tasks: TaskLink[],
+  baseByPath: Record<string, string | null | undefined>,
+  agentId?: string,
+): ConflictMergeResolution {
+  let current = markConflicts(changes, tasks);
+  const clashing = new Map<string, ProposedFileChange[]>();
+  for (const change of selectAutoApply(current, tasks).conflicted) {
+    clashing.set(change.path, [...(clashing.get(change.path) ?? []), change]);
+  }
+  if (!clashing.size) return { changes: current, merged: [], unresolved: [] };
+
+  const ancestors = ancestorsOf(tasks);
+  const buildsOn = (a: ProposedFileChange, b: ProposedFileChange) =>
+    a.taskId !== b.taskId && !!ancestors.get(a.taskId)?.has(b.taskId) && !ancestors.get(b.taskId)?.has(a.taskId);
+
+  const merged: string[] = [];
+  const unresolved: string[] = [];
+
+  for (const [path, versions] of clashing) {
+    const heads = versions.filter((candidate, idx) =>
+      !versions.some((other, otherIdx) =>
+        otherIdx !== idx && (buildsOn(other, candidate) || (other.taskId === candidate.taskId && otherIdx > idx)),
+      ),
+    );
+    const inputs = heads.length ? heads : versions;
+
+    const knownPrevious = new Set(
+      versions.map((v) => v.previousContent).filter((content): content is string | null => content !== undefined),
+    );
+    const sharedPrevious =
+      versions.every((v) => v.previousContent !== undefined) && knownPrevious.size === 1
+        ? versions[0].previousContent
+        : undefined;
+    const anyPrevious = knownPrevious.size === 1 ? [...knownPrevious][0] : undefined;
+    const rawBase =
+      sharedPrevious !== undefined
+        ? sharedPrevious
+        : baseByPath[path] !== undefined
+          ? baseByPath[path]
+          : anyPrevious;
+
+    let mergedContent: string | null = null;
+    if (rawBase === undefined) {
+      if (inputs.every((v) => v.content === inputs[0].content)) {
+        mergedContent = inputs[0].content;
+      }
+    } else {
+      const result = mergeManyThreeWay(rawBase ?? '', inputs.map((v) => v.content));
+      if (result.clean) {
+        mergedContent = result.merged;
+      }
+    }
+
+    if (mergedContent === null || !mergedContent.trim()) {
+      unresolved.push(path);
+      continue;
+    }
+
+    const keep = inputs[0];
+    const sourceTaskIds = [...new Set(versions.flatMap((v) => [v.taskId, ...(v.sourceTaskIds ?? [])]))];
+    const mergedChange: ProposedFileChange = {
+      id: `merge3:${path}:${crypto.randomUUID()}`,
+      path,
+      content: mergedContent,
+      taskId: keep.taskId,
+      agentId: agentId ?? keep.agentId,
+      sourceTaskIds,
+      status: 'pending',
+      ...(rawBase !== undefined ? { previousContent: rawBase } : {}),
+    };
+    current = replaceMergedProposals(current, versions, mergedChange);
+    merged.push(path);
+  }
+
+  current = markConflicts(current, tasks);
+  return { changes: current, merged, unresolved };
 }
 
 /**

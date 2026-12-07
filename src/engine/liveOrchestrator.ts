@@ -29,7 +29,7 @@ import {
 import { EXHAUSTED_COOLDOWN_MS, isProviderExhausted, isQuotaError, pickFallbackModel, quotaResetAt } from './failover';
 import { parallelLimit, planNextWave } from './scheduler';
 import { selectRelevantFiles } from './taskContext';
-import { autoAppliesChanges, autoStartsRuns, blameTasks, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, reworkClosure, runCreatedTests, runModifiedTests, selectAutoApply, selectQaReworkTargets, verificationCouldNotRun } from './approval';
+import { autoAppliesChanges, autoStartsRuns, blameTasks, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, resolveNonOverlappingConflicts, reworkClosure, runCreatedTests, runModifiedTests, selectAutoApply, selectQaReworkTargets, verificationCouldNotRun } from './approval';
 import { providerOfRef } from '@/types';
 import { useMemoryStore } from '@/store/useMemoryStore';
 import { useProgressStore } from '@/store/useProgressStore';
@@ -1311,7 +1311,9 @@ When you change an existing file, start from its current contents (provided belo
       for (const c of marked) {
         if (c.taskId !== task.id || !c.conflictsWith?.length) continue;
         const names = c.conflictsWith.map((id) => `"${taskById(id)?.title ?? id}"`).join(', ');
-        const next = autoAppliesChanges(store.approvalMode) ? 'The integrator will combine these proposals before QA.' : 'Review both proposals in the Changes tab before applying a version.';
+        const next = autoAppliesChanges(store.approvalMode)
+          ? 'Agent HQ will attempt to merge these proposals before QA.'
+          : 'Agent HQ will attempt to merge these proposals before QA; any remaining conflicts stay in the Changes tab for manual review.';
         agentsState().logActivity({ kind: 'info', level: 'warn', runId: mission.id, agentId: agent.id, taskId: task.id, text: `Conflict: ${agent.name} and ${names} both changed ${c.path} independently. ${next}` });
       }
     }
@@ -1391,6 +1393,49 @@ async function verifyNow(command: string) {
 type Verified = Awaited<ReturnType<typeof verifyNow>>;
 
 const MAX_MERGE_ROUNDS = 2;
+
+async function runDeterministicMerge(signal: AbortSignal): Promise<{ merged: string[]; unresolved: string[] }> {
+  const store = agentsState();
+  const mission = currentMission();
+  if (!mission) return { merged: [], unresolved: [] };
+  const conflicted = selectAutoApply(mission.proposedChanges ?? [], mission.tasks).conflicted;
+  if (!conflicted.length) return { merged: [], unresolved: [] };
+
+  const clashPaths = [...new Set(conflicted.map((c) => c.path))];
+  const baseByPath: Record<string, string | null | undefined> = {};
+  for (const path of clashPaths) {
+    signal.throwIfAborted();
+    try {
+      const disk = await api.readFileIfExists(path);
+      if (disk && typeof disk.exists === 'boolean') {
+        baseByPath[path] = disk.exists ? (disk.binary ? undefined : disk.content) : null;
+      } else if (disk && typeof disk.content === 'string') {
+        baseByPath[path] = disk.content;
+      }
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      // Leave undefined so resolveNonOverlappingConflicts falls back to previousContent or keeps originals safely.
+    }
+  }
+  const integratorId = store.agents['agent-architect']?.id ?? store.agents['agent-manager']?.id;
+  const resolution = resolveNonOverlappingConflicts(
+    currentMission()?.proposedChanges ?? [],
+    currentMission()?.tasks ?? [],
+    baseByPath,
+    integratorId,
+  );
+  if (resolution.merged.length) {
+    store.updateMission({ proposedChanges: resolution.changes });
+    store.logActivity({
+      kind: 'info',
+      level: 'success',
+      runId: mission.id,
+      agentId: integratorId,
+      text: `Auto-merged non-overlapping edits via 3-way merge: ${resolution.merged.join(', ')}`,
+    });
+  }
+  return { merged: resolution.merged, unresolved: resolution.unresolved };
+}
 
 async function mergeConflictingChanges(signal: AbortSignal): Promise<{ merged: string[]; unresolved: string[] }> {
   const store = agentsState();
@@ -1582,20 +1627,113 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
   const qa = store.agents['agent-qa'];
   const workTasks = mission.tasks.filter((t) => t.id !== QA_TASK_ID);
   const started = Date.now();
-  store.updateTask(QA_TASK_ID, { status: 'in_progress', progress: 20, startedAt: started, error: undefined });
+  const qaAttempt = (taskById(QA_TASK_ID)?.attempts ?? 0) + 1;
+  store.updateTask(QA_TASK_ID, { status: 'in_progress', progress: 20, startedAt: started, error: undefined, attempts: qaAttempt });
   store.updateMission({ currentStage: 'qa_review', stageIndex: 3 });
   store.setAgentStatus(qa.id, 'reviewing', 'QA & security review');
   store.logActivity({ kind: 'qa', level: 'info', runId: mission.id, agentId: qa.id, text: 'Sentinel started QA review' });
 
   const command = store.verificationCommand.trim();
   const canAutoApply = () => autoAppliesChanges(agentsState().approvalMode);
-  const mergeOutcome = canAutoApply() ? await mergeConflictingChanges(signal) : { unresolved: [] };
-  if (mergeOutcome.unresolved.length) throw new Error(`Cannot review the candidate: could not merge ${mergeOutcome.unresolved.join(', ')}. The original proposals are preserved.`);
+  await runDeterministicMerge(signal);
+  const mergeOutcome = await mergeConflictingChanges(signal);
+  if (mergeOutcome.unresolved.length) {
+    if (canAutoApply()) {
+      throw new Error(`Cannot review the candidate: could not merge ${mergeOutcome.unresolved.join(', ')}. The original proposals are preserved.`);
+    }
+    store.logActivity({
+      kind: 'info',
+      level: 'warn',
+      runId: mission.id,
+      text: `Unresolved merge conflict(s) remain in ${mergeOutcome.unresolved.join(', ')}. Original proposals are preserved for manual review in the Changes tab.`,
+    });
+  }
   let candidateApplied: string[] = [];
   let verificationNote = '';
   let verified = false;
+  let verifiedProposals: ProposedFileChange[] | null = null;
   if (command && !canAutoApply()) {
-    store.logActivity({ kind: 'verification', level: 'info', runId: mission.id, text: `Verification "${command}" was not run: in manual approval nothing is written until you apply it, so it would test the old code. Run it after applying.` });
+    const { apply: cleanProposals, conflicted } = selectAutoApply(
+      currentMission()?.proposedChanges ?? [],
+      currentMission()?.tasks ?? [],
+    );
+    const cleanFiles = cleanProposals.map((c) => ({ path: c.path, content: c.content }));
+    const clashPaths = [...new Set(conflicted.map((c) => c.path))];
+    let staged: Awaited<ReturnType<typeof api.stageWorker>> | null = null;
+    let stageError: string | null = null;
+    try {
+      staged = await api.stageWorker(mission.id, 'ask-verify', qaAttempt, cleanFiles);
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      stageError = (err as Error).message || 'Could not create an isolated Git worktree.';
+    }
+    signal.throwIfAborted();
+    if (!staged || staged.kind !== 'worktree' || !staged.path) {
+      const reason = stageError ?? staged?.reason ?? 'Isolated Git worktree verification is unavailable in this workspace.';
+      store.logActivity({
+        kind: 'verification',
+        level: 'info',
+        runId: mission.id,
+        text: `Verification "${command}" was not run in Ask mode (${reason}). Main workspace was not modified; run it after applying proposals.`,
+      });
+    } else {
+      store.logActivity({
+        kind: 'verification',
+        level: 'info',
+        runId: mission.id,
+        text: `Running verification in isolated Git worktree (${staged.path}) without modifying the main workspace: ${command}`,
+      });
+      let res: Awaited<ReturnType<typeof api.verifyWorker>>;
+      try {
+        res = await api.verifyWorker(staged.path, command);
+      } catch (err) {
+        if (isAbort(err)) throw err;
+        res = {
+          ok: false,
+          command,
+          stdout: '',
+          stderr: (err as Error).message || 'Isolated worktree verification failed to run.',
+          exitCode: null,
+          durationMs: 0,
+        };
+      }
+      signal.throwIfAborted();
+      const raw = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();
+      const verification = {
+        command,
+        exitCode: res.exitCode ?? null,
+        output: truncate(raw, 20_000),
+        durationMs: res.durationMs ?? 0,
+        ranAt: Date.now(),
+      };
+      store.updateMission({ verification });
+      const passed = res.exitCode === 0 && !res.rejected;
+      const unrunnable = !passed && (!!res.rejected || verificationCouldNotRun(res.exitCode ?? null, raw));
+      const why = res.rejected ? String(res.stderr) : raw.split('\n').find((line) => line.trim()) ?? `exit ${res.exitCode}`;
+      store.logActivity({
+        kind: 'verification',
+        level: unrunnable ? 'warn' : passed ? 'success' : 'error',
+        runId: mission.id,
+        text: unrunnable
+          ? `Isolated worktree verification could not run, so it says nothing about the code: ${why}`
+          : `Isolated worktree verification ${passed ? 'passed (exit 0)' : `failed (exit ${res.exitCode})`} without modifying the main workspace`,
+      });
+      const conflictCaveat = clashPaths.length
+        ? ` Note: unresolved conflicted file(s) (${clashPaths.join(', ')}) were not staged and remain for manual review.`
+        : '';
+      if (unrunnable) {
+        verificationNote = `\n\nVerification: "${command}" could not run in the isolated Git worktree (${why}).${conflictCaveat}`;
+      } else if (passed) {
+        verificationNote = `\n\nVerification: "${command}" passed (exit 0) when run in an isolated Git worktree on the proposed changes.${conflictCaveat} Output (end):\n${raw.slice(-1500)}`;
+        verified = clashPaths.length === 0;
+        if (verified) {
+          const alreadyApplied = (currentMission()?.proposedChanges ?? []).filter((c) => c.status === 'applied');
+          verifiedProposals = [...alreadyApplied, ...cleanProposals.map((c) => ({ ...c, status: 'applied' as const }))];
+        }
+      } else {
+        verificationNote = `\n\nVerification: "${command}" failed (exit ${res.exitCode ?? 'unknown'}) when run in an isolated Git worktree on the proposed changes.${conflictCaveat} Output (end):\n${raw.slice(-1500)}`;
+      }
+    }
   }
   if (command && canAutoApply()) {
     const pendingBefore = new Set((currentMission()?.proposedChanges ?? []).filter((c) => c.status === 'pending').map((c) => c.id));
@@ -1664,9 +1802,11 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
     }
   }
 
-  const digest = verified ? finalFileDigest(currentMission()?.proposedChanges ?? [], 80_000) : undefined;
-  const finalFiles = digest
-    ? `\n\nFinal file contents (authoritative; this is the code on disk that verification ran against, one version per file, most recently changed first):\n${digest.text}${digest.omitted.length ? `\n\nNot shown above for space, read with project-call before judging them: ${digest.omitted.join(', ')}` : ''}`
+  const digest = verified
+    ? finalFileDigest(verifiedProposals ?? (currentMission()?.proposedChanges ?? []), 80_000)
+    : undefined;
+  const finalFiles = digest && (digest.text || digest.omitted.length)
+    ? `\n\nFinal file contents (authoritative; this is the ${verifiedProposals ? 'proposed code that isolated worktree verification ran against' : 'code on disk that verification ran against'}, one version per file, most recently changed first):\n${digest.text}${digest.omitted.length ? `\n\nNot shown above for space, read with project-call before judging them: ${digest.omitted.join(', ')}` : ''}`
     : '';
   const deliverables = workTasks
     .map((t) => `## [${t.id}] ${t.title} — ${store.agents[t.assignedAgentId]?.name}\n${digest?.text ? compactFileOutputs(t.output ?? '', 4_000) : truncate(stripThinking(t.output ?? ''), 8_000)}`)
@@ -1722,9 +1862,10 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
   if (verdict.verdict === 'reject') {
     if (verified) {
       const available = new Set(useWorkspaceStore.getState().tree.filter((entry) => entry.type === 'file').map((entry) => entry.path));
-      const paths = [...new Set(verdict.issues.map((issue) => issue.path).filter((path): path is string => !!path && available.has(path)))];
+      const verifiedPaths = new Set((verifiedProposals ?? []).map((entry) => entry.path));
+      const paths = [...new Set(verdict.issues.map((issue) => issue.path).filter((path): path is string => !!path && available.has(path) && !verifiedPaths.has(path)))];
       const inspected = await Promise.all(paths.map(async (path) => ({ path, content: (await api.readFileIfExists(path))?.content })));
-      const issues = evidencedQaIssues(verdict, currentMission()?.proposedChanges ?? [], inspected.filter((file): file is { path: string; content: string } => typeof file.content === 'string'));
+      const issues = evidencedQaIssues(verdict, verifiedProposals ?? (currentMission()?.proposedChanges ?? []), inspected.filter((file): file is { path: string; content: string } => typeof file.content === 'string'));
       if (!issues.length) {
         store.updateMission({ qaConcerns: `Verification passed; QA raised advisory concerns without a concrete code citation: ${verdict.summary}` });
         store.updateTask(QA_TASK_ID, { status: 'completed', progress: 100, completedAt: Date.now(), qaFeedback: verdict.summary });
@@ -1865,7 +2006,7 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
       status !== 'completed'
         ? `Run ${status}${error ? `: ${error}` : '.'}`
         : m.qaConcerns
-          ? `Run completed with unresolved QA concerns. Verified changes are on disk. ${m.qaConcerns}`
+          ? `Run completed with unresolved QA concerns. ${autoAppliesChanges(agentsState().approvalMode) ? 'Verified changes are on disk.' : 'Verified proposals are ready in the Changes panel.'} ${m.qaConcerns}`
           : autoApplied
           ? `Run completed and approved by QA. Auto mode wrote ${autoApplied.applied} file(s) to the project${autoApplied.failed ? `; ${autoApplied.failed} could not be written` : ''}. Undo any of them in the Changes panel.`
           : `Run completed and approved by QA. ${m.proposedChanges?.length ?? 0} proposed file change(s) are ready to review in the Changes panel.`,
@@ -2182,7 +2323,54 @@ export function stopRun() {
   runController?.abort();
 }
 
-/** Runs pending work tasks in dependency waves, several at once, never two for the same agent. */
+const CODE_BARE_EXTS =
+  'ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|rb|php|cc|cpp|cxx|hh|hpp|cs|swift|sql|yaml|yml|toml|html|htm|css|scss|sass|less|vue|svelte|prisma|graphql|gql|sh|bash|zsh';
+const ROOT_CONFIG_FILES = new Set([
+  'package.json',
+  'tsconfig.json',
+  'tsconfig.node.json',
+  'tsconfig.app.json',
+  'composer.json',
+  'manifest.json',
+]);
+const SLASH_PATH_RE =
+  /(?:^|[\s(`'"[\]{}=,:;])((?:\.\/)?(?:[A-Za-z0-9_@.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z][A-Za-z0-9]{0,9})(?=$|[\s)`'"[\]{},:;!?#]|\.(?:\s|$))/g;
+const BARE_FILE_RE = new RegExp(
+  `(?:^|[\\s(\`'"[\\]{}=,:;])([A-Za-z0-9_-][A-Za-z0-9_.-]*\\.(?:${CODE_BARE_EXTS}|json))(?=$|[\\s)\`'"[\\]{},:;!?#]|\\.(?:\\s|$))`,
+  'gi',
+);
+
+/**
+ * Extracts normalized explicit relative file paths mentioned in a task title or description,
+ * including paths for files that do not yet exist in the workspace tree.
+ */
+export function extractMentionedFilePaths(text: string): string[] {
+  if (!text) return [];
+  const sanitized = text.replace(/\b(?:https?|file|ssh|git):\/\/\S+/gi, ' ');
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string) => {
+    const normalized = raw.replace(/^(?:\.\/)+/, '').replace(/\/{2,}/g, '/');
+    if (!normalized || normalized.startsWith('/')) return;
+    const segments = normalized.split('/');
+    if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return;
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      found.push(normalized);
+    }
+  };
+  for (const match of sanitized.matchAll(SLASH_PATH_RE)) {
+    add(match[1]);
+  }
+  for (const match of sanitized.matchAll(BARE_FILE_RE)) {
+    const token = match[1];
+    if (/\.json$/i.test(token) && !ROOT_CONFIG_FILES.has(token.toLowerCase())) continue;
+    add(token);
+  }
+  return found;
+}
+
+/** Runs pending work tasks in dependency waves, several at once, never two for the same agent or target file. */
 async function runWorkTasks(signal: AbortSignal) {
   const desktopEnabled = (await desktopTools(currentMission()!.id)).length > 0;
   const running = new Map<string, Promise<void>>();
@@ -2193,7 +2381,12 @@ async function runWorkTasks(signal: AbortSignal) {
       const work = topoOrder(currentMission()!.tasks.filter((t) => t.id !== QA_TASK_ID));
       const reference = new Set(currentMission()?.contextFiles ?? []);
       const workspaceFiles = useWorkspaceStore.getState().tree.filter((e) => e.type === 'file' && !reference.has(e.path) && !/\.(md|txt)$/i.test(e.path)).map((e) => e.path);
-      const filesOf = (t: { title: string; description?: string }) => selectRelevantFiles(`${t.title}\n${t.description ?? ''}`, workspaceFiles, 12);
+      const filesOf = (t: { title: string; description?: string }) => {
+        const text = `${t.title}\n${t.description ?? ''}`;
+        const fromTree = selectRelevantFiles(text, workspaceFiles, 12);
+        const explicit = extractMentionedFilePaths(text).filter((p) => !reference.has(p) && !/\.(md|txt)$/i.test(p));
+        return [...new Set([...fromTree, ...explicit])];
+      };
       const { start, blocked } = planNextWave(work, new Set(running.keys()), desktopEnabled ? 1 : parallelLimit(agentsState().maxParallel), filesOf);
       for (const { task, dependency } of blocked) {
         agentsState().updateTask(task.id, { status: 'failed', error: `Blocked: dependency "${dependency.title}" did not complete.` });

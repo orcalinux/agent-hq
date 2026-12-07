@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_MODES, approvalModeInfo, autoAppliesChanges, autoStartsRuns, canRevert, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, runCreatedTests, selectAutoApply, blameTasks, reworkClosure, verificationCouldNotRun } from '../../src/engine/approval';
+import { APPROVAL_MODES, approvalModeInfo, autoAppliesChanges, autoStartsRuns, canRevert, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, resolveNonOverlappingConflicts, runCreatedTests, selectAutoApply, blameTasks, reworkClosure, verificationCouldNotRun } from '../../src/engine/approval';
 import type { ProposedFileChange } from '../../src/types';
 
 const change = (id: string, path: string, status: ProposedFileChange['status'] = 'pending', extra: Partial<ProposedFileChange> = {}): ProposedFileChange => ({
@@ -282,5 +282,124 @@ describe('reworked dependency chains', () => {
     ];
     expect(reworkClosure([chain[0]], chain).map((t) => t.id)).toEqual(['t5', 't6', 't7']);
     expect(reworkClosure([chain[3]], chain).map((t) => t.id)).toEqual(['t9']);
+  });
+});
+
+describe('resolveNonOverlappingConflicts', () => {
+  it('merges non-overlapping edits using baseByPath and records combined sourceTaskIds provenance', () => {
+    const base = 'export const a = 1;\n\nexport const mid = 2;\n\nexport const b = 3;\n';
+    const tasks = [{ id: 't1' }, { id: 't2' }, { id: 't3' }];
+    const proposals = [
+      change('c1', 'src/shared.ts', 'pending', { taskId: 't1', agentId: 'agent-frontend', content: base.replace('a = 1', 'a = 10') }),
+      change('c2', 'src/shared.ts', 'pending', { taskId: 't2', agentId: 'agent-backend', content: base.replace('b = 3', 'b = 30') }),
+      change('c3', 'src/other.ts', 'pending', { taskId: 't3', content: 'export const solo = true;\n' }),
+    ];
+
+    const res = resolveNonOverlappingConflicts(proposals, tasks, { 'src/shared.ts': base }, 'agent-architect');
+    expect(res.merged).toEqual(['src/shared.ts']);
+    expect(res.unresolved).toEqual([]);
+
+    const discarded = res.changes.filter((c) => c.path === 'src/shared.ts' && c.status === 'discarded');
+    expect(discarded.map((c) => c.id)).toEqual(['c1', 'c2']);
+
+    const active = res.changes.filter((c) => c.path === 'src/shared.ts' && c.status === 'pending');
+    expect(active).toHaveLength(1);
+    expect(active[0].content).toBe('export const a = 10;\n\nexport const mid = 2;\n\nexport const b = 30;\n');
+    expect(active[0].agentId).toBe('agent-architect');
+    expect(active[0].sourceTaskIds).toEqual(['t1', 't2']);
+    expect(active[0].conflictsWith).toBeUndefined();
+
+    const selected = selectAutoApply(res.changes, tasks);
+    expect(selected.conflicted).toEqual([]);
+    expect(selected.apply.map((c) => c.path).sort()).toEqual(['src/other.ts', 'src/shared.ts']);
+  });
+
+  it('uses proposal previousContent when baseByPath does not supply the path', () => {
+    const base = 'top\nmiddle\nbottom\n';
+    const tasks = [{ id: 't1' }, { id: 't2' }];
+    const proposals = [
+      change('c1', 'src/file.ts', 'pending', { taskId: 't1', content: 'TOP\nmiddle\nbottom\n', previousContent: base }),
+      change('c2', 'src/file.ts', 'pending', { taskId: 't2', content: 'top\nmiddle\nBOTTOM\n', previousContent: base }),
+    ];
+    const res = resolveNonOverlappingConflicts(proposals, tasks, {});
+    expect(res.merged).toEqual(['src/file.ts']);
+    expect(res.unresolved).toEqual([]);
+    const pending = res.changes.find((c) => c.status === 'pending')!;
+    expect(pending.content).toBe('TOP\nmiddle\nBOTTOM\n');
+    expect(pending.sourceTaskIds).toEqual(['t1', 't2']);
+  });
+
+  it('leaves genuine overlapping conflicts untouched and marked conflicted while merging clean paths', () => {
+    const baseClean = 'one\ntwo\nthree\n';
+    const baseClash = 'export const port = 3000;\n';
+    const tasks = [{ id: 't1' }, { id: 't2' }];
+    const proposals = [
+      change('a1', 'src/clean.ts', 'pending', { taskId: 't1', content: 'ONE\ntwo\nthree\n' }),
+      change('a2', 'src/clean.ts', 'pending', { taskId: 't2', content: 'one\ntwo\nTHREE\n' }),
+      change('b1', 'src/clash.ts', 'pending', { taskId: 't1', content: 'export const port = 4000;\n' }),
+      change('b2', 'src/clash.ts', 'pending', { taskId: 't2', content: 'export const port = 5000;\n' }),
+    ];
+
+    const res = resolveNonOverlappingConflicts(proposals, tasks, {
+      'src/clean.ts': baseClean,
+      'src/clash.ts': baseClash,
+    });
+
+    expect(res.merged).toEqual(['src/clean.ts']);
+    expect(res.unresolved).toEqual(['src/clash.ts']);
+
+    const clashPending = res.changes.filter((c) => c.path === 'src/clash.ts');
+    expect(clashPending).toHaveLength(2);
+    expect(clashPending.every((c) => c.status === 'pending')).toBe(true);
+    expect(clashPending.map((c) => c.conflictsWith)).toEqual([['t2'], ['t1']]);
+
+    const cleanPending = res.changes.filter((c) => c.path === 'src/clean.ts' && c.status === 'pending');
+    expect(cleanPending).toHaveLength(1);
+    expect(cleanPending[0].content).toBe('ONE\ntwo\nTHREE\n');
+  });
+
+  it('merges 3+ independent contributors and deduplicates identical new-file proposals', () => {
+    const base = 'l1\nl2\nl3\nl4\nl5\n';
+    const tasks = [{ id: 't1' }, { id: 't2' }, { id: 't3' }];
+    const proposals = [
+      change('p1', 'src/multi.ts', 'pending', { taskId: 't1', content: 'L1\nl2\nl3\nl4\nl5\n' }),
+      change('p2', 'src/multi.ts', 'pending', { taskId: 't2', content: 'l1\nl2\nL3\nl4\nl5\n' }),
+      change('p3', 'src/multi.ts', 'pending', { taskId: 't3', content: 'l1\nl2\nl3\nl4\nL5\n' }),
+      change('n1', 'src/new.ts', 'pending', { taskId: 't1', content: 'export const created = true;\n' }),
+      change('n2', 'src/new.ts', 'pending', { taskId: 't2', content: 'export const created = true;\n' }),
+    ];
+
+    const res = resolveNonOverlappingConflicts(proposals, tasks, {
+      'src/multi.ts': base,
+      'src/new.ts': null,
+    });
+    expect(res.merged).toEqual(['src/multi.ts', 'src/new.ts']);
+    expect(res.unresolved).toEqual([]);
+
+    const multi = res.changes.find((c) => c.path === 'src/multi.ts' && c.status === 'pending')!;
+    expect(multi.content).toBe('L1\nl2\nL3\nl4\nL5\n');
+    expect(multi.sourceTaskIds).toEqual(['t1', 't2', 't3']);
+
+    const created = res.changes.find((c) => c.path === 'src/new.ts' && c.status === 'pending')!;
+    expect(created.content).toBe('export const created = true;\n');
+    expect(created.sourceTaskIds).toEqual(['t1', 't2']);
+  });
+
+  it('uses the latest branch head when one clashing side has dependent tasks', () => {
+    const base = 'a\nb\nc\n';
+    const tasks = [{ id: 't1' }, { id: 't3', dependsOn: ['t1'] }, { id: 't2' }];
+    const proposals = [
+      change('p1', 'src/dep.ts', 'pending', { taskId: 't1', content: 'A1\nb\nc\n' }),
+      change('p3', 'src/dep.ts', 'pending', { taskId: 't3', content: 'A2\nb\nc\n' }),
+      change('p2', 'src/dep.ts', 'pending', { taskId: 't2', content: 'a\nb\nC2\n' }),
+    ];
+
+    const res = resolveNonOverlappingConflicts(proposals, tasks, { 'src/dep.ts': base });
+    expect(res.merged).toEqual(['src/dep.ts']);
+    expect(res.unresolved).toEqual([]);
+    const merged = res.changes.find((c) => c.path === 'src/dep.ts' && c.status === 'pending')!;
+    expect(merged.content).toBe('A2\nb\nC2\n');
+    expect(merged.sourceTaskIds).toEqual(['t1', 't3', 't2']);
+    expect(res.changes.filter((c) => c.status === 'discarded')).toHaveLength(3);
   });
 });
