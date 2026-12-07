@@ -5,12 +5,11 @@
 <h1 align="center">Agent HQ</h1>
 
 <p align="center">
-  <strong>A local command center for teams of AI coding agents.</strong>
+  <strong>A local command center for coordinated teams of AI coding agents.</strong>
 </p>
 
 <p align="center">
-  One orchestrator plans the work, assembles the right agents for your project and supervises them<br />
-  while you review every plan and every change. It runs on your machine with the subscriptions you already have.
+  Plan DAG waves with <b>Sovereign</b>, delegate specialists across isolated Git worktrees, gate every change with verification &amp; Sentinel QA, and keep persistent multi-session memory and progress on your machine.
 </p>
 
 <p align="center">
@@ -27,10 +26,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/orcalinux/agent-hq/releases/latest"><b>Download Desktop</b></a> ·
+  <a href="https://orcalinux.github.io/agent-hq/"><b>Website</b></a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#desktop-app"><b>Desktop app</b></a> ·
   <a href="#features"><b>Features</b></a> ·
-  <a href="#how-a-run-works"><b>How a run works</b></a> ·
+  <a href="#how-a-run-works"><b>Architecture</b></a> ·
   <a href="#persistent-task-manager-progress-ledger"><b>Task manager</b></a> ·
   <a href="#agent-memory"><b>Memory</b></a> ·
   <a href="#connecting-models"><b>Connections</b></a> ·
@@ -43,32 +44,45 @@
   <img src="docs/screenshots/workspace.png" alt="Agent HQ Chat-first workspace with Sovereign orchestrator, 5-task plan, diff viewer and pending Changes workbench" width="900" />
 </p>
 
+| Runtime | Model Ecosystem | Execution Safety | Held-Out Benchmark |
+| --- | --- | --- | --- |
+| **Local-First & Zero Telemetry**<br />Runs web, desktop (`Linux`/`macOS`/`Windows`), CLI & MCP locally with encrypted secrets. | **Multi-Provider Routing**<br />Claude Code, Codex, Gemini, DeepSeek API, Ollama, Magpie gateway & API keys with auto-failover. | **Isolated Worktree Gate**<br />Parallel Git worktrees, N+1 mentor checks, allow-listed verification & Sentinel QA before apply. | **Verified Parity**<br />`241/241` (`100%`) Python (`tabsplit 3.0`) & `72/72` (`100%`) TS/Node (`pulsequeue 2.0`). |
+
 ---
 ## What it is
 
-You open a project folder, describe what you need to **Sovereign** (the orchestrator), review the plan it proposes, and approve it. Agents then work on the tasks in dependency order (independent tasks run in parallel), each with the model Sovereign picked for that task. Everything runs on your machine and uses the AI subscriptions and CLIs you already have.
+You open a project folder, describe what you need to **Sovereign** (the orchestrator), review the plan it proposes, and approve it. Agents then work on the tasks in dependency order (independent tasks run in parallel), each with the model Sovereign picked for that task. Everything runs on your machine and uses the AI subscriptions, local models, and CLIs you already have.
+
+> [!TIP]
+> Start from a clean zero-bloat workspace and add reusable agents, lessons, custom slash commands, or goal blueprints anytime via **Settings → Modular packs** (`.agenthq-pack.json`) — or inspect live progress across restarts with `/progress` and `/continue`.
 
 <p align="center">
-  <img src="docs/diagrams/concept-command-center.png" alt="Agent HQ System Concept: Sovereign Conductor coordinating parallel isolated Git worktree specialists, N+1 mentor review, Sentinel QA, Persistent Progress Ledger, and Hybrid Memory" width="900" /><br />
-  <sub>One orchestrator plans DAG waves, delegates across isolated Git worktrees, gates every delivery with QA &amp; verification, and retains continuity in local Progress &amp; Memory vaults.</sub>
+  <img src="docs/diagrams/concept-command-center.png" alt="Agent HQ System Architecture: Sovereign Conductor coordinating parallel isolated Git worktree specialists, N+1 mentor review, Sentinel QA, Persistent Progress Ledger, and Hybrid Memory" width="900" /><br />
+  <sub>End-to-end local studio architecture: Sovereign delegates parallel specialist worktrees while Persistent Progress and Hybrid Project Memory preserve continuity across runs.</sub>
 </p>
 
 ## Highlights
 
-- **Plan first, then build.** Sovereign proposes tasks, agents and models; you edit and approve before anything runs.
-- **Parallel by design.** Independent tasks run in waves, up to 3 at once by default (Settings → Team building: 1 to 8, or no limit) and never two at once for the same agent.
-- **Reviewed work.** Juniors get an N+1 senior review. A configured verification command runs inside each worker's isolated Git worktree immediately after task completion (triggering 1 bounded self-repair turn if its own changed files fail), checks the environment before implementation, and tests the combined files afterwards. Failed integration tests feed into up to three integration repair attempts per review cycle, and Sentinel targets only flagged tasks on rework while keeping unaffected tasks' verified work intact. Automatic modes merge competing file proposals before review. Missing test tools, unresolved writes and exhausted repairs block completion; the files and diagnostics remain available for Resume. Python tests use the project's `.venv` or `venv` when present.
-- **Sovereign builds the team.** For each plan, Sovereign decides how many agents are needed, their names and exact models, and which are juniors under which senior. There is no cap on agents or tasks, and new agents stay on the team. See [Team building and mentors](#team-building-and-mentors).
-- **Agents that learn.** Each project has a long-term memory in `.agent-hq/memory/lessons.json`. Agents are taught with `/remember`, learn from QA and mentor feedback and from a short reflection after every run, and receive the relevant lessons in their next prompt. **Insights → Growth** shows each agent's level, focus areas and learning over time. See [Agent memory](#agent-memory).
-- **Persistent progress ledger.** Long multi-session tasks stay anchored in `.agent-hq/progress/goals.json` (plus auto-rendered `PROGRESS.md` and an opt-in `.gitignore` toggle) across restarts, `/clear`, model switches, and CLI/MCP runs. Only passing verification checks or manual sign-off mark checklist items `verified`, and `/progress`, `/checkpoint`, `/continue`, or `agent-hq run --continue` resume straight from the latest verified handoff in **Tasks → Progress**.
-- **Modular plug-and-play packs.** Starts completely clean with zero pre-installed packs so you can train from scratch or cherry-pick individual agents, lessons, `/slash` commands, and goal blueprints from curated MIT packs or shared `.agenthq-pack.json` bundles in **Settings → Modular packs**. Every pack item tracks its provenance (`sourcePackId`) for one-click clean uninstall without touching manually created items, and you can export your own trained setups with zero API keys or private paths.
-- **You choose how much to trust the agents.** By default edits arrive as diffs in the **Changes** tab and are only written when you apply them. **Auto-apply** writes QA-approved changes for you, and **Full access** also skips plan approval. Every auto-applied file can be undone.
-- **Local and bring-your-own-model.** Claude Code, Codex, Gemini, Ollama and the Magpie gateway, with automatic failover when a provider runs out of credit.
-- **The right model for every task, from any provider.** Sovereign rates every task simple, standard or complex, and Agent HQ runs it on the strongest model of that level across everything you connected (Claude Code, Codex, Gemini, Ollama, Magpie, API keys). One subscription is enough; with several, it picks the best of each. It also checks your providers for new models and moves to the newest by itself. See [Models and routing](#models-and-routing).
-- **Looks right on your system.** The theme is **System** by default (light or dark, following your OS live) and can be pinned to Light or Dark. The sidebar glides open and shut, and the editor has modern file tabs with an unsaved dot.
-- **Installs the missing pieces for you.** In **Connections → Local tools**, every missing tool (Claude Code, Codex, Gemini CLI, Ollama, Magpie) has an **Install** button that opens your own terminal in the project and runs the official command, plus **Copy** and **Docs**.
-- **A real terminal built in, like VS Code.** The bottom panel's **Terminal** tab is a full interactive shell (your `$SHELL`, colors, `Ctrl+C`, resize, multiple tabs) that starts in the project folder. Open it with `` Ctrl+` `` or the command palette; shells survive panel switches and window reloads, and stop when the app quits. Prefer your own emulator? **Open in external terminal app** is still in the panel header and the command palette.
-- **A real desktop app.** `.deb`, `.rpm`, AppImage, Windows and macOS installers, with a tray icon that shows the run, notifications, `agenthq://` links and auto-update.
+### Orchestration & Intelligent Routing
+- **Plan first, then build.** Sovereign decomposes work into tasks, assigns specialist agents and complexity tiers, and lets you edit, remove, or reassign before approving.
+- **Parallel Git worktrees.** Independent tasks run concurrently in waves (`1` to `8`, or unlimited in Settings → Team building, never two at once for the same agent) inside detached worktrees with automatic project context injection.
+- **Worktree verification & N+1 QA.** Juniors get an N+1 senior mentor review. A configured verification command executes inside each worker's isolated Git worktree immediately upon task completion (triggering `1` bounded self-repair turn if its own changed files fail), verifies the environment upfront (using `.venv`/`venv` for Python when present), and tests combined changes across up to `3` integration repair cycles before Sentinel approves or targets only flagged tasks.
+- **Sovereign builds the team.** For each plan, Sovereign picks team size, names, exact models, and junior/senior mentorship links with no hard caps on agents or tasks, or restricts work to your existing roster. See [Team building and mentors](#team-building-and-mentors).
+- **The right model per task.** Connected subscriptions and API keys (Claude Code, Codex, Gemini, DeepSeek, Ollama, Magpie) are ranked on one fair complexity scale (`simple`, `standard`, `complex`), checked every `6` hours for new releases, and failed over automatically on `402`/`429` quota errors. See [Models and routing](#models-and-routing).
+
+### Durable Continuity & Hybrid Memory
+- **Persistent Task Manager.** Long multi-session work lives atomically in `.agent-hq/progress/goals.json` (with live `PROGRESS.md` mirror and opt-in `.gitignore` toggle) across restarts, `/clear`, quota pauses, model switches, and headless CLI runs — promoting checklist items to `verified` only after passing checks or manual sign-off.
+- **Agents that learn.** Project rules live in `.agent-hq/memory/lessons.json` from `/remember`, N+1 mentor reviews, QA rejections, and post-run reflections, recalled via Pinned priority + stemmed BM25 + optional local Ollama `nomic-embed-text` vectors (`RRF k=60`) and visualized in **Insights → Growth**. See [Agent memory](#agent-memory).
+- **Modular plug-and-play packs.** Zero pre-installed clutter; import curated MIT packs or shared `.agenthq-pack.json` bundles in **Settings → Modular packs** with full `sourcePackId` provenance for clean uninstall, and export secret-free setups in one click.
+
+### Safety & Human Control
+- **Granular trust modes.** By default (**Ask every time**), edits land as line diffs in the **Changes** workbench; **Auto-apply** writes QA-approved diffs automatically with one-click per-file **Undo**, and **Full access** runs straight through while still enforcing QA rejection stops and symlink-confined workspace boundaries.
+- **Bring your own tools.** **Connections → Local tools** provides one-click **Install** commands inside your terminal for missing CLIs (Claude Code, Codex, Gemini CLI, Ollama, Magpie), alongside an integrated interactive multi-tab `$SHELL` terminal (`` Ctrl+` ``) and external terminal launcher.
+
+### Desktop, CLI & MCP
+- **Cross-platform desktop & automation.** Native `.deb`, `.rpm`, AppImage, Windows, and macOS installers with live tray status, per-event desktop notifications + Web Audio chimes, `agenthq://` deep links, portable settings export/import, auto-update, headless `agent-hq run` CLI, built-in `agent-hq --mcp` server (`15` tools), Unix man pages, and `62`-route HTTP/SSE OpenAPI API.
+
+### Visual workspace tour
 
 <table>
   <tr>
@@ -101,11 +115,8 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 
 <p align="center">
   <img src="docs/diagrams/how-a-run-works.png" alt="How a Mission Runs: Stage 1 Plan and Context, Stage 2 Parallel Worktree Wave with 402/429 failover, Stage 3 Isolated Verification and Sentinel QA with targeted rework loop, Stage 4 Permission-gated delivery and Post-run reflection" width="900" /><br />
-  <sub>End-to-end execution flow: bounded targeted rework, isolated verification, permission modes, and post-run checkpoint + reflection feedback loops.</sub>
+  <sub>End-to-end execution flow: bounded targeted rework, isolated worktree verification, permission modes, and post-run checkpoint + reflection loops.</sub>
 </p>
-
-<details>
-<summary>View Mermaid text diagram</summary>
 
 ```mermaid
 flowchart LR
@@ -123,8 +134,6 @@ flowchart LR
   K --> M["Reflect lessons + save Progress checkpoint"]
   L --> M
 ```
-
-</details>
 
 ## Agent permissions (auto mode)
 
@@ -146,6 +155,9 @@ Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 
 
 Multi-hour or multi-session projects should never lose context across window restarts, `/clear`, quota pauses, or model switches. Agent HQ separates **transient live run state** from the **durable project goal ledger** anchored inside `<project>/.agent-hq/progress/`:
 
+> [!IMPORTANT]
+> Live AI runs can propose checklist items as `completed`, **but can never self-certify `verified`**. Only a passing isolated verification command (`exit 0`) or explicit manual human sign-off promotes an item to `verified`.
+
 <p align="center">
   <img src="docs/diagrams/persistent-task-manager.png" alt="Persistent Task Manager continuity architecture: Continuity Bridge spanning restarts and model switches, Durable Vault (goals.json and PROGRESS.md), and strict verification gate" width="900" /><br />
   <sub>Continuity across restarts and provider switches: UI, chat commands, and CLI/MCP sync into atomic <code>goals.json</code> &amp; <code>PROGRESS.md</code>, promoting items to <code>verified</code> only after passing checks or manual sign-off.</sub>
@@ -154,9 +166,6 @@ Multi-hour or multi-session projects should never lose context across window res
 <p align="center">
   <img src="docs/screenshots/progress.png" alt="Agent HQ Persistent Progress Tracker showing checklist verification status, architectural decisions, acceptance criteria and recorded checkpoints" width="900" />
 </p>
-
-<details>
-<summary>View Mermaid text diagram</summary>
 
 ```mermaid
 flowchart TD
@@ -194,8 +203,6 @@ flowchart TD
   Blocked --> Goals
 ```
 
-</details>
-
 - **Strict verification gating:** Checklist items move through `pending` → `in_progress` → `completed` → `verified` (or `blocked`). Live AI runs cannot self-certify `verified` — only a passing verification command (`exit 0`) or explicit manual sign-off promotes an item to `verified`.
 - **Portable checkpoints & handoffs:** Every checkpoint records `touchedFiles`, verification exit status, `qaVerdict`, blockers, and `nextHandoff`, so `/continue`, **Continue from checkpoint**, or `agent-hq run --continue` resumes from the exact verified frontier even after switching providers or restarting the app.
 - **Git-shared or local-only:** Keep `.agent-hq/progress/` tracked in Git for team collaboration, or toggle **Keep local (.gitignore)** in **Tasks → Progress** to exclude it automatically.
@@ -219,9 +226,6 @@ Agents keep what they learn **per project**, in plain JSON you can read, edit an
 <p align="center">
   <img src="docs/screenshots/memory.png" alt="Agent memory side panel showing pinned lessons, kinds, usage counters, Teach form and hybrid search" width="900" />
 </p>
-
-<details>
-<summary>View Mermaid text diagram</summary>
 
 ```mermaid
 flowchart TD
@@ -265,8 +269,6 @@ flowchart TD
   LessonsJSON --> BM25
   EmbedIdx --> Ollama
 ```
-
-</details>
 
 - **Teach directly.** In chat, `/remember Always run the formatter before QA` saves a lesson for the whole team; `/remember @Pulse Use Tailwind classes, not inline styles` saves it for one agent. Agents → pick an agent → **Memory** has a Teach form, search, pin, edit and delete.
 - **Chat commands.** Type `/` to pick a command, `@` to search the team by name, title or ID, and `#` to cite an active task (expanding its status, error and QA feedback into your prompt). **↑/↓** choose, **Tab** or **Enter** insert, **Escape** closes. Built-in commands: `/help`, `/status`, `/model [ref | @agent <ref>]` (show or switch Sovereign's or an agent's model with connected-model autocomplete), `/btw <question>` (quick side question isolated from Sovereign's main conversation history), `/consult @agent <question>` (ask a specialist directly using its own persona and model), `/clear` (or `/new`), `/ask`, `/plan`, `/build` (add text to send it in that mode, such as `/plan add a login page`), `/approval ask|auto|full`, `/team adaptive|fixed`, `/stop`, `/resume`, `/progress`, `/checkpoint <note>`, `/continue [direction]`, `/open <view>` and `/remember`. You can also define **custom slash commands** in **Settings → Chat commands** using reusable prompt templates with `{{input}}` / `$ARGUMENTS`, positional `$1`–`$9`, `{{file}}`, and `{{project}}`, plus an optional mode switch (or install/export them via **Settings → Modular packs**). Options complete after `/model`, `/approval`, `/team` and `/open`. `/approval` can only tighten approvals; loosening them needs the confirmation in the approval picker. Custom commands cannot override built-in commands or change approvals. Completion keeps your draft and never sends it. Names with spaces or duplicate names insert the agent's unique ID so `/remember` and `/consult` reach the correct agent. In ordinary messages, mentions remain context for Sovereign rather than sending a separate message to that agent.
@@ -524,6 +526,7 @@ Paradev (`2.0.11`) launched to `#/sign-in` on Linux but remained gated behind in
 
 ## Project
 
+- [docs/benchmark.md](docs/benchmark.md): Benchmark Suite v2 (25 tiered coding tasks) and deterministic CI engine benchmarks (`npm run bench:ci`).
 - [docs/cli-and-api.md](docs/cli-and-api.md): CLI options, headless `--serve` mode, Unix man pages, environment variables and local HTTP/SSE API overview.
 - [docs/man/](docs/man/): troff Unix man pages (`agent-hq(1)`, `agent-hq-config(5)`, `agent-hq-api(7)`).
 - [docs/github-administration.md](docs/github-administration.md): saved GitHub settings, branch protection, security, Pages and release checklist.

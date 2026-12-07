@@ -1,5 +1,5 @@
-// Renders bespoke isometric & vector architecture diagrams for README.md into docs/diagrams/*.png
-// Uses local offline @fontsource fonts and public/logo.svg; enforces zero clipping and zero overlap.
+// Renders crisp, pixel-aligned orthogonal architecture diagrams for README.md into docs/diagrams/*.png.
+// Uses a DOM-measured orthogonal rounded-elbow bus engine (wireDiagram) and enforces strict layout + overlap audits.
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -13,16 +13,10 @@ function fontDataUrl(pkg, file) {
 }
 
 function loadFontsCss() {
-  const sansWeights = [400, 500, 600, 700];
-  const monoWeights = [400, 500, 600, 700];
   const rules = [];
-  for (const w of sansWeights) {
-    const url = fontDataUrl('ibm-plex-sans-arabic', `ibm-plex-sans-arabic-latin-${w}-normal.woff2`);
-    rules.push(`@font-face{font-family:'BrandSans';font-style:normal;font-weight:${w};src:url('${url}') format('woff2');}`);
-  }
-  for (const w of monoWeights) {
-    const url = fontDataUrl('jetbrains-mono', `jetbrains-mono-latin-${w}-normal.woff2`);
-    rules.push(`@font-face{font-family:'BrandMono';font-style:normal;font-weight:${w};src:url('${url}') format('woff2');}`);
+  for (const w of [400, 500, 600, 700]) {
+    rules.push(`@font-face{font-family:'BrandSans';font-style:normal;font-weight:${w};src:url('${fontDataUrl('ibm-plex-sans-arabic', `ibm-plex-sans-arabic-latin-${w}-normal.woff2`)}') format('woff2');}`);
+    rules.push(`@font-face{font-family:'BrandMono';font-style:normal;font-weight:${w};src:url('${fontDataUrl('jetbrains-mono', `jetbrains-mono-latin-${w}-normal.woff2`)}') format('woff2');}`);
   }
   return rules.join('\n');
 }
@@ -35,426 +29,546 @@ const LOGO_SVG = fs.readFileSync(path.join(ROOT, 'public', 'logo.svg'), 'utf8')
   .replace(/url\(#tile\)/g, 'url(#logo-tile)')
   .replace(/url\(#ink\)/g, 'url(#logo-ink)');
 
-// ---- True 30-degree Isometric Math Helpers ----
-const COS30 = 0.8660254;
-const SIN30 = 0.5;
+const COLORS = {
+  sapphire: { stroke: '#7db2ff', glow: 'rgba(125, 178, 255, 0.22)', text: '#bae6fd', border: 'rgba(125, 178, 255, 0.45)' },
+  emerald: { stroke: '#6ee7b7', glow: 'rgba(110, 231, 183, 0.22)', text: '#a7f3d0', border: 'rgba(110, 231, 183, 0.45)' },
+  amethyst: { stroke: '#c4b5fd', glow: 'rgba(196, 181, 253, 0.22)', text: '#ddd6fe', border: 'rgba(196, 181, 253, 0.45)' },
+  amber: { stroke: '#fcd34d', glow: 'rgba(252, 211, 77, 0.20)', text: '#fde68a', border: 'rgba(252, 211, 77, 0.45)' },
+  rose: { stroke: '#fda4af', glow: 'rgba(253, 164, 175, 0.22)', text: '#fecdd3', border: 'rgba(253, 164, 175, 0.48)' },
+  slate: { stroke: '#94a3b8', glow: 'rgba(148, 163, 184, 0.16)', text: '#cbd5e1', border: 'rgba(148, 163, 184, 0.36)' },
+};
 
-function iso(x, y, z, ox, oy) {
-  return [
-    +(ox + (x - y) * COS30).toFixed(1),
-    +(oy + (x + y) * SIN30 - z).toFixed(1),
-  ];
-}
-
-function ptsStr(pts) {
-  return pts.map(([px, py]) => `${px},${py}`).join(' ');
-}
-
-/** Draw an isometric prism block with top, left (+y front), and right (+x front) faces */
-function isoBox(ox, oy, x, y, z, w, d, h, {
-  top = 'rgba(26, 36, 58, 0.94)',
-  left = 'rgba(13, 18, 30, 0.95)',
-  right = 'rgba(19, 27, 45, 0.95)',
-  stroke = 'rgba(148, 163, 184, 0.28)',
-  topEdge = 'rgba(255, 255, 255, 0.14)',
-  glowFilter = '',
-} = {}) {
-  const p = (dx, dy, dz) => iso(x + dx, y + dy, z + dz, ox, oy);
-  const t0 = p(0, 0, h);
-  const t1 = p(w, 0, h);
-  const t2 = p(w, d, h);
-  const t3 = p(0, d, h);
-  const b1 = p(w, 0, 0);
-  const b2 = p(w, d, 0);
-  const b3 = p(0, d, 0);
-
+function baseCss(fontsCss, width, height) {
   return `
-    <g ${glowFilter ? `filter="url(#${glowFilter})"` : ''}>
-      <polygon points="${ptsStr([t3, t2, b2, b3])}" fill="${left}" stroke="${stroke}" stroke-width="1.1" stroke-linejoin="round" />
-      <polygon points="${ptsStr([t1, t2, b2, b1])}" fill="${right}" stroke="${stroke}" stroke-width="1.1" stroke-linejoin="round" />
-      <polygon points="${ptsStr([t0, t1, t2, t3])}" fill="${top}" stroke="${stroke}" stroke-width="1.1" stroke-linejoin="round" />
-      <polyline points="${ptsStr([t3, t0, t1])}" fill="none" stroke="${topEdge}" stroke-width="1.3" stroke-linecap="round" />
-    </g>
+    ${fontsCss}
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: ${width}px;
+      height: ${height}px;
+      overflow: hidden;
+      background: #080a0f;
+      color: #f2f5fa;
+      font-family: 'BrandSans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      position: relative;
+      width: ${width}px;
+      height: ${height}px;
+      padding: 24px 36px 24px;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(760px 360px at 18% 4%, rgba(125, 178, 255, 0.10), transparent 72%),
+        radial-gradient(680px 340px at 84% 12%, rgba(196, 181, 253, 0.08), transparent 72%),
+        radial-gradient(780px 380px at 52% 96%, rgba(110, 231, 183, 0.07), transparent 72%),
+        radial-gradient(circle, rgba(148, 163, 184, 0.11) 1px, transparent 1px) 0 0 / 24px 24px,
+        #080a0f;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-shrink: 0;
+      margin-bottom: 14px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 14px; }
+    .logo-badge {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      filter: drop-shadow(0 6px 16px rgba(91, 155, 255, 0.24));
+    }
+    .eyebrow {
+      font-family: 'BrandMono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #7db2ff;
+      margin-bottom: 3px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: #f8fafc;
+    }
+    .header-pill {
+      font-family: 'BrandMono', monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(15, 19, 28, 0.90);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      white-space: nowrap;
+    }
+    .diagram-area {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .connector-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 4;
+      overflow: visible;
+    }
+    .card {
+      position: relative;
+      z-index: 2;
+      background: rgba(15, 19, 28, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.20);
+      border-radius: 13px;
+      box-shadow: 0 14px 34px -20px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .subcard {
+      position: relative;
+      z-index: 2;
+      background: rgba(20, 26, 39, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .subcard h3 {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f1f5f9;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .subcard p {
+      font-size: 11.7px;
+      line-height: 1.42;
+      color: #9eaabf;
+    }
+    .mono { font-family: 'BrandMono', monospace; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: 'BrandMono', monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2.5px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .pill-sapphire { color: #a6cbff; background: rgba(125, 178, 255, 0.14); border-color: rgba(125, 178, 255, 0.34); }
+    .pill-emerald { color: #6ee7b7; background: rgba(110, 231, 183, 0.14); border-color: rgba(110, 231, 183, 0.34); }
+    .pill-amethyst { color: #ddd6fe; background: rgba(196, 181, 253, 0.14); border-color: rgba(196, 181, 253, 0.34); }
+    .pill-amber { color: #fde68a; background: rgba(252, 211, 77, 0.13); border-color: rgba(252, 211, 77, 0.34); }
+    .pill-rose { color: #fecdd3; background: rgba(253, 164, 175, 0.14); border-color: rgba(253, 164, 175, 0.36); }
+    .pill-slate { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.26); }
+    code {
+      font-family: 'BrandMono', monospace;
+      font-size: 10.8px;
+      color: #e2e8f0;
+      background: rgba(148, 163, 184, 0.13);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .ico-box {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
   `;
 }
 
-/** Draw an angled isometric display screen hovering slightly above a desk */
-function isoScreen(ox, oy, x, y, z, w, h, {
-  fill = 'rgba(22, 37, 68, 0.92)',
-  border = '#7db2ff',
-  accent = '#9cc3ff',
-  lines = 3,
-} = {}) {
-  const p0 = iso(x, y, z, ox, oy);
-  const p1 = iso(x + w, y, z, ox, oy);
-  const p2 = iso(x + w, y, z + h, ox, oy);
-  const p3 = iso(x, y, z + h, ox, oy);
-  let codeLines = '';
-  for (let i = 0; i < lines; i++) {
-    const frac = 0.28 + i * 0.24;
-    const len = i === 1 ? 0.72 : i === 2 ? 0.55 : 0.82;
-    const a = iso(x + w * 0.14, y, z + h * frac, ox, oy);
-    const b = iso(x + w * (0.14 + len * 0.7), y, z + h * frac, ox, oy);
-    codeLines += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${accent}" stroke-width="2" stroke-linecap="round" opacity="${i === 0 ? 0.95 : 0.65}" />`;
+// Inline runtime script injected into each HTML document so connectors are measured dynamically after fonts settle.
+const WIRE_RUNTIME_JS = `
+  const PALETTE = ${JSON.stringify(COLORS)};
+  function svgEl(tag, attrs = {}) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
   }
-  return `
-    <g>
-      <polygon points="${ptsStr([p0, p1, p2, p3])}" fill="${fill}" stroke="${border}" stroke-width="1.5" stroke-linejoin="round" />
-      ${codeLines}
-    </g>
-  `;
+
+  /** Convert an orthogonal polyline array of [x,y] points into an SVG path with crisp rounded elbows */
+  function roundedOrthoPath(points, radius = 10) {
+    // Deduplicate adjacent identical points
+    const pts = [];
+    for (const [px, py] of points) {
+      const rx = Math.round(px);
+      const ry = Math.round(py);
+      if (pts.length === 0 || pts[pts.length - 1][0] !== rx || pts[pts.length - 1][1] !== ry) {
+        pts.push([rx, ry]);
+      }
+    }
+    if (pts.length < 2) return '';
+    // Collapse collinear middle points
+    const clean = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i += 1) {
+      const [ax, ay] = clean[clean.length - 1];
+      const [bx, by] = pts[i];
+      const [cx, cy] = pts[i + 1];
+      if ((ax === bx && bx === cx) || (ay === by && by === cy)) continue;
+      clean.push([bx, by]);
+    }
+    clean.push(pts[pts.length - 1]);
+    if (clean.length === 2) {
+      return \`M \${clean[0][0]} \${clean[0][1]} L \${clean[1][0]} \${clean[1][1]}\`;
+    }
+    let d = \`M \${clean[0][0]} \${clean[0][1]}\`;
+    for (let i = 1; i < clean.length - 1; i += 1) {
+      const [ax, ay] = clean[i - 1];
+      const [bx, by] = clean[i];
+      const [cx, cy] = clean[i + 1];
+      const len1 = Math.hypot(bx - ax, by - ay);
+      const len2 = Math.hypot(cx - bx, cy - by);
+      const r = Math.min(radius, Math.floor(len1 / 2), Math.floor(len2 / 2));
+      if (r < 2) {
+        d += \` L \${bx} \${by}\`;
+        continue;
+      }
+      const p1x = Math.round(bx - Math.sign(bx - ax) * r);
+      const p1y = Math.round(by - Math.sign(by - ay) * r);
+      const p2x = Math.round(bx + Math.sign(cx - bx) * r);
+      const p2y = Math.round(by + Math.sign(cy - by) * r);
+      d += \` L \${p1x} \${p1y} Q \${bx} \${by} \${p2x} \${p2y}\`;
+    }
+    const last = clean[clean.length - 1];
+    d += \` L \${last[0]} \${last[1]}\`;
+    return d;
+  }
+
+  function portXY(rect, rootRect, side, offset = 0.5) {
+    const l = rect.left - rootRect.left;
+    const t = rect.top - rootRect.top;
+    const w = rect.width;
+    const h = rect.height;
+    switch (side) {
+      case 'top': return [l + w * offset, t];
+      case 'bottom': return [l + w * offset, t + h];
+      case 'left': return [l, t + h * offset];
+      case 'right': return [l + w, t + h * offset];
+      default: return [l + w / 2, t + h / 2];
+    }
+  }
+
+  function pullBackTip([tx, ty], toSide, gap = 8) {
+    switch (toSide) {
+      case 'top': return [tx, ty - gap];
+      case 'bottom': return [tx, ty + gap];
+      case 'left': return [tx - gap, ty];
+      case 'right': return [tx + gap, ty];
+      default: return [tx, ty];
+    }
+  }
+
+  window.__wiredEdges = [];
+
+  window.wireDiagram = function(svgId, specs) {
+    const svg = document.getElementById(svgId);
+    const rootRect = svg.getBoundingClientRect();
+    svg.setAttribute('viewBox', \`0 0 \${Math.round(rootRect.width)} \${Math.round(rootRect.height)}\`);
+
+    // Ensure defs markers exist for each color
+    let defs = svg.querySelector('defs');
+    if (!defs) {
+      defs = svgEl('defs');
+      svg.appendChild(defs);
+    }
+    for (const [name, c] of Object.entries(PALETTE)) {
+      if (!defs.querySelector(\`#mk-\${name}\`)) {
+        const marker = svgEl('marker', {
+          id: \`mk-\${name}\`,
+          viewBox: '0 0 10 10',
+          refX: '1.5',
+          refY: '5',
+          markerWidth: '6.2',
+          markerHeight: '6.2',
+          orient: 'auto',
+          markerUnits: 'userSpaceOnUse',
+        });
+        marker.setAttribute('markerWidth', '9');
+        marker.setAttribute('markerHeight', '9');
+        marker.setAttribute('refX', '1');
+        marker.setAttribute('refY', '5');
+        marker.appendChild(svgEl('path', { d: 'M 1 1.5 L 8.5 5 L 1 8.5 z', fill: c.stroke }));
+        defs.appendChild(marker);
+      }
+    }
+
+    for (const spec of specs) {
+      const fromEl = document.getElementById(spec.from);
+      const toEl = document.getElementById(spec.to);
+      if (!fromEl || !toEl) throw new Error(\`Missing endpoint node: \${spec.from} -> \${spec.to}\`);
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+
+      const start = portXY(fromRect, rootRect, spec.fromSide, spec.fromOffset ?? 0.5);
+      const exactTarget = portXY(toRect, rootRect, spec.toSide, spec.toOffset ?? 0.5);
+      const tipGap = spec.arrow === false ? 0 : 8;
+      const end = pullBackTip(exactTarget, spec.toSide, tipGap);
+      const c = PALETTE[spec.color || 'sapphire'];
+
+      let pts;
+      const sx = Math.round(start[0]);
+      const sy = Math.round(start[1]);
+      const ex = Math.round(end[0]);
+      const ey = Math.round(end[1]);
+
+      if (spec.route === 'straight') {
+        if (spec.fromSide === 'left' || spec.fromSide === 'right') {
+          pts = [[sx, sy], [ex, sy]];
+        } else {
+          pts = [[sx, sy], [sx, ey]];
+        }
+      } else if (spec.route === 'v-bus') {
+        const busY = Math.round(spec.busY ?? (sy + (spec.toSide === 'top' ? Math.max(20, (ey - sy) / 2) : (ey - sy) / 2)));
+        pts = [[sx, sy], [sx, busY], [ex, busY], [ex, ey]];
+      } else if (spec.route === 'h-bus') {
+        const busX = Math.round(spec.busX ?? (sx + (ex - sx) / 2));
+        pts = [[sx, sy], [busX, sy], [busX, ey], [ex, ey]];
+      } else if (spec.route === 'vh') {
+        pts = [[sx, sy], [sx, ey], [ex, ey]];
+      } else if (spec.route === 'hv') {
+        pts = [[sx, sy], [ex, sy], [ex, ey]];
+      } else if (spec.route === 'outer-bus') {
+        const gX = Math.round(spec.gutterX);
+        pts = [[sx, sy], [gX, sy], [gX, ey], [ex, ey]];
+      } else {
+        // Auto decide cleanly
+        if ((spec.fromSide === 'left' || spec.fromSide === 'right') && Math.abs(sy - ey) <= 2) {
+          pts = [[sx, sy], [ex, sy]];
+        } else if ((spec.fromSide === 'top' || spec.fromSide === 'bottom') && Math.abs(sx - ex) <= 2) {
+          pts = [[sx, sy], [sx, ey]];
+        } else if (spec.fromSide === 'left' || spec.fromSide === 'right') {
+          const midX = Math.round((sx + ex) / 2);
+          pts = [[sx, sy], [midX, sy], [midX, ey], [ex, ey]];
+        } else {
+          const midY = Math.round((sy + ey) / 2);
+          pts = [[sx, sy], [sx, midY], [ex, midY], [ex, ey]];
+        }
+      }
+
+      const d = roundedOrthoPath(pts, spec.radius ?? 10);
+
+      // Subtle glow underlay
+      svg.appendChild(svgEl('path', {
+        d,
+        fill: 'none',
+        stroke: c.glow,
+        'stroke-width': 6,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'shape-rendering': 'geometricPrecision',
+      }));
+
+      const pathAttrs = {
+        d,
+        fill: 'none',
+        stroke: c.stroke,
+        'stroke-width': 2.2,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'shape-rendering': 'geometricPrecision',
+      };
+      if (spec.dashed) pathAttrs['stroke-dasharray'] = '6 5';
+      if (spec.arrow !== false) pathAttrs['marker-end'] = \`url(#mk-\${spec.color || 'sapphire'})\`;
+      svg.appendChild(svgEl('path', pathAttrs));
+
+      // Crisp start anchor dot flush on source border
+      if (spec.dot !== false) {
+        svg.appendChild(svgEl('circle', {
+          cx: sx,
+          cy: sy,
+          r: 3.5,
+          fill: c.stroke,
+          stroke: '#080a0f',
+          'stroke-width': 1.2,
+        }));
+      }
+
+      // Optional dynamic label badge centered along longest segment or explicit segmentIndex
+      if (spec.label) {
+        let bestIdx = spec.labelSeg ?? 0;
+        if (spec.labelSeg === undefined) {
+          let bestLen = -1;
+          for (let i = 0; i < pts.length - 1; i += 1) {
+            const segLen = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+            if (segLen > bestLen) {
+              bestLen = segLen;
+              bestIdx = i;
+            }
+          }
+        }
+        const a = pts[bestIdx];
+        const b = pts[bestIdx + 1];
+        const lx = Math.round((a[0] + b[0]) / 2 + (spec.labelDx ?? 0));
+        const ly = Math.round((a[1] + b[1]) / 2 + (spec.labelDy ?? 0));
+
+        const g = svgEl('g', { 'data-pill-group': 'true', 'data-edge-label': spec.label });
+        const rect = svgEl('rect', {
+          x: lx - 40,
+          y: ly - 11,
+          width: 80,
+          height: 22,
+          rx: 11,
+          fill: '#080b12',
+          stroke: c.border,
+          'stroke-width': 1.1,
+        });
+        const text = svgEl('text', {
+          x: lx,
+          y: ly + 3.5,
+          'text-anchor': 'middle',
+          fill: c.text,
+          'font-family': 'BrandMono, monospace',
+          'font-size': 10.5,
+          'font-weight': 600,
+        });
+        text.textContent = spec.label;
+        g.appendChild(rect);
+        g.appendChild(text);
+        svg.appendChild(g);
+        const bbox = text.getBBox();
+        const padX = 10;
+        rect.setAttribute('width', String(Math.ceil(bbox.width + padX * 2)));
+        rect.setAttribute('x', String(Math.round(lx - (bbox.width + padX * 2) / 2)));
+      }
+
+      window.__wiredEdges.push({
+        id: \`\${spec.from}->\${spec.to}\`,
+        fromId: spec.from,
+        toId: spec.to,
+        label: spec.label || null,
+        start: [sx, sy],
+        exactTarget: [Math.round(exactTarget[0]), Math.round(exactTarget[1])],
+        fromRect: { left: fromRect.left - rootRect.left, right: fromRect.right - rootRect.left, top: fromRect.top - rootRect.top, bottom: fromRect.bottom - rootRect.top },
+        toRect: { left: toRect.left - rootRect.left, right: toRect.right - rootRect.left, top: toRect.top - rootRect.top, bottom: toRect.bottom - rootRect.top },
+        fromSide: spec.fromSide,
+        toSide: spec.toSide,
+      });
+    }
+  };
+`;
+
+function svgIcon(name, stroke) {
+  switch (name) {
+    case 'conductor':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 19 21 12 17 5 21 12 2"/></svg>`;
+    case 'branch':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>`;
+    case 'shield':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`;
+    case 'vault':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>`;
+    case 'memory':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m0 13C5 17 3 13 3 7c6 0 9 3 9 7m0-3c0-5 3-7 9-7 0 7-3 10-9 10"/></svg>`;
+    case 'mentor':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    case 'play':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>`;
+    case 'spark':
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>`;
+    default:
+      return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>`;
+  }
 }
-
-const SHARED_DEFS = `
-  <defs>
-    <filter id="glow-sm" x="-35%" y="-35%" width="170%" height="170%">
-      <feGaussianBlur stdDeviation="4" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-    </filter>
-    <filter id="glow-lg" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="10" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-    </filter>
-    <linearGradient id="grad-sapphire" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#9cc3ff" />
-      <stop offset="100%" stop-color="#3b82f6" />
-    </linearGradient>
-    <linearGradient id="grad-emerald" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#6ee7b7" />
-      <stop offset="100%" stop-color="#10b981" />
-    </linearGradient>
-    <linearGradient id="grad-amethyst" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ddd6fe" />
-      <stop offset="100%" stop-color="#8b5cf6" />
-    </linearGradient>
-    <linearGradient id="grad-amber" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fde68a" />
-      <stop offset="100%" stop-color="#f59e0b" />
-    </linearGradient>
-    <linearGradient id="grad-rose" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fecdd3" />
-      <stop offset="100%" stop-color="#f43f5e" />
-    </linearGradient>
-    <linearGradient id="grad-bridge" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#7db2ff" />
-      <stop offset="50%" stop-color="#6ee7b7" />
-      <stop offset="100%" stop-color="#fcd34d" />
-    </linearGradient>
-    <radialGradient id="aura-sapphire" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#7db2ff" stop-opacity="0.28" />
-      <stop offset="100%" stop-color="#7db2ff" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="aura-emerald" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.24" />
-      <stop offset="100%" stop-color="#6ee7b7" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="aura-amethyst" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.26" />
-      <stop offset="100%" stop-color="#c4b5fd" stop-opacity="0" />
-    </radialGradient>
-    <radialGradient id="aura-amber" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.22" />
-      <stop offset="100%" stop-color="#fcd34d" stop-opacity="0" />
-    </radialGradient>
-    <marker id="arr-sapphire" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7db2ff" />
-    </marker>
-    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6ee7b7" />
-    </marker>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#fcd34d" />
-    </marker>
-    <marker id="arr-amethyst" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c4b5fd" />
-    </marker>
-    <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#fda4af" />
-    </marker>
-  </defs>
-`;
-
-const BASE_CSS = (fontsCss, width, height) => `
-  ${fontsCss}
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    width: ${width}px;
-    height: ${height}px;
-    overflow: hidden;
-    background: #080a0f;
-    color: #f2f5fa;
-    font-family: 'BrandSans', -apple-system, BlinkMacSystemFont, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .canvas {
-    position: relative;
-    width: ${width}px;
-    height: ${height}px;
-    padding: 28px 36px 26px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    background:
-      radial-gradient(900px 420px at 18% 8%, rgba(125, 178, 255, 0.10), transparent 70%),
-      radial-gradient(760px 380px at 84% 16%, rgba(196, 181, 253, 0.08), transparent 70%),
-      radial-gradient(840px 420px at 52% 92%, rgba(110, 231, 183, 0.07), transparent 70%),
-      radial-gradient(circle, rgba(148, 163, 184, 0.10) 1px, transparent 1px) 0 0 / 24px 24px,
-      #080a0f;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    flex-shrink: 0;
-    z-index: 2;
-  }
-  .brand-left {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-  }
-  .logo-badge {
-    width: 48px;
-    height: 48px;
-    flex-shrink: 0;
-    filter: drop-shadow(0 6px 18px rgba(91, 155, 255, 0.25));
-  }
-  .eyebrow {
-    font-family: 'BrandMono', monospace;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: #7db2ff;
-    margin-bottom: 4px;
-  }
-  h1 {
-    font-size: 25px;
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-    color: #f8fafc;
-  }
-  .header-pill {
-    font-family: 'BrandMono', monospace;
-    font-size: 12px;
-    font-weight: 500;
-    color: #cbd5e1;
-    padding: 7px 14px;
-    border-radius: 999px;
-    background: rgba(15, 19, 28, 0.85);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    white-space: nowrap;
-  }
-  .card {
-    background: rgba(15, 19, 28, 0.88);
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 14px;
-    box-shadow: 0 18px 44px -22px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  }
-  .mono { font-family: 'BrandMono', monospace; }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-family: 'BrandMono', monospace;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 3px 9px;
-    border-radius: 999px;
-    border: 1px solid transparent;
-    white-space: nowrap;
-  }
-  .pill-sapphire { color: #a6cbff; background: rgba(125, 178, 255, 0.13); border-color: rgba(125, 178, 255, 0.30); }
-  .pill-emerald { color: #6ee7b7; background: rgba(110, 231, 183, 0.13); border-color: rgba(110, 231, 183, 0.32); }
-  .pill-amethyst { color: #ddd6fe; background: rgba(196, 181, 253, 0.13); border-color: rgba(196, 181, 253, 0.30); }
-  .pill-amber { color: #fde68a; background: rgba(252, 211, 77, 0.12); border-color: rgba(252, 211, 77, 0.30); }
-  .pill-rose { color: #fecdd3; background: rgba(253, 164, 175, 0.13); border-color: rgba(253, 164, 175, 0.32); }
-  .pill-slate { color: #cbd5e1; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.25); }
-`;
 
 function renderConceptHtml(fontsCss) {
-  const oxSov = 760;
-  const oySov = 148;
-
-  // Helper to build a full sculpted workstation island
-  function workstation(ox, oy, color, glowHex, title, badge, opts = {}) {
-    const isMentor = Boolean(opts.mentor);
-    const isQA = Boolean(opts.qa);
-    return `
-      <ellipse cx="${ox}" cy="${oy + 24}" rx="120" ry="52" fill="url(#aura-${color})" />
-      ${isoBox(ox, oy, -44, -44, 0, 88, 88, 12, {
-        top: 'rgba(20, 28, 46, 0.94)',
-        left: 'rgba(11, 15, 24, 0.96)',
-        right: 'rgba(15, 22, 36, 0.96)',
-        stroke: glowHex,
-        topEdge: glowHex,
-      })}
-      ${isoBox(ox, oy, -30, -24, 12, 60, 40, 14, {
-        top: 'rgba(28, 39, 64, 0.96)',
-        stroke: 'rgba(148, 163, 184, 0.32)',
-      })}
-      ${isoScreen(ox, oy, -24, -18, 30, 44, 28, { border: glowHex, accent: glowHex, lines: 3 })}
-      ${isMentor ? `
-        ${isoBox(ox + 34, oy - 38, -18, -18, 4, 38, 38, 10, { top: 'rgba(42, 29, 74, 0.94)', stroke: '#c4b5fd', topEdge: '#ddd6fe' })}
-        <path d="M ${ox + 8} ${oy - 28} Q ${ox + 28} ${oy - 68} ${ox + 38} ${oy - 44}" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arr-amethyst)" />
-      ` : ''}
-      ${isQA ? `
-        <g transform="translate(${ox + 36}, ${oy - 46})" filter="url(#glow-sm)">
-          <path d="M0,-22 L19,-14 L19,4 C19,17 9,25 0,29 C-9,25 -19,17 -19,4 L-19,-14 Z" fill="rgba(16,185,129,0.20)" stroke="#6ee7b7" stroke-width="2" />
-          <path d="M-7,2 L-2,8 L9,-5" fill="none" stroke="#6ee7b7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-        </g>
-      ` : ''}
-      <g transform="translate(${ox}, ${oy + 88})">
-        <rect x="-88" y="-16" width="176" height="32" rx="10" fill="rgba(12, 16, 25, 0.92)" stroke="${glowHex}" stroke-opacity="0.45" />
-        <text x="0" y="4" text-anchor="middle" fill="#f1f5f9" font-family="BrandSans" font-size="13" font-weight="600">${title} · <tspan fill="${glowHex}" font-family="BrandMono" font-size="11.5">${badge}</tspan></text>
-      </g>
-    `;
-  }
-
-  // Lower-left Ledger Vault artwork
-  const vx = 240;
-  const vy = 436;
-  const vaultArt = `
-    <ellipse cx="${vx}" cy="${vy + 20}" rx="156" ry="58" fill="url(#aura-amber)" />
-    ${isoBox(vx, vy, -56, -42, 0, 112, 84, 14, { top: 'rgba(24, 31, 48, 0.95)', stroke: '#7db2ff', topEdge: '#9cc3ff' })}
-    ${isoBox(vx, vy, -38, -26, 16, 76, 52, 10, { top: 'rgba(30, 58, 110, 0.85)', left: 'rgba(18, 35, 70, 0.9)', right: 'rgba(23, 47, 92, 0.9)', stroke: '#7db2ff', topEdge: '#bae6fd' })}
-    ${isoBox(vx, vy, -34, -22, 30, 68, 44, 10, { top: 'rgba(92, 65, 16, 0.88)', left: 'rgba(56, 38, 10, 0.9)', right: 'rgba(72, 50, 14, 0.9)', stroke: '#fcd34d', topEdge: '#fde68a' })}
-    ${isoBox(vx, vy, -22, -16, 46, 44, 32, 12, { top: 'rgba(16, 120, 86, 0.92)', left: 'rgba(9, 72, 52, 0.95)', right: 'rgba(13, 96, 69, 0.95)', stroke: '#6ee7b7', topEdge: '#a7f3d0', glowFilter: 'glow-sm' })}
-    <g transform="translate(${vx}, ${vy + 82})">
-      <rect x="-152" y="-16" width="304" height="32" rx="10" fill="rgba(12, 16, 25, 0.95)" stroke="#fcd34d" stroke-opacity="0.45" />
-      <text x="0" y="4" text-anchor="middle" fill="#fde68a" font-family="BrandMono" font-size="11.2" font-weight="600">.agent-hq/progress/goals.json · PROGRESS.md</text>
-    </g>
-  `;
-
-  // Lower-right Hybrid Memory Prism artwork
-  const mx = 1280;
-  const my = 436;
-  const memoryArt = `
-    <ellipse cx="${mx}" cy="${my + 18}" rx="156" ry="58" fill="url(#aura-amethyst)" />
-    ${isoBox(mx, my, -52, -40, 0, 104, 80, 14, { top: 'rgba(30, 24, 54, 0.95)', stroke: '#c4b5fd', topEdge: '#ddd6fe' })}
-    <ellipse cx="${mx}" cy="${my - 42}" rx="68" ry="22" fill="none" stroke="#fcd34d" stroke-width="1.3" stroke-dasharray="5 5" opacity="0.7" />
-    <g transform="translate(${mx}, ${my - 48})" filter="url(#glow-sm)">
-      <polygon points="0,-42 32,-12 0,24 -32,-12" fill="rgba(196,181,253,0.18)" stroke="#ddd6fe" stroke-width="1.8" />
-      <polygon points="0,-42 32,-12 0,-6" fill="rgba(125,178,255,0.42)" stroke="#a6cbff" stroke-width="1.1" />
-      <polygon points="0,-42 -32,-12 0,-6" fill="rgba(196,181,253,0.34)" stroke="#ddd6fe" stroke-width="1.1" />
-      <polygon points="0,-6 32,-12 0,24" fill="rgba(110,231,183,0.28)" stroke="#6ee7b7" stroke-width="1.1" />
-      <polygon points="0,-6 -32,-12 0,24" fill="rgba(139,92,246,0.36)" stroke="#c4b5fd" stroke-width="1.1" />
-    </g>
-    <g transform="translate(${mx}, ${my + 82})">
-      <rect x="-150" y="-16" width="300" height="32" rx="10" fill="rgba(12, 16, 25, 0.95)" stroke="#c4b5fd" stroke-opacity="0.45" />
-      <text x="0" y="4" text-anchor="middle" fill="#ddd6fe" font-family="BrandMono" font-size="11.2" font-weight="600">.agent-hq/memory/ · BM25 + Ollama RRF</text>
-    </g>
-  `;
-
-  // Central Sovereign Conductor Hub
-  const sovereignArt = `
-    <ellipse cx="${oxSov}" cy="${oySov + 10}" rx="220" ry="72" fill="url(#aura-sapphire)" />
-    <ellipse cx="${oxSov}" cy="${oySov + 6}" rx="176" ry="52" fill="none" stroke="rgba(125,178,255,0.26)" stroke-width="1.2" stroke-dasharray="6 6" />
-    ${isoBox(oxSov, oySov, -66, -48, 0, 132, 96, 18, {
-      top: 'rgba(26, 44, 82, 0.95)',
-      left: 'rgba(13, 21, 39, 0.96)',
-      right: 'rgba(19, 32, 58, 0.96)',
-      stroke: '#7db2ff',
-      topEdge: '#bae6fd',
-      glowFilter: 'glow-sm',
-    })}
-    <g transform="translate(${oxSov - 24}, ${oySov - 78}) scale(0.375)">
-      ${LOGO_SVG}
-    </g>
-    <g transform="translate(${oxSov}, ${oySov + 52})">
-      <rect x="-120" y="-15" width="240" height="30" rx="15" fill="rgba(10, 16, 28, 0.95)" stroke="#7db2ff" stroke-width="1.2" />
-      <text x="0" y="4" text-anchor="middle" fill="#f8fafc" font-family="BrandSans" font-size="13" font-weight="700">Sovereign Conductor <tspan fill="#7db2ff" font-family="BrandMono" font-size="11.5">· Plan &amp; Route</tspan></text>
-    </g>
-  `;
-
-  // Connecting Fiber Optic Beams
-  const stations = [
-    { x: 205, y: 204, color: 'sapphire', hex: '#7db2ff', title: 'Frontend Agent', badge: 'wt-1', opts: {} },
-    { x: 565, y: 256, color: 'sapphire', hex: '#38bdf8', title: 'Backend Agent', badge: 'wt-2', opts: {} },
-    { x: 955, y: 256, color: 'amethyst', hex: '#c4b5fd', title: 'Junior + Mentor', badge: 'N+1', opts: { mentor: true } },
-    { x: 1315, y: 204, color: 'emerald', hex: '#6ee7b7', title: 'Sentinel QA', badge: 'Gate', opts: { qa: true } },
-  ];
-
-  const beams = `
-    <!-- Sovereign to 4 workstations -->
-    <path d="M ${oxSov - 80} ${oySov + 8} C 500 132, 340 144, ${stations[0].x + 26} ${stations[0].y - 34}" fill="none" stroke="rgba(125,178,255,0.24)" stroke-width="6" />
-    <path d="M ${oxSov - 80} ${oySov + 8} C 500 132, 340 144, ${stations[0].x + 26} ${stations[0].y - 34}" fill="none" stroke="#7db2ff" stroke-width="2" marker-end="url(#arr-sapphire)" />
-
-    <path d="M ${oxSov - 38} ${oySov + 26} C 660 198, 610 206, ${stations[1].x + 8} ${stations[1].y - 36}" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="6" />
-    <path d="M ${oxSov - 38} ${oySov + 26} C 660 198, 610 206, ${stations[1].x + 8} ${stations[1].y - 36}" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr-sapphire)" />
-
-    <path d="M ${oxSov + 38} ${oySov + 26} C 860 198, 910 206, ${stations[2].x - 8} ${stations[2].y - 36}" fill="none" stroke="rgba(196,181,253,0.22)" stroke-width="6" />
-    <path d="M ${oxSov + 38} ${oySov + 26} C 860 198, 910 206, ${stations[2].x - 8} ${stations[2].y - 36}" fill="none" stroke="#c4b5fd" stroke-width="2" marker-end="url(#arr-amethyst)" />
-
-    <path d="M ${oxSov + 80} ${oySov + 8} C 1020 132, 1180 144, ${stations[3].x - 26} ${stations[3].y - 34}" fill="none" stroke="rgba(110,231,183,0.22)" stroke-width="6" />
-    <path d="M ${oxSov + 80} ${oySov + 8} C 1020 132, 1180 144, ${stations[3].x - 26} ${stations[3].y - 34}" fill="none" stroke="#6ee7b7" stroke-width="2" marker-end="url(#arr-emerald)" />
-
-    <!-- Stations to Progress Ledger Vault & Memory Prism -->
-    <path d="M ${stations[0].x} ${stations[0].y + 106} C ${stations[0].x - 10} 360, ${vx - 30} 352, ${vx - 20} ${vy - 34}" fill="none" stroke="#fcd34d" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arr-amber)" />
-    <path d="M ${stations[1].x} ${stations[1].y + 106} C 540 396, 420 420, ${vx + 86} ${vy - 4}" fill="none" stroke="#7db2ff" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arr-sapphire)" />
-    <path d="M ${stations[2].x} ${stations[2].y + 106} C 980 396, 1100 420, ${mx - 86} ${my - 4}" fill="none" stroke="#c4b5fd" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arr-amethyst)" />
-    <path d="M ${stations[3].x} ${stations[3].y + 106} C ${stations[3].x + 10} 360, ${mx + 30} 352, ${mx + 20} ${my - 34}" fill="none" stroke="#6ee7b7" stroke-width="1.8" stroke-dasharray="5 5" marker-end="url(#arr-emerald)" />
-
-    <!-- Sovereign Recall & Checkpoint return bridge -->
-    <path d="M ${vx - 46} ${vy - 48} C 240 84, 480 76, ${oxSov - 88} ${oySov - 10}" fill="none" stroke="rgba(252, 211, 77, 0.34)" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arr-amber)" />
-    <path d="M ${mx + 46} ${my - 68} C 1280 84, 1040 76, ${oxSov + 88} ${oySov - 10}" fill="none" stroke="rgba(196, 181, 253, 0.34)" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arr-amethyst)" />
-
-    <!-- Subtle Floating Pill Labels on feedback arcs -->
-    <g transform="translate(465, 84)">
-      <rect x="-92" y="-12" width="184" height="24" rx="12" fill="rgba(15, 19, 28, 0.96)" stroke="#fcd34d" stroke-opacity="0.40" />
-      <text x="0" y="4" text-anchor="middle" fill="#fde68a" font-family="BrandMono" font-size="11" font-weight="600">/continue · Checkpoint</text>
-    </g>
-    <g transform="translate(1055, 84)">
-      <rect x="-94" y="-12" width="188" height="24" rx="12" fill="rgba(15, 19, 28, 0.96)" stroke="#c4b5fd" stroke-opacity="0.40" />
-      <text x="0" y="4" text-anchor="middle" fill="#ddd6fe" font-family="BrandMono" font-size="11" font-weight="600">Hybrid Recall + /remember</text>
-    </g>
-    <g transform="translate(760, 444)">
-      <rect x="-164" y="-16" width="328" height="32" rx="12" fill="rgba(15, 19, 28, 0.94)" stroke="rgba(110, 231, 183, 0.35)" />
-      <text x="0" y="4" text-anchor="middle" fill="#a7f3d0" font-family="BrandMono" font-size="11.5" font-weight="600">Ask | Auto | Full Access · Git Worktree Safety</text>
-    </g>
-  `;
-
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-  ${BASE_CSS(fontsCss, 1600, 920)}
-  .stage-wrap {
-    position: relative;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 6px 0 8px;
-  }
-  .cards-row {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 16px;
-    flex-shrink: 0;
-  }
-  .callout {
-    padding: 15px 18px;
+  ${baseCss(fontsCss, 1400, 840)}
+  .tree-wrap {
+    padding: 0 76px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 44px;
+    margin-top: 4px;
   }
-  .callout-top {
+  .row-center {
+    display: flex;
+    justify-content: center;
+  }
+  .sov-card {
+    width: 460px;
+    padding: 14px 18px;
+    border-color: rgba(125, 178, 255, 0.44);
+    background: linear-gradient(135deg, rgba(22, 36, 66, 0.92), rgba(15, 19, 28, 0.94));
+  }
+  .card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
+    margin-bottom: 6px;
   }
-  .callout-title {
-    font-size: 15px;
+  .card-title-grp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .node-title {
+    font-size: 14.5px;
     font-weight: 700;
     color: #f8fafc;
   }
-  .callout p {
-    font-size: 13px;
+  .node-desc {
+    font-size: 12px;
+    line-height: 1.42;
+    color: #9eaabf;
+  }
+  .specs-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+  }
+  .spec-node {
+    padding: 13px 14px;
+  }
+  .vaults-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 120px;
+    padding: 0 36px;
+  }
+  .vault-node {
+    padding: 14px 16px;
+  }
+  .pillars-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-top: 18px;
+  }
+  .pillar {
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .pillar-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #f8fafc;
+  }
+  .pillar p {
+    font-size: 12px;
     line-height: 1.42;
     color: #9eaabf;
   }
@@ -466,55 +580,163 @@ function renderConceptHtml(fontsCss) {
       <div class="brand-left">
         <svg class="logo-badge" viewBox="0 0 128 128" fill="none">${LOGO_SVG}</svg>
         <div>
-          <div class="eyebrow">SYSTEM CONCEPT · LOCAL MULTI-AGENT STUDIO</div>
+          <div class="eyebrow">SYSTEM ARCHITECTURE · LOCAL MULTI-AGENT STUDIO</div>
           <h1>One Conductor. Parallel Specialists. Verified Local Delivery.</h1>
         </div>
       </div>
-      <div class="header-pill">Local-First · Bring Your Own Subscriptions &amp; Keys</div>
+      <div class="header-pill">Modes: Ask · Auto-Apply · Full Access</div>
     </header>
 
-    <div class="stage-wrap">
-      <svg width="1528" height="540" viewBox="0 0 1520 540" overflow="visible">
-        ${SHARED_DEFS}
-        ${beams}
-        ${sovereignArt}
-        ${stations.map((s) => workstation(s.x, s.y, s.color, s.hex, s.title, s.badge, s.opts)).join('\n')}
-        ${vaultArt}
-        ${memoryArt}
-      </svg>
-    </div>
+    <div class="diagram-area">
+      <svg id="cc-svg" class="connector-layer"></svg>
 
-    <div class="cards-row" data-check-overlap="true">
-      <div class="card callout" data-text-card="true">
-        <div class="callout-top">
-          <span class="callout-title">Sovereign Orchestrator</span>
-          <span class="pill pill-sapphire">PLAN</span>
+      <div class="tree-wrap">
+        <!-- Row 1: Sovereign Conductor -->
+        <div class="row-center" data-check-overlap="true">
+          <div id="cc-sov" class="card sov-card" data-text-card="true">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(125,178,255,0.16); border:1px solid rgba(125,178,255,0.36);">${svgIcon('conductor', '#7db2ff')}</div>
+                <span class="node-title">Sovereign Conductor</span>
+              </div>
+              <span class="pill pill-sapphire">Plan &amp; Route</span>
+            </div>
+            <p class="node-desc">Decomposes requests into dependency DAG waves, assigns complexity tiers across providers, and injects retrieved memory + progress.</p>
+          </div>
         </div>
-        <p>Builds a dependency DAG, assembles specialist roles, and routes every task by complexity across connected providers.</p>
+
+        <!-- Row 2: 4 Parallel Specialists -->
+        <div class="specs-grid" data-check-overlap="true">
+          <div id="cc-fe" class="card spec-node" data-text-card="true" style="border-color:rgba(125,178,255,0.34);">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(125,178,255,0.14);">${svgIcon('branch', '#7db2ff')}</div>
+                <span class="node-title">Frontend Agent</span>
+              </div>
+              <span class="pill pill-sapphire">wt-1</span>
+            </div>
+            <p class="node-desc">Builds components and layouts inside an isolated Git worktree.</p>
+          </div>
+
+          <div id="cc-be" class="card spec-node" data-text-card="true" style="border-color:rgba(56,189,248,0.34);">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(56,189,248,0.14);">${svgIcon('branch', '#38bdf8')}</div>
+                <span class="node-title">Backend Agent</span>
+              </div>
+              <span class="pill pill-sapphire">wt-2</span>
+            </div>
+            <p class="node-desc">Implements API routes and engine logic concurrently with failover.</p>
+          </div>
+
+          <div id="cc-jr" class="card spec-node" data-text-card="true" style="border-color:rgba(196,181,253,0.36);">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(196,181,253,0.14);">${svgIcon('mentor', '#c4b5fd')}</div>
+                <span class="node-title">Junior + Mentor</span>
+              </div>
+              <span class="pill pill-amethyst">N+1</span>
+            </div>
+            <p class="node-desc">Senior N+1 reviewer checks junior output before integration.</p>
+          </div>
+
+          <div id="cc-qa" class="card spec-node" data-text-card="true" style="border-color:rgba(110,231,183,0.38);">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(110,231,183,0.14);">${svgIcon('shield', '#6ee7b7')}</div>
+                <span class="node-title">Sentinel QA</span>
+              </div>
+              <span class="pill pill-emerald">Gate</span>
+            </div>
+            <p class="node-desc">Runs isolated verification checks (<code>exit 0</code>) and enforces spec rules.</p>
+          </div>
+        </div>
+
+        <!-- Row 3: Dual Local Persistence Vaults -->
+        <div class="vaults-row" data-check-overlap="true">
+          <div id="cc-vault" class="card vault-node" data-text-card="true" style="border-color:rgba(252,211,77,0.38); background:linear-gradient(135deg, rgba(46,35,12,0.45), rgba(15,19,28,0.94));">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(252,211,77,0.14); border:1px solid rgba(252,211,77,0.34);">${svgIcon('vault', '#fcd34d')}</div>
+                <span class="node-title">Persistent Progress Ledger</span>
+              </div>
+              <span class="pill pill-amber">.agent-hq/progress/</span>
+            </div>
+            <p class="node-desc">Atomic <code>goals.json</code> &amp; <code>PROGRESS.md</code> preserve verified checkpoints across restarts and CLI runs.</p>
+          </div>
+
+          <div id="cc-memory" class="card vault-node" data-text-card="true" style="border-color:rgba(196,181,253,0.38); background:linear-gradient(135deg, rgba(34,24,58,0.48), rgba(15,19,28,0.94));">
+            <div class="card-head">
+              <div class="card-title-grp">
+                <div class="ico-box" style="background:rgba(196,181,253,0.14); border:1px solid rgba(196,181,253,0.34);">${svgIcon('memory', '#c4b5fd')}</div>
+                <span class="node-title">Hybrid Project Memory</span>
+              </div>
+              <span class="pill pill-amethyst">.agent-hq/memory/</span>
+            </div>
+            <p class="node-desc">Stores deduplicated rules in <code>lessons.json</code> recalled via Pinned + BM25 + Ollama cosine RRF.</p>
+          </div>
+        </div>
       </div>
-      <div class="card callout" data-text-card="true">
-        <div class="callout-top">
-          <span class="callout-title">Isolated Git Worktrees</span>
-          <span class="pill pill-amethyst">PARALLEL</span>
+
+      <!-- Row 4: Summary Pillars -->
+      <div class="pillars-row" data-check-overlap="true">
+        <div class="card pillar" data-text-card="true">
+          <div class="card-head" style="margin-bottom:2px;"><span class="pillar-title">01 · Sovereign Plan</span><span class="pill pill-sapphire">DAG</span></div>
+          <p>Ranks connected providers on one fair scale and lets you edit tasks, models, or agents before running.</p>
         </div>
-        <p>Independent waves execute side-by-side inside detached worktrees with N+1 mentor checks and 402/429 provider failover.</p>
-      </div>
-      <div class="card callout" data-text-card="true">
-        <div class="callout-top">
-          <span class="callout-title">Persistent Progress Ledger</span>
-          <span class="pill pill-amber">DURABLE</span>
+        <div class="card pillar" data-text-card="true">
+          <div class="card-head" style="margin-bottom:2px;"><span class="pillar-title">02 · Isolated Worktrees</span><span class="pill pill-sapphire">Failover</span></div>
+          <p>Parallel waves execute cleanly per branch with retries and automatic 402/429 provider failover.</p>
         </div>
-        <p>Separates crash-safe atomic checkpoints in <code>goals.json</code> from transient runs; only verified exits turn green.</p>
-      </div>
-      <div class="card callout" data-text-card="true">
-        <div class="callout-top">
-          <span class="callout-title">Hybrid Project Memory</span>
-          <span class="pill pill-emerald">LEARN</span>
+        <div class="card pillar" data-text-card="true">
+          <div class="card-head" style="margin-bottom:2px;"><span class="pillar-title">03 · Gated Verification</span><span class="pill pill-emerald">exit 0</span></div>
+          <p>Only passing worktree checks or human sign-off promote checklist items to <code>verified</code>; AI never self-certifies.</p>
         </div>
-        <p>Captures mentor feedback, QA rejections, and reflections into <code>lessons.json</code> recalled via BM25 + Ollama cosine RRF.</p>
+        <div class="card pillar" data-text-card="true">
+          <div class="card-head" style="margin-bottom:2px;"><span class="pillar-title">04 · Local Vaults</span><span class="pill pill-amber">Git-Ready</span></div>
+          <p>Both Progress and Memory live as plain human-readable JSON inside your project repository with optional <code>.gitignore</code>.</p>
+        </div>
       </div>
     </div>
   </div>
+  <script>
+    ${WIRE_RUNTIME_JS}
+    function alignOffset(srcId, targetId, targetSide = 'top') {
+      const s = document.getElementById(srcId).getBoundingClientRect();
+      const t = document.getElementById(targetId).getBoundingClientRect();
+      if (targetSide === 'top' || targetSide === 'bottom') {
+        const cx = s.left + s.width / 2;
+        return Math.min(0.88, Math.max(0.12, (cx - t.left) / t.width));
+      }
+      const cy = s.top + s.height / 2;
+      return Math.min(0.88, Math.max(0.12, (cy - t.top) / t.height));
+    }
+
+    window.__wireAll = function() {
+      const sov = document.getElementById('cc-sov').getBoundingClientRect();
+      const fe = document.getElementById('cc-fe').getBoundingClientRect();
+      const root = document.getElementById('cc-svg').getBoundingClientRect();
+      const distBusY = Math.round(((sov.bottom - root.top) + (fe.top - root.top)) / 2);
+
+      wireDiagram('cc-svg', [
+        // Fan-out from Sovereign to 4 specialists on a crisp shared distribution bus
+        { from: 'cc-sov', fromSide: 'bottom', fromOffset: 0.32, to: 'cc-fe', toSide: 'top', route: 'v-bus', busY: distBusY, color: 'sapphire' },
+        { from: 'cc-sov', fromSide: 'bottom', fromOffset: 0.44, to: 'cc-be', toSide: 'top', route: 'v-bus', busY: distBusY, color: 'sapphire' },
+        { from: 'cc-sov', fromSide: 'bottom', fromOffset: 0.56, to: 'cc-jr', toSide: 'top', route: 'v-bus', busY: distBusY, color: 'amethyst' },
+        { from: 'cc-sov', fromSide: 'bottom', fromOffset: 0.68, to: 'cc-qa', toSide: 'top', route: 'v-bus', busY: distBusY, color: 'emerald' },
+
+        // Specialists -> Vaults dead-straight vertical arrows aligned to target top sockets
+        { from: 'cc-fe', fromSide: 'bottom', to: 'cc-vault', toSide: 'top', toOffset: alignOffset('cc-fe', 'cc-vault'), route: 'straight', color: 'amber', dashed: true },
+        { from: 'cc-be', fromSide: 'bottom', to: 'cc-vault', toSide: 'top', toOffset: alignOffset('cc-be', 'cc-vault'), route: 'straight', color: 'sapphire', dashed: true },
+        { from: 'cc-jr', fromSide: 'bottom', to: 'cc-memory', toSide: 'top', toOffset: alignOffset('cc-jr', 'cc-memory'), route: 'straight', color: 'amethyst', dashed: true },
+        { from: 'cc-qa', fromSide: 'bottom', to: 'cc-memory', toSide: 'top', toOffset: alignOffset('cc-qa', 'cc-memory'), route: 'straight', color: 'emerald', dashed: true },
+
+        // Clean Left & Right Outer Return Buses to Sovereign (top horizontal segment hosts crisp label pill!)
+        { from: 'cc-vault', fromSide: 'left', to: 'cc-sov', toSide: 'left', route: 'outer-bus', gutterX: 34, color: 'amber', dashed: true, label: '/continue · Checkpoint', labelSeg: 2 },
+        { from: 'cc-memory', fromSide: 'right', to: 'cc-sov', toSide: 'right', route: 'outer-bus', gutterX: Math.round(root.width - 34), color: 'amethyst', dashed: true, label: 'Hybrid Recall + /remember', labelSeg: 2 },
+      ]);
+    };
+  </script>
 </body>
 </html>`;
 }
@@ -525,153 +747,82 @@ function renderRunPipelineHtml(fontsCss) {
 <head>
 <meta charset="utf-8" />
 <style>
-  ${BASE_CSS(fontsCss, 1600, 920)}
-  .board {
-    position: relative;
-    flex: 1;
-    margin-top: 10px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-  }
-  .overlay-svg {
-    position: absolute;
-    inset: 0;
-    width: 1528px;
-    height: 774px;
-    pointer-events: none;
-    z-index: 3;
-  }
-  .rework-spacer {
-    height: 58px;
-    flex-shrink: 0;
-  }
+  ${baseCss(fontsCss, 1400, 880)}
+  .rework-channel { height: 50px; flex-shrink: 0; }
   .stages {
     display: grid;
-    grid-template-columns: 332px 346px 346px 332px;
-    justify-content: space-between;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 54px;
     align-items: stretch;
-    height: 598px;
-    position: relative;
-    z-index: 2;
   }
   .stage {
-    padding: 18px 18px 16px;
+    padding: 15px 15px 14px;
     display: flex;
     flex-direction: column;
-    gap: 11px;
+    justify-content: space-between;
+    gap: 20px;
   }
   .stage-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 10px;
+    padding-bottom: 8px;
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   }
   .stage-num {
     font-family: 'BrandMono', monospace;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.1em;
     color: #8695ad;
     text-transform: uppercase;
   }
   .stage-title {
-    font-size: 17px;
+    font-size: 15.5px;
     font-weight: 700;
     color: #f8fafc;
     margin-top: 2px;
   }
-  .subcard {
-    background: rgba(20, 25, 37, 0.90);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 11px;
-    padding: 11px 13px;
-  }
-  .subcard h3 {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #f1f5f9;
-    margin-bottom: 4px;
+  .stage-body {
+    flex: 1;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     justify-content: space-between;
-    gap: 8px;
-  }
-  .subcard p {
-    font-size: 12.2px;
-    line-height: 1.42;
-    color: #9eaabf;
-  }
-  .chip-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 7px;
+    gap: 22px;
   }
   .swimlane {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 9px 11px;
-    border-radius: 9px;
-    background: rgba(15, 22, 36, 0.95);
-    border: 1px solid rgba(125, 178, 255, 0.22);
-    font-size: 12.5px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: rgba(14, 20, 34, 0.96);
+    border: 1px solid rgba(125, 178, 255, 0.24);
+    font-size: 11.5px;
     font-weight: 600;
     color: #e2e8f0;
   }
-  .lane-stack { display: flex; flex-direction: column; gap: 7px; margin-top: 7px; }
+  .lane-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 7px; }
   .shield-box {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 12px 13px;
-    border-radius: 11px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.92));
-    border: 1px solid rgba(110, 231, 183, 0.36);
+    gap: 11px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.94));
+    border: 1px solid rgba(110, 231, 183, 0.42);
   }
-  .return-rail {
-    height: 92px;
-    padding: 14px 22px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    background: linear-gradient(90deg, rgba(196, 181, 253, 0.12), rgba(15, 19, 28, 0.92) 50%, rgba(252, 211, 77, 0.12));
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    z-index: 2;
+  .bottom-loop {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 72px;
+    margin-top: 38px;
   }
-  .rail-item {
+  .rail-card {
+    padding: 13px 18px;
     display: flex;
     align-items: center;
     gap: 14px;
-    flex: 1;
-  }
-  .rail-icon {
-    width: 42px;
-    height: 42px;
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-  .step-arrow {
-    text-align: center;
-    font-family: 'BrandMono', monospace;
-    font-size: 11px;
-    color: #7db2ff;
-    line-height: 1;
-    margin: -3px 0;
-  }
-  code {
-    font-family: 'BrandMono', monospace;
-    font-size: 11.2px;
-    color: #cbd5e1;
-    background: rgba(148, 163, 184, 0.12);
-    padding: 1px 5px;
-    border-radius: 4px;
   }
 </style>
 </head>
@@ -688,42 +839,14 @@ function renderRunPipelineHtml(fontsCss) {
       <div class="header-pill">Modes: Ask Every Time · Auto-Apply · Full Access</div>
     </header>
 
-    <div class="board">
-      <svg class="overlay-svg" viewBox="0 0 1528 774">
-        ${SHARED_DEFS}
-        <!-- Stage 1 -> Stage 2 -->
-        <path d="M 332 345 C 352 345, 360 345, 384 345" fill="none" stroke="rgba(125,178,255,0.28)" stroke-width="6" />
-        <path d="M 332 345 C 352 345, 360 345, 384 345" fill="none" stroke="#7db2ff" stroke-width="2.2" marker-end="url(#arr-sapphire)" />
-        <!-- Stage 2 -> Stage 3 -->
-        <path d="M 738 345 C 756 345, 766 345, 784 345" fill="none" stroke="rgba(196,181,253,0.28)" stroke-width="6" />
-        <path d="M 738 345 C 756 345, 766 345, 784 345" fill="none" stroke="#c4b5fd" stroke-width="2.2" marker-end="url(#arr-amethyst)" />
-        <!-- Stage 3 -> Stage 4 (Approved) -->
-        <path d="M 1138 345 C 1158 345, 1168 345, 1190 345" fill="none" stroke="rgba(110,231,183,0.28)" stroke-width="6" />
-        <path d="M 1138 345 C 1158 345, 1168 345, 1190 345" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-        <g transform="translate(1164, 323)">
-          <rect x="-32" y="-11" width="64" height="20" rx="10" fill="#0f172a" stroke="#6ee7b7" stroke-opacity="0.55" />
-          <text x="0" y="3" text-anchor="middle" fill="#6ee7b7" font-family="BrandMono" font-size="10" font-weight="700">PASS</text>
-        </g>
+    <div class="diagram-area">
+      <svg id="run-svg" class="connector-layer"></svg>
 
-        <!-- Upper Targeted Rework Loop: Stage 3 top -> Stage 2 top (above cards, zero overlap) -->
-        <path d="M 960 58 C 960 20, 560 20, 560 54" fill="none" stroke="rgba(253, 164, 175, 0.28)" stroke-width="7" />
-        <path d="M 960 58 C 960 20, 560 20, 560 54" fill="none" stroke="#fda4af" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arr-rose)" />
-        <g transform="translate(760, 29)">
-          <rect x="-184" y="-14" width="368" height="28" rx="14" fill="rgba(15, 19, 28, 0.96)" stroke="#fda4af" stroke-opacity="0.58" />
-          <text x="0" y="4" text-anchor="middle" fill="#fecdd3" font-family="BrandMono" font-size="11.5" font-weight="600">QA Rejected → Targeted Rework (flagged tasks only)</text>
-        </g>
-
-        <!-- Bottom Delivery -> Return Rail -> Stage 1 Feed -->
-        <path d="M 1362 656 L 1362 678" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-        <path d="M 780 726 L 748 726" fill="none" stroke="#c4b5fd" stroke-width="2" marker-end="url(#arr-amethyst)" />
-        <path d="M 166 682 L 166 660" fill="none" stroke="#fcd34d" stroke-width="2.2" marker-end="url(#arr-amber)" />
-      </svg>
-
-      <div class="rework-spacer"></div>
+      <div class="rework-channel"></div>
 
       <div class="stages" data-check-overlap="true">
         <!-- STAGE 1 -->
-        <section class="card stage" data-text-card="true">
+        <section id="st-1" class="card stage" data-text-card="true">
           <div class="stage-head">
             <div>
               <div class="stage-num">Stage 01</div>
@@ -731,28 +854,24 @@ function renderRunPipelineHtml(fontsCss) {
             </div>
             <span class="pill pill-sapphire">Sovereign</span>
           </div>
-          <div class="subcard">
-            <h3><span>Prompt + Attached Context</span><span class="pill pill-slate">Input</span></h3>
-            <p>Ingests your request, referenced files, active symbol context, and persistent session goals.</p>
-            <div class="chip-row">
-              <span class="pill pill-amethyst">+ Hybrid Memory Recall</span>
-              <span class="pill pill-amber">+ Progress Checkpoint</span>
+          <div class="stage-body">
+            <div id="st1-in" class="subcard">
+              <h3><span>Prompt + Attached Context</span><span class="pill pill-slate">Input</span></h3>
+              <p>Ingests request, open files, recalled memory rules, and the latest verified progress checkpoint.</p>
             </div>
-          </div>
-          <div class="step-arrow">▼</div>
-          <div class="subcard">
-            <h3><span>DAG Task Breakdown</span><span class="pill pill-sapphire">Auto-Route</span></h3>
-            <p>Splits work into dependency waves, pins or routes models per task complexity (<code>simple</code> / <code>standard</code> / <code>complex</code>), and assigns N+1 mentors.</p>
-          </div>
-          <div class="step-arrow">▼</div>
-          <div class="subcard" style="border-color: rgba(125, 178, 255, 0.36); background: rgba(24, 36, 62, 0.72);">
-            <h3><span>Human Review &amp; Approve</span><span class="pill pill-sapphire">Gate</span></h3>
-            <p>Edit tasks, swap models or agents in the interactive Plan Card before approving Wave 1 (skipped in Full Access).</p>
+            <div id="st1-dag" class="subcard">
+              <h3><span>DAG Task Breakdown</span><span class="pill pill-sapphire">Route</span></h3>
+              <p>Splits work into dependency waves, assigns N+1 mentors, and routes each task by complexity.</p>
+            </div>
+            <div id="st1-gate" class="subcard" style="border-color:rgba(125,178,255,0.40); background:rgba(22,34,60,0.75);">
+              <h3><span>Human Review &amp; Approve</span><span class="pill pill-sapphire">Gate</span></h3>
+              <p>Edit tasks, agents, or models before running Wave 1 (skipped in Full Access mode).</p>
+            </div>
           </div>
         </section>
 
         <!-- STAGE 2 -->
-        <section class="card stage" data-text-card="true">
+        <section id="st-2" class="card stage" data-text-card="true">
           <div class="stage-head">
             <div>
               <div class="stage-num">Stage 02</div>
@@ -760,27 +879,25 @@ function renderRunPipelineHtml(fontsCss) {
             </div>
             <span class="pill pill-amethyst">Isolated</span>
           </div>
-          <div class="subcard">
-            <h3><span>Concurrent Git Worktrees</span><span class="pill pill-slate">1–8 / Free</span></h3>
-            <p>Independent tasks execute simultaneously inside detached Git worktrees with zero file stomp:</p>
-            <div class="lane-stack">
-              <div class="swimlane"><span>⎇ wt-1 · Frontend Specialist</span><span class="pill pill-sapphire">Running</span></div>
-              <div class="swimlane"><span>⎇ wt-2 · Backend Specialist</span><span class="pill pill-sapphire">Running</span></div>
-              <div class="swimlane" style="border-color: rgba(196, 181, 253, 0.34);"><span>⎇ wt-3 · Junior Agent</span><span class="pill pill-amethyst">N+1 Review</span></div>
+          <div class="stage-body">
+            <div id="st2-wt" class="subcard">
+              <h3><span>Concurrent Git Worktrees</span><span class="pill pill-slate">1–8 / Free</span></h3>
+              <p>Waves execute simultaneously in detached worktrees with zero cross-file overwrite:</p>
+              <div class="lane-stack">
+                <div class="swimlane"><span>wt-1 · Frontend Specialist</span><span class="pill pill-sapphire">Run</span></div>
+                <div class="swimlane"><span>wt-2 · Backend Specialist</span><span class="pill pill-sapphire">Run</span></div>
+                <div class="swimlane" style="border-color:rgba(196,181,253,0.34);"><span>wt-3 · Junior Agent</span><span class="pill pill-amethyst">N+1</span></div>
+              </div>
             </div>
-          </div>
-          <div class="step-arrow">▼</div>
-          <div class="subcard" style="border-color: rgba(252, 211, 77, 0.36); background: rgba(54, 39, 14, 0.35);">
-            <h3><span>402 / 429 Quota Failover</span><span class="pill pill-amber">Resilient</span></h3>
-            <p>Temporary 5xx errors retry with jitter up to the configured cap; billing/quota pauses cleanly reroute along your priority chain:</p>
-            <div class="chip-row">
-              <span class="pill pill-amber">Anthropic → OpenAI → DeepSeek → Ollama</span>
+            <div id="st2-fail" class="subcard" style="border-color:rgba(252,211,77,0.38); background:rgba(50,36,12,0.36);">
+              <h3><span>402 / 429 Quota Failover</span><span class="pill pill-amber">Resilient</span></h3>
+              <p>Retries 5xx errors with jitter and cleanly switches providers along your custom priority order: <code>Anthropic → OpenAI → DeepSeek → Ollama</code>.</p>
             </div>
           </div>
         </section>
 
         <!-- STAGE 3 -->
-        <section class="card stage" data-text-card="true">
+        <section id="st-3" class="card stage" data-text-card="true">
           <div class="stage-head">
             <div>
               <div class="stage-num">Stage 03</div>
@@ -788,30 +905,27 @@ function renderRunPipelineHtml(fontsCss) {
             </div>
             <span class="pill pill-emerald">Gated</span>
           </div>
-          <div class="subcard">
-            <h3><span>Worktree Self-Verification</span><span class="pill pill-emerald">exit 0</span></h3>
-            <p>Each worker runs the allow-listed test/build command inside its own worktree (triggers 1 bounded self-repair turn on failure).</p>
-          </div>
-          <div class="step-arrow">▼</div>
-          <div class="subcard">
-            <h3><span>Integration Merge Check</span><span class="pill pill-slate">≤ 3 repairs</span></h3>
-            <p>Combines candidate diffs in an integration tree and runs full project tests before review.</p>
-          </div>
-          <div class="step-arrow">▼</div>
-          <div class="shield-box">
-            <svg width="46" height="52" viewBox="0 0 46 52" flex-shrink="0" style="flex-shrink:0">
-              <path d="M23 3 L42 10 L42 26 C42 38 33 46 23 50 C13 46 4 38 4 26 L4 10 Z" fill="rgba(16,185,129,0.20)" stroke="#6ee7b7" stroke-width="2.2" />
-              <path d="M15 26 L21 32 L32 19" fill="none" stroke="#6ee7b7" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <div>
-              <div style="font-size:14px; font-weight:700; color:#6ee7b7; margin-bottom:3px;">Sentinel QA Verdict</div>
-              <div style="font-size:12px; line-height:1.38; color:#cbd5e1;">Checks hidden specs &amp; diff hygiene. Verified tasks stay untouched if rework is triggered.</div>
+          <div class="stage-body">
+            <div id="st3-wt" class="subcard">
+              <h3><span>Worktree Self-Verify</span><span class="pill pill-emerald">exit 0</span></h3>
+              <p>Runs allow-listed build/test commands inside each worker tree (up to 1 bounded self-repair).</p>
+            </div>
+            <div id="st3-int" class="subcard">
+              <h3><span>Integration Merge Check</span><span class="pill pill-slate">≤ 3 repairs</span></h3>
+              <p>Merges candidate diffs in an integration tree and verifies the full suite before QA review.</p>
+            </div>
+            <div id="st3-qa" class="shield-box">
+              <div class="ico-box" style="background:rgba(110,231,183,0.16); border:1px solid rgba(110,231,183,0.44); width:38px; height:38px;">${svgIcon('shield', '#6ee7b7')}</div>
+              <div>
+                <div style="font-size:13.5px; font-weight:700; color:#6ee7b7; margin-bottom:2px;">Sentinel QA Verdict</div>
+                <div style="font-size:11.6px; line-height:1.38; color:#cbd5e1;">Checks hidden specs &amp; diff hygiene. Verified tasks stay untouched during rework.</div>
+              </div>
             </div>
           </div>
         </section>
 
         <!-- STAGE 4 -->
-        <section class="card stage" data-text-card="true">
+        <section id="st-4" class="card stage" data-text-card="true">
           <div class="stage-head">
             <div>
               <div class="stage-num">Stage 04</div>
@@ -819,225 +933,202 @@ function renderRunPipelineHtml(fontsCss) {
             </div>
             <span class="pill pill-emerald">Safe Apply</span>
           </div>
-          <div class="subcard">
-            <h3><span>Ask Every Time (Default)</span><span class="pill pill-slate">Diff Review</span></h3>
-            <p>Inspect every line diff side-by-side in the <strong>Changes</strong> workbench tab and apply selected files manually.</p>
-          </div>
-          <div class="step-arrow">or</div>
-          <div class="subcard" style="border-color: rgba(110, 231, 183, 0.34); background: rgba(12, 46, 36, 0.42);">
-            <h3><span>Auto-Apply / Full Access</span><span class="pill pill-emerald">Atomic Undo</span></h3>
-            <p>Writes QA-approved changes directly inside project boundaries, flagging overlapping file conflicts cleanly with 1-click Undo.</p>
-          </div>
-          <div class="subcard" style="border-color: rgba(148, 163, 184, 0.24);">
-            <h3><span>Telemetry &amp; Audit Log</span><span class="pill pill-slate">CSV / JSON</span></h3>
-            <p>Records per-agent cost attribution, token usage, and clears the transient crash-recovery journal immediately.</p>
+          <div class="stage-body">
+            <div id="st4-ask" class="subcard">
+              <h3><span>Ask Every Time (Default)</span><span class="pill pill-slate">Manual</span></h3>
+              <p>Inspect every line diff inside the <strong>Changes</strong> workbench tab and apply selected files manually.</p>
+            </div>
+            <div id="st4-auto" class="subcard" style="border-color:rgba(110,231,183,0.38); background:rgba(12,44,34,0.42);">
+              <h3><span>Auto-Apply / Full Access</span><span class="pill pill-emerald">1-Click Undo</span></h3>
+              <p>Writes QA-approved diffs inside project boundaries and flags any conflicting file proposals safely.</p>
+            </div>
+            <div id="st4-audit" class="subcard">
+              <h3><span>Cost &amp; Journal Cleanup</span><span class="pill pill-slate">CSV / JSON</span></h3>
+              <p>Logs per-agent cost attribution in Reports and clears the transient crash-recovery journal on exit.</p>
+            </div>
           </div>
         </section>
       </div>
 
-      <div class="card return-rail" data-check-overlap="true">
-        <div class="rail-item" data-text-card="true">
-          <div class="rail-icon" style="background: rgba(196, 181, 253, 0.16); border: 1px solid rgba(196, 181, 253, 0.38);">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"><path d="M12 20V4m0 13C5 17 3 13 3 7c6 0 9 3 9 7m0-3c0-5 3-7 9-7 0 7-3 10-9 10" /></svg>
-          </div>
+      <!-- Bottom Closed Feedback Loop -->
+      <div class="bottom-loop" data-check-overlap="true">
+        <div id="r-reflect" class="card rail-card" data-text-card="true" style="border-color:rgba(196,181,253,0.36); background:linear-gradient(135deg, rgba(34,24,58,0.42), rgba(15,19,28,0.94));">
+          <div class="ico-box" style="background:rgba(196,181,253,0.16); border:1px solid rgba(196,181,253,0.38); width:40px; height:40px;">${svgIcon('memory', '#c4b5fd')}</div>
           <div>
-            <div style="font-size:14.5px; font-weight:700; color:#f8fafc;">Post-Run Reflection Loop <span class="mono" style="color:#c4b5fd; font-size:12px;">→ .agent-hq/memory/lessons.json</span></div>
-            <div style="font-size:12.5px; color:#9eaabf; margin-top:2px;">Distills up to 6 lessons from QA rejections &amp; mentor reviews, deduplicates (Jaccard ≥ 0.6), and ranks agent growth.</div>
+            <div style="font-size:14px; font-weight:700; color:#f8fafc;">Post-Run Reflection Loop <span class="mono" style="color:#c4b5fd; font-size:11.5px;">→ .agent-hq/memory/lessons.json</span></div>
+            <div style="font-size:12px; color:#9eaabf; margin-top:2px;">Distills up to 6 lessons from QA rejections &amp; mentor reviews (Jaccard ≥ 0.6) and updates Growth XP.</div>
           </div>
         </div>
-        <div style="width:1px; height:48px; background:rgba(148,163,184,0.2);"></div>
-        <div class="rail-item" data-text-card="true">
-          <div class="rail-icon" style="background: rgba(252, 211, 77, 0.14); border: 1px solid rgba(252, 211, 77, 0.38);">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l2.5 2.5L16 9" /></svg>
-          </div>
+
+        <div id="r-check" class="card rail-card" data-text-card="true" style="border-color:rgba(252,211,77,0.36); background:linear-gradient(135deg, rgba(46,35,12,0.38), rgba(15,19,28,0.94));">
+          <div class="ico-box" style="background:rgba(252,211,77,0.16); border:1px solid rgba(252,211,77,0.38); width:40px; height:40px;">${svgIcon('vault', '#fcd34d')}</div>
           <div>
-            <div style="font-size:14.5px; font-weight:700; color:#f8fafc;">Save Verified Checkpoint <span class="mono" style="color:#fcd34d; font-size:12px;">→ goals.json &amp; PROGRESS.md</span></div>
-            <div style="font-size:12.5px; color:#9eaabf; margin-top:2px;">Appends touched files, exit code &amp; next handoff note so the next <code>/continue</code> resumes from the verified frontier.</div>
+            <div style="font-size:14px; font-weight:700; color:#f8fafc;">Save Verified Checkpoint <span class="mono" style="color:#fcd34d; font-size:11.5px;">→ goals.json &amp; PROGRESS.md</span></div>
+            <div style="font-size:12px; color:#9eaabf; margin-top:2px;">Records touched files, verification exit status &amp; next handoff note for seamless <code>/continue</code> resume.</div>
           </div>
         </div>
       </div>
     </div>
   </div>
+  <script>
+    ${WIRE_RUNTIME_JS}
+    function alignOffset(srcId, targetId) {
+      const s = document.getElementById(srcId).getBoundingClientRect();
+      const t = document.getElementById(targetId).getBoundingClientRect();
+      const cx = s.left + s.width / 2;
+      return Math.min(0.88, Math.max(0.12, (cx - t.left) / t.width));
+    }
+
+    window.__wireAll = function() {
+      const s3 = document.getElementById('st-3').getBoundingClientRect();
+      const root = document.getElementById('run-svg').getBoundingClientRect();
+      const reworkY = Math.round((s3.top - root.top) - 28);
+
+      wireDiagram('run-svg', [
+        // Stage-to-stage horizontal flow
+        { from: 'st-1', fromSide: 'right', to: 'st-2', toSide: 'left', route: 'straight', color: 'sapphire' },
+        { from: 'st-2', fromSide: 'right', to: 'st-3', toSide: 'left', route: 'straight', color: 'amethyst' },
+        { from: 'st-3', fromSide: 'right', to: 'st-4', toSide: 'left', route: 'straight', color: 'emerald', label: 'PASS' },
+
+        // Dedicated upper rework channel (orthogonal elbows)
+        { from: 'st-3', fromSide: 'top', to: 'st-2', toSide: 'top', route: 'v-bus', busY: reworkY, color: 'rose', dashed: true, label: 'QA Rejected → Targeted Rework (flagged tasks only)', labelSeg: 1 },
+
+        // Bottom closed loop (dead-straight vertical links)
+        { from: 'st-4', fromSide: 'bottom', to: 'r-check', toSide: 'top', toOffset: alignOffset('st-4', 'r-check'), route: 'straight', color: 'emerald' },
+        { from: 'r-check', fromSide: 'left', to: 'r-reflect', toSide: 'right', route: 'straight', color: 'amethyst', label: 'sync' },
+        { from: 'r-reflect', fromSide: 'top', fromOffset: alignOffset('st-1', 'r-reflect'), to: 'st-1', toSide: 'bottom', route: 'straight', color: 'amber', dashed: true },
+
+        // Crisp internal stage flows
+        { from: 'st1-in', fromSide: 'bottom', to: 'st1-dag', toSide: 'top', route: 'straight', color: 'sapphire', dot: false },
+        { from: 'st1-dag', fromSide: 'bottom', to: 'st1-gate', toSide: 'top', route: 'straight', color: 'sapphire', dot: false },
+        { from: 'st2-wt', fromSide: 'bottom', to: 'st2-fail', toSide: 'top', route: 'straight', color: 'amber', dot: false },
+        { from: 'st3-wt', fromSide: 'bottom', to: 'st3-int', toSide: 'top', route: 'straight', color: 'emerald', dot: false },
+        { from: 'st3-int', fromSide: 'bottom', to: 'st3-qa', toSide: 'top', route: 'straight', color: 'emerald', dot: false },
+      ]);
+    };
+  </script>
 </body>
 </html>`;
 }
 
 function renderTaskManagerHtml(fontsCss) {
-  // Top bespoke isometric continuity bridge + vault visual stage (1528 x 330)
-  const vx = 764;
-  const vy = 205;
-  const topSvg = `
-    <!-- Soft Ambient Glows -->
-    <ellipse cx="220" cy="180" rx="180" ry="70" fill="url(#aura-sapphire)" />
-    <ellipse cx="${vx}" cy="${vy - 10}" rx="280" ry="95" fill="url(#aura-emerald)" />
-    <ellipse cx="1308" cy="180" rx="180" ry="70" fill="url(#aura-amber)" />
-
-    <!-- Session Break Chasms (underneath unbroken bridge) -->
-    <g opacity="0.9">
-      <rect x="344" y="132" width="248" height="106" rx="12" fill="rgba(253, 164, 175, 0.06)" stroke="rgba(253, 164, 175, 0.30)" stroke-dasharray="5 5" />
-      <rect x="936" y="132" width="248" height="106" rx="12" fill="rgba(196, 181, 253, 0.06)" stroke="rgba(196, 181, 253, 0.30)" stroke-dasharray="5 5" />
-      <path d="M474 150 L460 174 L476 174 L462 198" fill="none" stroke="#fda4af" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M1066 150 L1052 174 L1068 174 L1054 198" fill="none" stroke="#c4b5fd" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-      <text x="468" y="222" text-anchor="middle" fill="#fecdd3" font-family="BrandMono" font-size="10.8" font-weight="600">App Restart · /clear · Quota Pause</text>
-      <text x="1060" y="222" text-anchor="middle" fill="#ddd6fe" font-family="BrandMono" font-size="10.8" font-weight="600">Model Switch · CLI / MCP Resume</text>
-    </g>
-
-    <!-- Left Session 1 Platform (Isometric) -->
-    ${isoBox(215, 195, -82, -52, 0, 164, 104, 16, { top: 'rgba(24, 38, 68, 0.94)', stroke: '#7db2ff', topEdge: '#bae6fd' })}
-    ${isoBox(215, 195, -52, -32, 16, 104, 64, 12, { top: 'rgba(32, 52, 92, 0.90)', stroke: '#7db2ff' })}
-    <g transform="translate(215, 290)">
-      <rect x="-102" y="-15" width="204" height="30" rx="10" fill="rgba(12, 16, 25, 0.94)" stroke="#7db2ff" stroke-opacity="0.45" />
-      <text x="0" y="4" text-anchor="middle" fill="#f1f5f9" font-family="BrandSans" font-size="13" font-weight="700">Session 1 <tspan fill="#7db2ff" font-family="BrandMono" font-size="11">· Checkpoint #1</tspan></text>
-    </g>
-
-    <!-- Right Session 2 / Resume Platform (Isometric) -->
-    ${isoBox(1313, 195, -82, -52, 0, 164, 104, 16, { top: 'rgba(58, 45, 16, 0.94)', stroke: '#fcd34d', topEdge: '#fde68a' })}
-    ${isoBox(1313, 195, -52, -32, 16, 104, 64, 12, { top: 'rgba(20, 62, 48, 0.92)', stroke: '#6ee7b7' })}
-    <g transform="translate(1313, 290)">
-      <rect x="-112" y="-15" width="224" height="30" rx="10" fill="rgba(12, 16, 25, 0.94)" stroke="#fcd34d" stroke-opacity="0.48" />
-      <text x="0" y="4" text-anchor="middle" fill="#f1f5f9" font-family="BrandSans" font-size="13" font-weight="700">Next Session <tspan fill="#fcd34d" font-family="BrandMono" font-size="11">· /continue</tspan></text>
-    </g>
-
-    <!-- Unbroken Continuity Bridge spanning across both chasms -->
-    <path d="M 290 132 C 440 82, 560 92, ${vx - 88} 122" fill="none" stroke="rgba(125,178,255,0.24)" stroke-width="10" />
-    <path d="M 290 132 C 440 82, 560 92, ${vx - 88} 122" fill="none" stroke="url(#grad-bridge)" stroke-width="3.2" marker-end="url(#arr-emerald)" />
-    <path d="M ${vx + 88} 122 C 970 92, 1090 82, 1236 132" fill="none" stroke="rgba(252,211,77,0.22)" stroke-width="10" />
-    <path d="M ${vx + 88} 122 C 970 92, 1090 82, 1236 132" fill="none" stroke="url(#grad-bridge)" stroke-width="3.2" marker-end="url(#arr-amber)" />
-    <circle cx="435" cy="96" r="5" fill="#7db2ff" filter="url(#glow-sm)" />
-    <circle cx="525" cy="100" r="4" fill="#6ee7b7" filter="url(#glow-sm)" />
-    <circle cx="1010" cy="100" r="4" fill="#6ee7b7" filter="url(#glow-sm)" />
-    <circle cx="1105" cy="96" r="5" fill="#fcd34d" filter="url(#glow-sm)" />
-
-    <!-- Centerpiece 3D Isometric Obsidian-Glass Ledger Vault -->
-    ${isoBox(vx, vy, -96, -68, 0, 192, 136, 18, { top: 'rgba(22, 30, 48, 0.96)', stroke: '#7db2ff', topEdge: '#bae6fd' })}
-    ${isoBox(vx, vy, -70, -48, 22, 140, 96, 13, { top: 'rgba(30, 64, 124, 0.88)', left: 'rgba(18, 38, 76, 0.94)', right: 'rgba(24, 52, 102, 0.94)', stroke: '#7db2ff', topEdge: '#bae6fd' })}
-    ${isoBox(vx, vy, -62, -40, 40, 124, 80, 13, { top: 'rgba(110, 78, 18, 0.90)', left: 'rgba(68, 48, 11, 0.94)', right: 'rgba(90, 64, 15, 0.94)', stroke: '#fcd34d', topEdge: '#fde68a' })}
-    ${isoBox(vx, vy, -46, -28, 58, 92, 56, 14, { top: 'rgba(16, 128, 90, 0.92)', left: 'rgba(9, 76, 54, 0.95)', right: 'rgba(13, 102, 72, 0.95)', stroke: '#6ee7b7', topEdge: '#a7f3d0', glowFilter: 'glow-sm' })}
-
-    <!-- Hovering Emerald Verification Seal Crystal -->
-    <g transform="translate(${vx}, ${vy - 122})" filter="url(#glow-sm)">
-      <path d="M0,-28 L25,-16 L25,5 C25,19 13,29 0,34 C-13,29 -25,19 -25,5 L-25,-16 Z" fill="rgba(16,185,129,0.24)" stroke="#6ee7b7" stroke-width="2.2" />
-      <path d="M-9,3 L-2,10 L11,-6" fill="none" stroke="#a7f3d0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-    </g>
-
-    <g transform="translate(${vx}, 290)">
-      <rect x="-152" y="-16" width="304" height="32" rx="10" fill="rgba(12, 16, 25, 0.96)" stroke="#6ee7b7" stroke-opacity="0.55" />
-      <text x="0" y="4" text-anchor="middle" fill="#f8fafc" font-family="BrandMono" font-size="12" font-weight="700">Durable Vault <tspan fill="#6ee7b7">· .agent-hq/progress/</tspan></text>
-    </g>
-  `;
-
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-  ${BASE_CSS(fontsCss, 1600, 1040)}
-  .art-stage {
-    position: relative;
-    height: 320px;
-    flex-shrink: 0;
-    margin-top: 8px;
+  ${baseCss(fontsCss, 1400, 940)}
+  .top-strip {
+    display: grid;
+    grid-template-columns: 280px 1fr 280px;
+    gap: 32px;
+    align-items: start;
+    margin-bottom: 36px;
   }
-  .arch-wrap {
-    position: relative;
-    flex: 1;
-    margin-top: 10px;
+  .strip-side {
+    padding: 14px 16px;
   }
-  .conn-svg {
-    position: absolute;
-    inset: 0;
-    width: 1528px;
-    height: 550px;
-    pointer-events: none;
-    z-index: 3;
+  .strip-mid {
+    display: grid;
+    grid-template-columns: 1fr 296px 1fr;
+    gap: 18px;
+    align-items: center;
+  }
+  .vault-hero {
+    padding: 13px 16px;
+    border-color: rgba(110, 231, 183, 0.48);
+    background: linear-gradient(135deg, rgba(16, 62, 48, 0.45), rgba(15, 19, 28, 0.96));
+    text-align: center;
+  }
+  .disruption {
+    margin-top: 64px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: rgba(253, 164, 175, 0.08);
+    border: 1px dashed rgba(253, 164, 175, 0.34);
+    text-align: center;
+    font-family: 'BrandMono', monospace;
+    font-size: 10px;
+    color: #fecdd3;
   }
   .cols {
     display: grid;
-    grid-template-columns: 440px 510px 486px;
-    justify-content: space-between;
-    height: 540px;
-    position: relative;
-    z-index: 2;
+    grid-template-columns: 338px 380px 462px;
+    gap: 74px;
+    flex: 1;
+    align-items: stretch;
   }
   .col {
-    padding: 20px 22px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 14px;
   }
   .col-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 10px;
+    padding-bottom: 8px;
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   }
   .col-tag {
     font-family: 'BrandMono', monospace;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
     color: #8695ad;
     text-transform: uppercase;
   }
   .col-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: #f8fafc;
     margin-top: 2px;
   }
-  .item-card {
-    background: rgba(20, 25, 37, 0.90);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 11px;
-    padding: 13px 15px;
+  .col-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
   }
-  .item-card h3 {
-    font-size: 14px;
+  .states-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .state-chip {
+    flex: 1;
+    text-align: center;
+    padding: 7px 6px;
+    border-radius: 8px;
+    font-family: 'BrandMono', monospace;
+    font-size: 11px;
     font-weight: 700;
-    color: #f1f5f9;
-    margin-bottom: 5px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .item-card p {
-    font-size: 12.8px;
-    line-height: 1.44;
-    color: #9eaabf;
-  }
-  .state-flow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 12px 14px;
-    border-radius: 11px;
-    background: rgba(20, 25, 37, 0.92);
-    border: 1px solid rgba(148, 163, 184, 0.18);
-  }
-  .lock-gate {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 16px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.92));
-    border: 1.5px solid rgba(110, 231, 183, 0.48);
+    background: rgba(20, 26, 39, 0.96);
+    border: 1px solid rgba(148, 163, 184, 0.24);
   }
   .two-mini {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  code {
-    font-family: 'BrandMono', monospace;
-    font-size: 11.4px;
-    color: #cbd5e1;
-    background: rgba(148, 163, 184, 0.12);
-    padding: 1px 5px;
-    border-radius: 4px;
+  .gate-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 13px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.94));
+    border: 1.4px solid rgba(110, 231, 183, 0.50);
+  }
+  .outcome-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+    margin-top: 12px;
   }
 </style>
 </head>
@@ -1051,30 +1142,51 @@ function renderTaskManagerHtml(fontsCss) {
           <h1>Durable Multi-Session Progress Ledger (.agent-hq/progress/)</h1>
         </div>
       </div>
-      <div class="header-pill">Survives Restarts · /clear · Failover · CLI</div>
+      <div class="header-pill">Survives Restarts · /clear · Provider Failover · CLI</div>
     </header>
 
-    <div class="art-stage">
-      <svg width="1528" height="320" viewBox="0 0 1528 320" overflow="visible">
-        ${SHARED_DEFS}
-        ${topSvg}
-      </svg>
-    </div>
+    <div class="diagram-area">
+      <svg id="tm-svg" class="connector-layer"></svg>
 
-    <div class="arch-wrap">
-      <svg class="conn-svg" viewBox="0 0 1528 550">
-        ${SHARED_DEFS}
-        <!-- Col 1 -> Col 2 -->
-        <path d="M 440 265 C 460 265, 468 265, 486 265" fill="none" stroke="rgba(125,178,255,0.28)" stroke-width="6" />
-        <path d="M 440 265 C 460 265, 468 265, 486 265" fill="none" stroke="#7db2ff" stroke-width="2.2" marker-end="url(#arr-sapphire)" />
-        <!-- Col 2 -> Col 3 -->
-        <path d="M 996 265 C 1016 265, 1024 265, 1042 265" fill="none" stroke="rgba(110,231,183,0.28)" stroke-width="6" />
-        <path d="M 996 265 C 1016 265, 1024 265, 1042 265" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-      </svg>
+      <!-- Top Continuity Bridge -->
+      <div class="top-strip" data-check-overlap="true">
+        <div id="tm-s1" class="card strip-side" data-text-card="true" style="border-color:rgba(125,178,255,0.42);">
+          <div class="card-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+            <span style="font-size:14px; font-weight:700; color:#f8fafc;">Session 1 · Wave A</span>
+            <span class="pill pill-sapphire">Active</span>
+          </div>
+          <p style="font-size:11.8px; line-height:1.4; color:#9eaabf;">Agent finishes wave &amp; writes verified checkpoint before stopping.</p>
+        </div>
 
+        <div class="strip-mid">
+          <div class="disruption">⚡ App Restart · /clear · Quota Pause</div>
+
+          <div id="tm-vault" class="card vault-hero" data-text-card="true">
+            <div style="display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:5px;">
+              ${svgIcon('shield', '#6ee7b7')}
+              <span style="font-size:14.5px; font-weight:700; color:#f8fafc;">Durable Progress Vault</span>
+            </div>
+            <div style="display:flex; justify-content:center; gap:6px; flex-wrap:wrap;">
+              <span class="pill pill-sapphire">goals.json</span>
+              <span class="pill pill-amber">PROGRESS.md</span>
+            </div>
+          </div>
+
+          <div class="disruption" style="border-color:rgba(196,181,253,0.34); color:#ddd6fe; background:rgba(196,181,253,0.08);">⚡ Model Switch · CLI / MCP</div>
+        </div>
+
+        <div id="tm-s2" class="card strip-side" data-text-card="true" style="border-color:rgba(252,211,77,0.44);">
+          <div class="card-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+            <span style="font-size:14px; font-weight:700; color:#f8fafc;">Next Session</span>
+            <span class="pill pill-amber">/continue</span>
+          </div>
+          <p style="font-size:11.8px; line-height:1.4; color:#9eaabf;">Sovereign resumes straight from the exact verified frontier.</p>
+        </div>
+      </div>
+
+      <!-- Bottom 3 Architecture Columns -->
       <div class="cols" data-check-overlap="true">
-        <!-- COL 1: SYNCED ENTRY POINTS -->
-        <section class="card col" data-text-card="true">
+        <section id="tm-col1" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
               <div class="col-tag">01 · Entry Points</div>
@@ -1082,22 +1194,23 @@ function renderTaskManagerHtml(fontsCss) {
             </div>
             <span class="pill pill-sapphire">3 Surfaces</span>
           </div>
-          <div class="item-card">
-            <h3><span>Tasks → Progress Board</span><span class="pill pill-sapphire">UI</span></h3>
-            <p>Interactive goal checklist, locked architectural decisions, acceptance criteria, manual sign-off, and checkpoint timeline.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>Chat Slash Commands</span><span class="pill pill-amber">Sovereign</span></h3>
-            <p><code>/progress</code> inspects active milestones; <code>/checkpoint &lt;note&gt;</code> snapshots state; <code>/continue</code> resumes straight from frontier.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>Headless CLI &amp; MCP Tools</span><span class="pill pill-amethyst">Automation</span></h3>
-            <p><code>agent-hq run --continue</code> in CI scripts or <code>agent-hq --mcp</code> exposes ledger read/checkpoint tools externally.</p>
+          <div class="col-body">
+            <div class="subcard">
+              <h3><span>Tasks → Progress Board</span><span class="pill pill-sapphire">UI</span></h3>
+              <p>Interactive goal checklist, locked decisions, acceptance criteria, sign-off controls, and checkpoints.</p>
+            </div>
+            <div class="subcard">
+              <h3><span>Chat Slash Commands</span><span class="pill pill-amber">Chat</span></h3>
+              <p><code>/progress</code> inspects milestones; <code>/checkpoint</code> saves state; <code>/continue</code> resumes from frontier.</p>
+            </div>
+            <div class="subcard">
+              <h3><span>Headless CLI &amp; MCP Tools</span><span class="pill pill-amethyst">API</span></h3>
+              <p><code>agent-hq run --continue</code> in CI scripts or <code>--mcp</code> tools sync the exact same disk ledger.</p>
+            </div>
           </div>
         </section>
 
-        <!-- COL 2: DURABLE LEDGER -->
-        <section class="card col" data-text-card="true">
+        <section id="tm-col2" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
               <div class="col-tag">02 · Atomic Store</div>
@@ -1105,266 +1218,206 @@ function renderTaskManagerHtml(fontsCss) {
             </div>
             <span class="pill pill-amber">.agent-hq/progress/</span>
           </div>
-          <div class="item-card" style="border-color: rgba(125, 178, 255, 0.36); background: rgba(20, 32, 56, 0.72);">
-            <h3><span>goals.json · Canonical Ledger</span><span class="pill pill-sapphire">Atomic Write</span></h3>
-            <p>Written via temp-file + rename so crashes never corrupt JSON. Holds goals, decisions, up to <code>200</code> checklist items &amp; <code>100</code> checkpoints.</p>
-          </div>
-          <div style="text-align:center; font-family:'BrandMono', monospace; font-size:11.5px; color:#fcd34d; margin:-4px 0;">↓ auto-renders live on every atomic save</div>
-          <div class="item-card" style="border-color: rgba(252, 211, 77, 0.36); background: rgba(54, 40, 14, 0.35);">
-            <h3><span>PROGRESS.md · Readable Mirror</span><span class="pill pill-amber">Human-First</span></h3>
-            <p>Clean Markdown summary checked straight into repos or read by external editors without parsing JSON.</p>
-          </div>
-          <div class="two-mini">
-            <div class="item-card" style="padding:11px 12px;">
-              <div style="font-size:12.5px; font-weight:700; color:#f1f5f9; margin-bottom:4px;">Git Control</div>
-              <p style="font-size:11.8px;">Commit shared progress or flip <strong>Keep local (.gitignore)</strong> in 1 click.</p>
+          <div class="col-body">
+            <div id="tm-goals" class="subcard" style="border-color:rgba(125,178,255,0.40); background:rgba(20,32,56,0.72);">
+              <h3><span>goals.json · Canonical Ledger</span><span class="pill pill-sapphire">Atomic</span></h3>
+              <p>Temp-file write + rename prevents corruption; stores goals, locked decisions, ≤<code>200</code> items &amp; ≤<code>100</code> checkpoints.</p>
             </div>
-            <div class="item-card" style="padding:11px 12px;">
-              <div style="font-size:12.5px; font-weight:700; color:#f1f5f9; margin-bottom:4px;">run-journal.json</div>
-              <p style="font-size:11.8px;">Crash snapshot; cleared immediately once a live run completes.</p>
+            <div id="tm-md" class="subcard" style="border-color:rgba(252,211,77,0.38); background:rgba(50,36,12,0.36);">
+              <h3><span>PROGRESS.md · Live Mirror</span><span class="pill pill-amber">Markdown</span></h3>
+              <p>Human-readable summary rendered on every atomic save for instant team and PR inspection.</p>
+            </div>
+            <div class="two-mini">
+              <div class="subcard" style="padding:9px 10px;">
+                <h3 style="font-size:12px; margin-bottom:3px;">Git Control</h3>
+                <p style="font-size:11px;">Commit shared goals or enable <strong>Keep local (.gitignore)</strong>.</p>
+              </div>
+              <div class="subcard" style="padding:9px 10px;">
+                <h3 style="font-size:12px; margin-bottom:3px;">run-journal.json</h3>
+                <p style="font-size:11px;">Crash snapshot cleared immediately on run finish.</p>
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- COL 3: VERIFICATION GATE -->
-        <section class="card col" data-text-card="true">
+        <section id="tm-col3" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
               <div class="col-tag">03 · Integrity Gate</div>
-              <div class="col-title">Verification &amp; Handoffs</div>
+              <div class="col-title">Verification &amp; State Flow</div>
             </div>
-            <span class="pill pill-emerald">Zero False Done</span>
+            <span class="pill pill-emerald">Strict Gate</span>
           </div>
-          <div class="state-flow">
-            <span class="pill pill-slate">pending</span>
-            <span style="color:#64748b;">→</span>
-            <span class="pill pill-sapphire">in_progress</span>
-            <span style="color:#64748b;">→</span>
-            <span class="pill pill-amber">completed*</span>
-          </div>
-          <div style="font-size:12px; color:#fde68a; margin-top:-4px; padding:0 4px;">
-            *Live AI runs can propose <code>completed</code>, but <strong>never self-certify <code>verified</code></strong>.
-          </div>
-          <div class="lock-gate">
-            <svg width="42" height="42" viewBox="0 0 42 42" style="flex-shrink:0">
-              <circle cx="21" cy="21" r="19" fill="rgba(16,185,129,0.18)" stroke="#6ee7b7" stroke-width="1.8" />
-              <path d="M13 21l5.5 5.5L29 16" fill="none" stroke="#6ee7b7" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+          <div class="col-body">
             <div>
-              <div style="font-size:14px; font-weight:700; color:#6ee7b7;">Promotion Gate → <code>verified ✓</code></div>
-              <div style="font-size:12.3px; line-height:1.4; color:#cbd5e1; margin-top:2px;">Requires command verification <code>exit == 0</code> in worktree or explicit human manual sign-off.</div>
+              <div class="states-row">
+                <div id="tm-pend" class="state-chip" style="color:#cbd5e1;">pending</div>
+                <div id="tm-prog" class="state-chip" style="color:#a6cbff; border-color:rgba(125,178,255,0.36);">in_progress</div>
+                <div id="tm-comp" class="state-chip" style="color:#fde68a; border-color:rgba(252,211,77,0.36);">completed*</div>
+              </div>
+              <div style="font-size:11px; color:#fde68a; margin-top:7px;">
+                *AI output stops at <code>completed</code> — cannot self-certify <code>verified</code>.
+              </div>
             </div>
-          </div>
-          <div class="item-card">
-            <h3><span>Checkpoint Handoff Payload</span><span class="pill pill-emerald">Resumable</span></h3>
-            <p>Stores <code>touchedFiles</code>, <code>qaVerdict</code>, verification exit code, blockers, and <code>nextHandoff</code> note for Sovereign's next turn.</p>
-          </div>
-          <div class="item-card" style="border-color: rgba(253, 164, 175, 0.34); background: rgba(68, 16, 26, 0.25); padding:10px 14px;">
-            <p style="color:#fecdd3; font-size:12.2px;"><strong style="color:#fda4af;">blocked / failed check:</strong> Stays unverified with diagnostic output ready for Resume.</p>
+
+            <div id="tm-gate" class="gate-card">
+              <div class="ico-box" style="background:rgba(110,231,183,0.18); border:1px solid rgba(110,231,183,0.44); width:36px; height:36px;">${svgIcon('shield', '#6ee7b7')}</div>
+              <div>
+                <div style="font-size:13.5px; font-weight:700; color:#6ee7b7;">Promotion Gate</div>
+                <div style="font-size:11.8px; color:#cbd5e1; margin-top:2px;">Requires command <code>exit == 0</code> in worktree OR human manual sign-off.</div>
+              </div>
+            </div>
+
+            <div class="outcome-grid">
+              <div id="tm-ver" class="subcard" style="border-color:rgba(110,231,183,0.40); background:rgba(12,44,34,0.42);">
+                <h3><span>verified ✓</span><span class="pill pill-emerald">Done</span></h3>
+                <p>Appends Checkpoint: <code>touchedFiles</code>, <code>qaVerdict</code>, exit status &amp; <code>nextHandoff</code>.</p>
+              </div>
+              <div id="tm-blk" class="subcard" style="border-color:rgba(253,164,175,0.40); background:rgba(68,16,26,0.28);">
+                <h3><span style="color:#fda4af;">blocked</span></h3>
+                <p style="color:#fecdd3;">Check failed; kept unverified for Resume.</p>
+              </div>
+            </div>
           </div>
         </section>
       </div>
     </div>
   </div>
+  <script>
+    ${WIRE_RUNTIME_JS}
+    function alignOffset(srcId, targetId) {
+      const s = document.getElementById(srcId).getBoundingClientRect();
+      const t = document.getElementById(targetId).getBoundingClientRect();
+      const cx = s.left + s.width / 2;
+      return Math.min(0.88, Math.max(0.12, (cx - t.left) / t.width));
+    }
+
+    window.__wireAll = function() {
+      wireDiagram('tm-svg', [
+        // Top unbroken Continuity Bridge spanning above both disruptions
+        { from: 'tm-s1', fromSide: 'right', fromOffset: 0.42, to: 'tm-vault', toSide: 'left', toOffset: 0.42, route: 'straight', color: 'sapphire', label: 'saves checkpoint' },
+        { from: 'tm-vault', fromSide: 'right', fromOffset: 0.42, to: 'tm-s2', toSide: 'left', toOffset: 0.42, route: 'straight', color: 'amber', label: 'restores context' },
+
+        // Connect Top Vault directly down into Col 2
+        { from: 'tm-vault', fromSide: 'bottom', to: 'tm-col2', toSide: 'top', route: 'straight', color: 'emerald' },
+
+        // Bottom column flows
+        { from: 'tm-col1', fromSide: 'right', to: 'tm-col2', toSide: 'left', route: 'straight', color: 'sapphire', label: 'sync' },
+        { from: 'tm-col2', fromSide: 'right', to: 'tm-col3', toSide: 'left', route: 'straight', color: 'emerald', label: 'verify' },
+
+        // Inside Col 2
+        { from: 'tm-goals', fromSide: 'bottom', to: 'tm-md', toSide: 'top', route: 'straight', color: 'amber', label: 'auto-sync', dot: false },
+
+        // Inside Col 3 (dead-straight vertical drop lines)
+        { from: 'tm-pend', fromSide: 'right', to: 'tm-prog', toSide: 'left', route: 'straight', color: 'slate', dot: false },
+        { from: 'tm-prog', fromSide: 'right', to: 'tm-comp', toSide: 'left', route: 'straight', color: 'sapphire', dot: false },
+        { from: 'tm-comp', fromSide: 'bottom', to: 'tm-gate', toSide: 'top', toOffset: alignOffset('tm-comp', 'tm-gate'), route: 'straight', color: 'amber', dot: false },
+        { from: 'tm-gate', fromSide: 'bottom', fromOffset: alignOffset('tm-ver', 'tm-gate'), to: 'tm-ver', toSide: 'top', route: 'straight', color: 'emerald', label: 'Pass', dot: false },
+        { from: 'tm-gate', fromSide: 'bottom', fromOffset: alignOffset('tm-blk', 'tm-gate'), to: 'tm-blk', toSide: 'top', route: 'straight', color: 'rose', dashed: true, label: 'Fail', dot: false },
+      ]);
+    };
+  </script>
 </body>
 </html>`;
 }
 
 function renderMemoryHtml(fontsCss) {
-  // Top bespoke isometric Memory Prism + Dual Refraction visual stage (1528 x 330)
-  const px = 764;
-  const py = 195;
-  const topSvg = `
-    <ellipse cx="260" cy="165" rx="200" ry="80" fill="url(#aura-sapphire)" />
-    <ellipse cx="${px}" cy="${py - 18}" rx="230" ry="105" fill="url(#aura-amethyst)" />
-    <ellipse cx="1290" cy="155" rx="210" ry="90" fill="url(#aura-emerald)" />
-
-    <!-- Left: 4 Incoming Knowledge Streams converging cleanly from pill edges into Prism -->
-    <g>
-      <path d="M 300 66 C 410 66, 510 124, ${px - 68} 138" fill="none" stroke="rgba(252,211,77,0.22)" stroke-width="7" />
-      <path d="M 300 66 C 410 66, 510 124, ${px - 68} 138" fill="none" stroke="#fcd34d" stroke-width="2.2" marker-end="url(#arr-amber)" />
-
-      <path d="M 300 120 C 420 120, 505 140, ${px - 70} 148" fill="none" stroke="rgba(196,181,253,0.22)" stroke-width="7" />
-      <path d="M 300 120 C 420 120, 505 140, ${px - 70} 148" fill="none" stroke="#c4b5fd" stroke-width="2.2" marker-end="url(#arr-amethyst)" />
-
-      <path d="M 300 176 C 420 176, 505 162, ${px - 70} 158" fill="none" stroke="rgba(110,231,183,0.22)" stroke-width="7" />
-      <path d="M 300 176 C 420 176, 505 162, ${px - 70} 158" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-
-      <path d="M 300 232 C 410 232, 510 182, ${px - 68} 168" fill="none" stroke="rgba(125,178,255,0.22)" stroke-width="7" />
-      <path d="M 300 232 C 410 232, 510 182, ${px - 68} 168" fill="none" stroke="#7db2ff" stroke-width="2.2" marker-end="url(#arr-sapphire)" />
-
-      <!-- Source Nodes -->
-      <circle cx="88" cy="66" r="6" fill="#fcd34d" filter="url(#glow-sm)" />
-      <circle cx="88" cy="120" r="6" fill="#c4b5fd" filter="url(#glow-sm)" />
-      <circle cx="88" cy="176" r="6" fill="#6ee7b7" filter="url(#glow-sm)" />
-      <circle cx="88" cy="232" r="6" fill="#7db2ff" filter="url(#glow-sm)" />
-
-      <rect x="108" y="52" width="192" height="28" rx="9" fill="rgba(12,16,25,0.95)" stroke="#fcd34d" stroke-opacity="0.45" />
-      <text x="204" y="70" text-anchor="middle" fill="#fde68a" font-family="BrandMono" font-size="11.2" font-weight="600">/remember Direct Teach</text>
-
-      <rect x="108" y="106" width="192" height="28" rx="9" fill="rgba(12,16,25,0.95)" stroke="#c4b5fd" stroke-opacity="0.45" />
-      <text x="204" y="124" text-anchor="middle" fill="#ddd6fe" font-family="BrandMono" font-size="11.2" font-weight="600">N+1 Mentor Feedback</text>
-
-      <rect x="108" y="162" width="192" height="28" rx="9" fill="rgba(12,16,25,0.95)" stroke="#6ee7b7" stroke-opacity="0.45" />
-      <text x="204" y="180" text-anchor="middle" fill="#a7f3d0" font-family="BrandMono" font-size="11.2" font-weight="600">QA &amp; Test Failures</text>
-
-      <rect x="108" y="218" width="192" height="28" rx="9" fill="rgba(12,16,25,0.95)" stroke="#7db2ff" stroke-opacity="0.45" />
-      <text x="204" y="236" text-anchor="middle" fill="#bae6fd" font-family="BrandMono" font-size="11.2" font-weight="600">Post-Run Reflection</text>
-    </g>
-
-    <!-- Centerpiece: Obsidian Vault Pedestal + Hovering Faceted Memory Prism -->
-    ${isoBox(px, py + 32, -78, -56, 0, 156, 112, 16, { top: 'rgba(28, 22, 52, 0.96)', stroke: '#c4b5fd', topEdge: '#ddd6fe' })}
-    ${isoBox(px, py + 32, -52, -36, 16, 104, 72, 10, { top: 'rgba(38, 30, 74, 0.92)', stroke: '#c4b5fd' })}
-    <ellipse cx="${px}" cy="${py - 44}" rx="86" ry="26" fill="none" stroke="rgba(252,211,77,0.45)" stroke-width="1.3" stroke-dasharray="5 5" />
-    <g transform="translate(${px}, ${py - 44})" filter="url(#glow-sm)">
-      <polygon points="0,-64 56,-12 0,42 -56,-12" fill="rgba(196,181,253,0.18)" stroke="#e9d5ff" stroke-width="2" />
-      <polygon points="0,-64 56,-12 0,-4" fill="rgba(125,178,255,0.42)" stroke="#bae6fd" stroke-width="1.2" />
-      <polygon points="0,-64 -56,-12 0,-4" fill="rgba(196,181,253,0.36)" stroke="#e9d5ff" stroke-width="1.2" />
-      <polygon points="0,-4 56,-12 0,42" fill="rgba(110,231,183,0.30)" stroke="#6ee7b7" stroke-width="1.2" />
-      <polygon points="0,-4 -56,-12 0,42" fill="rgba(139,92,246,0.38)" stroke="#c4b5fd" stroke-width="1.2" />
-      <line x1="-56" y1="-12" x2="56" y2="-12" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" />
-      <circle cx="0" cy="-12" r="7" fill="#ffffff" fill-opacity="0.85" filter="url(#glow-sm)" />
-    </g>
-    <g transform="translate(${px}, 292)">
-      <rect x="-152" y="-15" width="304" height="30" rx="10" fill="rgba(12,16,25,0.96)" stroke="#c4b5fd" stroke-opacity="0.55" />
-      <text x="0" y="4" text-anchor="middle" fill="#f8fafc" font-family="BrandMono" font-size="11.5" font-weight="700">Memory Vault <tspan fill="#c4b5fd">· .agent-hq/memory/</tspan></text>
-    </g>
-
-    <!-- Right: Dual Refraction Beams -> RRF Fusion Lens -> Growth Mastery Stars -->
-    <g>
-      <!-- Pinned Top Gold Beam -->
-      <path d="M ${px + 64} 124 C 950 86, 1080 78, 1208 118" fill="none" stroke="#fcd34d" stroke-width="2.2" marker-end="url(#arr-amber)" />
-      <!-- BM25 Structured Keyword Beam -->
-      <path d="M ${px + 66} 148 C 960 148, 1080 148, 1204 148" fill="none" stroke="#7db2ff" stroke-width="2.4" stroke-dasharray="7 4" marker-end="url(#arr-sapphire)" />
-      <!-- Ollama Semantic Sine Wave -->
-      <path d="M ${px + 64} 174 C 910 218, 990 198, 1060 220 C 1120 238, 1170 200, 1208 178" fill="none" stroke="#c4b5fd" stroke-width="2.4" marker-end="url(#arr-amethyst)" />
-
-      <rect x="920" y="72" width="144" height="24" rx="8" fill="rgba(12,16,25,0.95)" stroke="#fcd34d" stroke-opacity="0.45" />
-      <text x="992" y="88" text-anchor="middle" fill="#fde68a" font-family="BrandMono" font-size="10.8" font-weight="600">Pinned First ★</text>
-
-      <rect x="920" y="135" width="144" height="24" rx="8" fill="rgba(12,16,25,0.95)" stroke="#7db2ff" stroke-opacity="0.45" />
-      <text x="992" y="151" text-anchor="middle" fill="#bae6fd" font-family="BrandMono" font-size="10.8" font-weight="600">BM25 Keyword</text>
-
-      <rect x="902" y="214" width="180" height="24" rx="8" fill="rgba(12,16,25,0.95)" stroke="#c4b5fd" stroke-opacity="0.45" />
-      <text x="992" y="230" text-anchor="middle" fill="#ddd6fe" font-family="BrandMono" font-size="10.8" font-weight="600">Ollama Semantic Cosine</text>
-
-      <!-- RRF Fusion Diamond -->
-      <g transform="translate(1248, 148)" filter="url(#glow-sm)">
-        <polygon points="0,-34 34,0 0,34 -34,0" fill="rgba(16,185,129,0.22)" stroke="#6ee7b7" stroke-width="2" />
-        <text x="0" y="-2" text-anchor="middle" fill="#6ee7b7" font-family="BrandMono" font-size="11.5" font-weight="700">RRF</text>
-        <text x="0" y="13" text-anchor="middle" fill="#a7f3d0" font-family="BrandMono" font-size="9.5">k=60</text>
-      </g>
-
-      <!-- Ascending 5-Level Growth Mastery Constellation -->
-      <path d="M 1284 148 L 1326 148" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-      <g transform="translate(1332, 64)">
-        <rect x="0" y="0" width="164" height="176" rx="12" fill="rgba(15, 22, 36, 0.90)" stroke="rgba(110, 231, 183, 0.34)" />
-        <text x="82" y="24" text-anchor="middle" fill="#6ee7b7" font-family="BrandMono" font-size="11" font-weight="700">GROWTH MASTERY</text>
-        <polyline points="24,144 52,122 80,100 108,76 138,50" fill="none" stroke="#6ee7b7" stroke-width="2.2" />
-        <circle cx="24" cy="144" r="4.5" fill="#94a3b8" />
-        <circle cx="52" cy="122" r="4.5" fill="#7db2ff" />
-        <circle cx="80" cy="100" r="5" fill="#c4b5fd" />
-        <circle cx="108" cy="76" r="5.5" fill="#fcd34d" />
-        <circle cx="138" cy="50" r="7" fill="#6ee7b7" filter="url(#glow-sm)" />
-        <text x="20" y="162" fill="#94a3b8" font-family="BrandMono" font-size="9.5">Newcomer</text>
-        <text x="144" y="40" text-anchor="end" fill="#a7f3d0" font-family="BrandMono" font-size="10.5" font-weight="700">Expert ★</text>
-      </g>
-    </g>
-  `;
-
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-  ${BASE_CSS(fontsCss, 1600, 1060)}
-  .art-stage {
-    position: relative;
-    height: 318px;
-    flex-shrink: 0;
-    margin-top: 8px;
+  ${baseCss(fontsCss, 1400, 940)}
+  .top-flow {
+    display: grid;
+    grid-template-columns: 230px 236px 218px 136px 218px;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 34px;
+    padding: 0 6px;
   }
-  .arch-wrap {
-    position: relative;
-    flex: 1;
-    margin-top: 10px;
+  .stack-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  .conn-svg {
-    position: absolute;
-    inset: 0;
-    width: 1528px;
-    height: 572px;
-    pointer-events: none;
-    z-index: 3;
+  .chip-node {
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: rgba(20, 26, 39, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'BrandMono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: #e2e8f0;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+  .mid-vault {
+    padding: 15px 16px;
+    border-color: rgba(196, 181, 253, 0.48);
+    background: linear-gradient(135deg, rgba(38, 26, 68, 0.56), rgba(15, 19, 28, 0.96));
+    text-align: center;
+  }
+  .rrf-box {
+    padding: 14px 12px;
+    border-color: rgba(110, 231, 183, 0.48);
+    background: linear-gradient(135deg, rgba(16, 62, 48, 0.46), rgba(15, 19, 28, 0.96));
+    text-align: center;
+  }
+  .growth-box {
+    padding: 14px 15px;
+    border-color: rgba(110, 231, 183, 0.40);
+    background: linear-gradient(135deg, rgba(14, 34, 38, 0.58), rgba(15, 19, 28, 0.96));
   }
   .cols {
     display: grid;
-    grid-template-columns: 452px 490px 494px;
-    justify-content: space-between;
-    height: 562px;
-    position: relative;
-    z-index: 2;
+    grid-template-columns: 348px 418px 414px;
+    gap: 74px;
+    flex: 1;
+    align-items: stretch;
   }
   .col {
-    padding: 20px 22px;
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
-    gap: 11px;
+    justify-content: space-between;
+    gap: 14px;
   }
   .col-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 10px;
+    padding-bottom: 8px;
     border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   }
   .col-tag {
     font-family: 'BrandMono', monospace;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
     color: #8695ad;
     text-transform: uppercase;
   }
   .col-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: #f8fafc;
     margin-top: 2px;
   }
-  .item-card {
-    background: rgba(20, 25, 37, 0.90);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 11px;
-    padding: 12px 14px;
-  }
-  .item-card h3 {
-    font-size: 13.8px;
-    font-weight: 700;
-    color: #f1f5f9;
-    margin-bottom: 4px;
+  .col-body {
+    flex: 1;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     justify-content: space-between;
-    gap: 8px;
-  }
-  .item-card p {
-    font-size: 12.5px;
-    line-height: 1.42;
-    color: #9eaabf;
+    gap: 12px;
   }
   .two-mini {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
-  }
-  code {
-    font-family: 'BrandMono', monospace;
-    font-size: 11.3px;
-    color: #cbd5e1;
-    background: rgba(148, 163, 184, 0.12);
-    padding: 1px 5px;
-    border-radius: 4px;
   }
 </style>
 </head>
@@ -1378,30 +1431,57 @@ function renderMemoryHtml(fontsCss) {
           <h1>Hybrid Project Memory Architecture (.agent-hq/memory/)</h1>
         </div>
       </div>
-      <div class="header-pill">100% Local JSON · Optional Ollama Embeddings · Write-Protected</div>
+      <div class="header-pill">100% Local JSON · Optional Ollama Embeddings · Agent Write-Protected</div>
     </header>
 
-    <div class="art-stage">
-      <svg width="1528" height="318" viewBox="0 0 1528 318" overflow="visible">
-        ${SHARED_DEFS}
-        ${topSvg}
-      </svg>
-    </div>
+    <div class="diagram-area">
+      <svg id="mem-svg" class="connector-layer"></svg>
 
-    <div class="arch-wrap">
-      <svg class="conn-svg" viewBox="0 0 1528 572">
-        ${SHARED_DEFS}
-        <!-- Col 1 -> Col 2 -->
-        <path d="M 452 275 C 472 275, 480 275, 498 275" fill="none" stroke="rgba(196,181,253,0.28)" stroke-width="6" />
-        <path d="M 452 275 C 472 275, 480 275, 498 275" fill="none" stroke="#c4b5fd" stroke-width="2.2" marker-end="url(#arr-amethyst)" />
-        <!-- Col 2 -> Col 3 -->
-        <path d="M 988 275 C 1008 275, 1016 275, 1034 275" fill="none" stroke="rgba(110,231,183,0.28)" stroke-width="6" />
-        <path d="M 988 275 C 1008 275, 1016 275, 1034 275" fill="none" stroke="#6ee7b7" stroke-width="2.2" marker-end="url(#arr-emerald)" />
-      </svg>
+      <!-- Top Signal Flow Strip -->
+      <div class="top-flow" data-check-overlap="true">
+        <div class="stack-col">
+          <div id="ms-1" class="chip-node" data-text-card="true" style="border-color:rgba(252,211,77,0.34);"><span class="dot" style="background:#fcd34d;"></span>/remember Direct Teach</div>
+          <div id="ms-2" class="chip-node" data-text-card="true" style="border-color:rgba(196,181,253,0.34);"><span class="dot" style="background:#c4b5fd;"></span>N+1 Mentor Feedback</div>
+          <div id="ms-3" class="chip-node" data-text-card="true" style="border-color:rgba(110,231,183,0.34);"><span class="dot" style="background:#6ee7b7;"></span>QA &amp; Verify Failures</div>
+          <div id="ms-4" class="chip-node" data-text-card="true" style="border-color:rgba(125,178,255,0.34);"><span class="dot" style="background:#7db2ff;"></span>Post-Run Reflection</div>
+        </div>
 
+        <div id="ms-vault" class="card mid-vault" data-text-card="true">
+          <div style="display:flex; justify-content:center; margin-bottom:6px;">
+            <div class="ico-box" style="background:rgba(196,181,253,0.18); border:1px solid rgba(196,181,253,0.44); width:36px; height:36px;">${svgIcon('memory', '#ddd6fe')}</div>
+          </div>
+          <div style="font-size:14.5px; font-weight:700; color:#f8fafc;">Dedup &amp; Local Vault</div>
+          <div style="font-size:11.5px; color:#ddd6fe; margin-top:3px;">Jaccard ≥ 0.6 · max <code>2,000</code></div>
+          <div style="margin-top:7px;"><span class="pill pill-amethyst">.agent-hq/memory/</span></div>
+        </div>
+
+        <div class="stack-col">
+          <div id="mr-1" class="chip-node" data-text-card="true" style="border-color:rgba(252,211,77,0.34);"><span class="dot" style="background:#fcd34d;"></span>Pinned First ★</div>
+          <div id="mr-2" class="chip-node" data-text-card="true" style="border-color:rgba(125,178,255,0.34);"><span class="dot" style="background:#7db2ff;"></span>BM25 Keyword Match</div>
+          <div id="mr-3" class="chip-node" data-text-card="true" style="border-color:rgba(196,181,253,0.34);"><span class="dot" style="background:#c4b5fd;"></span>Ollama Semantic Cosine</div>
+        </div>
+
+        <div id="ms-rrf" class="card rrf-box" data-text-card="true">
+          <div style="font-family:'BrandMono', monospace; font-size:16px; font-weight:700; color:#6ee7b7;">RRF</div>
+          <div style="font-family:'BrandMono', monospace; font-size:11px; color:#a7f3d0; margin-top:2px;">k = 60</div>
+          <div style="font-size:10.5px; color:#9eaabf; margin-top:4px;">Rank Fusion + Token Cap</div>
+        </div>
+
+        <div id="ms-growth" class="card growth-box" data-text-card="true">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+            <span style="font-size:13.5px; font-weight:700; color:#6ee7b7;">Growth Mastery</span>
+            <span class="pill pill-emerald">Expert ★</span>
+          </div>
+          <div style="font-family:'BrandMono', monospace; font-size:10.5px; color:#cbd5e1; line-height:1.55;">
+            Newcomer → Learning → Practiced → Skilled → Expert
+          </div>
+          <div style="font-size:11px; color:#9eaabf; margin-top:4px;">Focus tags + 8-week XP chart</div>
+        </div>
+      </div>
+
+      <!-- Bottom 3 Architecture Columns -->
       <div class="cols" data-check-overlap="true">
-        <!-- COL 1: WRITE PATH -->
-        <section class="card col" data-text-card="true">
+        <section id="mc-1" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
               <div class="col-tag">01 · Write Path</div>
@@ -1409,92 +1489,129 @@ function renderMemoryHtml(fontsCss) {
             </div>
             <span class="pill pill-amber">Capture</span>
           </div>
-          <div class="item-card">
-            <h3><span>1. Direct Human Teaching</span><span class="pill pill-amber">/remember</span></h3>
-            <p>Team-wide <code>/remember Rule</code>, agent-scoped <code>/remember @Agent Rule</code>, or Teach form inside Agent Memory.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>2. N+1 Mentor Revisions</span><span class="pill pill-amethyst">Mentor</span></h3>
-            <p>Senior review guidance requested for junior specialists is automatically distilled into scoped project rules.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>3. Sentinel QA &amp; Verify Failures</span><span class="pill pill-emerald">Evidence</span></h3>
-            <p>Spec mismatches and test regressions feed concrete guardrail lessons so mistakes are not repeated.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>4. Post-Run Sovereign Reflection</span><span class="pill pill-sapphire">≤ 6 Lessons</span></h3>
-            <p>Respects learning mode (<strong>Every run</strong>, <strong>Only from feedback</strong>, or <strong>Off</strong>) at mission close.</p>
+          <div class="col-body">
+            <div class="subcard">
+              <h3><span>Direct Human Teaching</span><span class="pill pill-amber">/remember</span></h3>
+              <p>Team-wide rules or per-agent <code>/remember @Agent Rule</code> plus the Agent Memory Teach form.</p>
+            </div>
+            <div class="subcard">
+              <h3><span>N+1 Mentor Revisions</span><span class="pill pill-amethyst">Mentor</span></h3>
+              <p>Senior guidance requested during junior review turns automatically writes scoped project lessons.</p>
+            </div>
+            <div class="subcard">
+              <h3><span>Sentinel QA &amp; Reflections</span><span class="pill pill-sapphire">≤ 6 / run</span></h3>
+              <p>Rejections, verify failures, and post-run reflections distill reusable rules by learning mode.</p>
+            </div>
           </div>
         </section>
 
-        <!-- COL 2: DEDUP & LOCAL VAULT -->
-        <section class="card col" data-text-card="true">
+        <section id="mc-2" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
-              <div class="col-tag">02 · Deduplicate &amp; Store</div>
-              <div class="col-title">Jaccard Filter &amp; Local Vault</div>
+              <div class="col-tag">02 · Deduplicate &amp; Vault</div>
+              <div class="col-title">Jaccard Filter &amp; Disk Store</div>
             </div>
             <span class="pill pill-amethyst">.agent-hq/memory/</span>
           </div>
-          <div class="item-card" style="border-color: rgba(196, 181, 253, 0.36); background: rgba(34, 24, 58, 0.45);">
-            <h3><span>Similarity Check · Jaccard ≥ 0.6</span><span class="pill pill-amethyst">No Bloat</span></h3>
-            <p>Matches reinforce existing lessons (increment counter + timestamp) instead of duplicating noise.</p>
-          </div>
-          <div class="two-mini">
-            <div class="item-card" style="padding:10px 12px; border-color: rgba(110,231,183,0.3);">
-              <div style="font-size:12.5px; font-weight:700; color:#6ee7b7; margin-bottom:3px;">Match → Reinforce</div>
-              <p style="font-size:11.6px;"><code>reinforced + 1</code> &amp; promotes lesson weight smoothly.</p>
+          <div class="col-body">
+            <div id="m-jac" class="subcard" style="border-color:rgba(196,181,253,0.40); background:rgba(34,24,58,0.45);">
+              <h3><span>Jaccard Similarity ≥ 0.6</span><span class="pill pill-amethyst">Filter</span></h3>
+              <p>Prevents near-duplicate bloat: matches reinforce count; novel items insert safely.</p>
             </div>
-            <div class="item-card" style="padding:10px 12px; border-color: rgba(125,178,255,0.3);">
-              <div style="font-size:12.5px; font-weight:700; color:#a6cbff; margin-bottom:3px;">Novel → Insert</div>
-              <p style="font-size:11.6px;">Sanitized entry, max <code>2,000</code>, protected from agent writes.</p>
+            <div class="two-mini">
+              <div id="m-reinf" class="subcard" style="padding:9px 10px; border-color:rgba(110,231,183,0.34);">
+                <h3 style="font-size:12px; color:#6ee7b7; margin-bottom:2px;">Match → Reinforce</h3>
+                <p style="font-size:11px;">Increments counter &amp; updates timestamp.</p>
+              </div>
+              <div id="m-ins" class="subcard" style="padding:9px 10px; border-color:rgba(125,178,255,0.34);">
+                <h3 style="font-size:12px; color:#a6cbff; margin-bottom:2px;">Novel → Insert</h3>
+                <p style="font-size:11px;">Sanitized entry; write-protected from agents.</p>
+              </div>
             </div>
-          </div>
-          <div class="item-card">
-            <h3><span>lessons.json · Git-Friendly Source</span><span class="pill pill-sapphire">Committed</span></h3>
-            <p>Plain JSON inside the repo (or clean-installed via Modular Packs with full provenance tracking).</p>
-          </div>
-          <div class="item-card">
-            <h3><span>embeddings.json · Vector Cache</span><span class="pill pill-slate">.gitignore</span></h3>
-            <p>Optional local vector index generated in batches of <code>32</code>; excluded from Git commits automatically.</p>
+            <div id="m-json" class="subcard">
+              <h3><span>lessons.json · Git-Friendly</span><span class="pill pill-sapphire">Atomic</span></h3>
+              <p>Plain JSON rules + Modular Pack provenance alongside optional <code>.gitignore</code>d <code>embeddings.json</code> (batched 32).</p>
+            </div>
           </div>
         </section>
 
-        <!-- COL 3: HYBRID RECALL & GROWTH -->
-        <section class="card col" data-text-card="true">
+        <section id="mc-3" class="card col" data-text-card="true">
           <div class="col-head">
             <div>
               <div class="col-tag">03 · Read Path</div>
-              <div class="col-title">Hybrid Recall &amp; Growth</div>
+              <div class="col-title">Hybrid Recall &amp; Prompting</div>
             </div>
-            <span class="pill pill-emerald">RRF + Mastery</span>
+            <span class="pill pill-emerald">RRF + Usage</span>
           </div>
-          <div class="item-card">
-            <h3><span>1. Pinned Lessons First</span><span class="pill pill-amber">Priority</span></h3>
-            <p>Team and per-agent pinned rules always inject at the top of Sovereign and worker prompts.</p>
-          </div>
-          <div class="two-mini">
-            <div class="item-card" style="padding:10px 12px;">
-              <div style="font-size:12.5px; font-weight:700; color:#bae6fd; margin-bottom:3px;">2. BM25 Keyword</div>
-              <p style="font-size:11.6px;">Always-on stemmed lexical matching across lessons.</p>
+          <div class="col-body">
+            <div id="m-rec" class="subcard">
+              <h3><span>Pinned + BM25 + Ollama Cosine</span><span class="pill pill-sapphire">3 Signals</span></h3>
+              <p>Pinned lessons lead; BM25 stemmed keywords + <code>nomic-embed-text</code> cosine (with <code>standsOut</code> filter) score candidates.</p>
             </div>
-            <div class="item-card" style="padding:10px 12px;">
-              <div style="font-size:12.5px; font-weight:700; color:#ddd6fe; margin-bottom:3px;">3. Ollama Semantic</div>
-              <p style="font-size:11.6px;"><code>nomic-embed-text</code> cosine + <code>standsOut</code> filter.</p>
+            <div id="m-fus" class="subcard" style="border-color:rgba(110,231,183,0.42); background:rgba(12,44,34,0.44);">
+              <h3><span>Reciprocal Rank Fusion + Budget</span><span class="pill pill-emerald">RRF (k=60)</span></h3>
+              <p>Merges keyword and semantic rankings inside a strict prompt token budget and tracks lesson uses.</p>
             </div>
-          </div>
-          <div class="item-card" style="border-color: rgba(110, 231, 183, 0.42); background: rgba(12, 46, 36, 0.44);">
-            <h3><span>Reciprocal Rank Fusion (RRF, k=60)</span><span class="pill pill-emerald">Prompt Budget</span></h3>
-            <p>Blends keyword + semantic rankings within a strict prompt budget and increments usage counters.</p>
-          </div>
-          <div class="item-card">
-            <h3><span>Insights → Growth Mastery</span><span class="pill pill-emerald">Newcomer → Expert</span></h3>
-            <p>Tracks XP across 8 weeks from lessons, reinforcements, prompt uses, pins, completed tasks &amp; focus tags.</p>
+            <div id="m-grw" class="subcard">
+              <h3><span>Insights → Growth Telemetry</span><span class="pill pill-emerald">XP Track</span></h3>
+              <p>Aggregates lesson confirmations, prompt uses, pins, and tasks into focus tags and level progression.</p>
+            </div>
           </div>
         </section>
       </div>
     </div>
   </div>
+  <script>
+    ${WIRE_RUNTIME_JS}
+    window.__wireAll = function() {
+      const srcRight = document.getElementById('ms-1').getBoundingClientRect().right;
+      const vRect = document.getElementById('ms-vault').getBoundingClientRect();
+      const rRect = document.getElementById('mr-1').getBoundingClientRect();
+      const rrfRect = document.getElementById('ms-rrf').getBoundingClientRect();
+      const root = document.getElementById('mem-svg').getBoundingClientRect();
+
+      const busX1 = Math.round(((srcRight - root.left) + (vRect.left - root.left)) / 2);
+      const busX2 = Math.round(((vRect.right - root.left) + (rRect.left - root.left)) / 2);
+      const busX3 = Math.round(((rRect.right - root.left) + (rrfRect.left - root.left)) / 2);
+
+      wireDiagram('mem-svg', [
+        // Left 4 sources -> Vault collector bus
+        { from: 'ms-1', fromSide: 'right', to: 'ms-vault', toSide: 'left', toOffset: 0.25, route: 'h-bus', busX: busX1, color: 'amber' },
+        { from: 'ms-2', fromSide: 'right', to: 'ms-vault', toSide: 'left', toOffset: 0.42, route: 'h-bus', busX: busX1, color: 'amethyst' },
+        { from: 'ms-3', fromSide: 'right', to: 'ms-vault', toSide: 'left', toOffset: 0.58, route: 'h-bus', busX: busX1, color: 'emerald' },
+        { from: 'ms-4', fromSide: 'right', to: 'ms-vault', toSide: 'left', toOffset: 0.75, route: 'h-bus', busX: busX1, color: 'sapphire' },
+
+        // Vault -> 3 Recall lanes splitter bus
+        { from: 'ms-vault', fromSide: 'right', fromOffset: 0.30, to: 'mr-1', toSide: 'left', route: 'h-bus', busX: busX2, color: 'amber' },
+        { from: 'ms-vault', fromSide: 'right', fromOffset: 0.50, to: 'mr-2', toSide: 'left', route: 'straight', color: 'sapphire' },
+        { from: 'ms-vault', fromSide: 'right', fromOffset: 0.70, to: 'mr-3', toSide: 'left', route: 'h-bus', busX: busX2, color: 'amethyst' },
+
+        // 3 Recall lanes -> RRF collector bus
+        { from: 'mr-1', fromSide: 'right', to: 'ms-rrf', toSide: 'left', toOffset: 0.28, route: 'h-bus', busX: busX3, color: 'amber' },
+        { from: 'mr-2', fromSide: 'right', to: 'ms-rrf', toSide: 'left', toOffset: 0.50, route: 'straight', color: 'sapphire' },
+        { from: 'mr-3', fromSide: 'right', to: 'ms-rrf', toSide: 'left', toOffset: 0.72, route: 'h-bus', busX: busX3, color: 'amethyst' },
+
+        // RRF -> Growth Mastery
+        { from: 'ms-rrf', fromSide: 'right', to: 'ms-growth', toSide: 'left', route: 'straight', color: 'emerald' },
+
+        // Link top Vault cleanly straight down into Col 2 (zero horizontal jog)
+        { from: 'ms-vault', fromSide: 'bottom', fromOffset: 0.74, to: 'mc-2', toSide: 'top', route: 'straight', color: 'amethyst' },
+
+        // Bottom 3 columns
+        { from: 'mc-1', fromSide: 'right', to: 'mc-2', toSide: 'left', route: 'straight', color: 'amethyst', label: 'dedup' },
+        { from: 'mc-2', fromSide: 'right', to: 'mc-3', toSide: 'left', route: 'straight', color: 'emerald', label: 'recall' },
+
+        // Inside Col 2 & Col 3
+        { from: 'm-jac', fromSide: 'bottom', fromOffset: 0.25, to: 'm-reinf', toSide: 'top', route: 'straight', color: 'emerald', dot: false },
+        { from: 'm-jac', fromSide: 'bottom', fromOffset: 0.75, to: 'm-ins', toSide: 'top', route: 'straight', color: 'sapphire', dot: false },
+        { from: 'm-reinf', fromSide: 'bottom', to: 'm-json', toSide: 'top', toOffset: 0.25, route: 'straight', color: 'emerald', dot: false },
+        { from: 'm-ins', fromSide: 'bottom', to: 'm-json', toSide: 'top', toOffset: 0.75, route: 'straight', color: 'sapphire', dot: false },
+
+        { from: 'm-rec', fromSide: 'bottom', to: 'm-fus', toSide: 'top', route: 'straight', color: 'emerald', dot: false },
+        { from: 'm-fus', fromSide: 'bottom', to: 'm-grw', toSide: 'top', route: 'straight', color: 'emerald', dot: false },
+      ]);
+    };
+  </script>
 </body>
 </html>`;
 }
@@ -1511,10 +1628,10 @@ async function auditLayout(page, name, width, height) {
     const textCards = [...document.querySelectorAll('[data-text-card="true"]')];
     for (const el of textCards) {
       if (el.scrollHeight > el.clientHeight + 2) {
-        issues.push(`Text card clipped vertically (${el.innerText.slice(0, 40)}...): scrollH=${el.scrollHeight}, clientH=${el.clientHeight}`);
+        issues.push(`Card clipped vertically ("${el.innerText.slice(0, 35)}..."): scrollH=${el.scrollHeight}, clientH=${el.clientHeight}`);
       }
       if (el.scrollWidth > el.clientWidth + 2) {
-        issues.push(`Text card clipped horizontally (${el.innerText.slice(0, 40)}...): scrollW=${el.scrollWidth}, clientW=${el.clientWidth}`);
+        issues.push(`Card clipped horizontally ("${el.innerText.slice(0, 35)}..."): scrollW=${el.scrollWidth}, clientW=${el.clientWidth}`);
       }
     }
     const groups = [...document.querySelectorAll('[data-check-overlap="true"]')];
@@ -1527,13 +1644,54 @@ async function auditLayout(page, name, width, height) {
         for (let j = i + 1; j < boxes.length; j += 1) {
           const a = boxes[i].rect;
           const b = boxes[j].rect;
-          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-          if (overlapX > 1 && overlapY > 1) {
+          const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (ox > 1 && oy > 1) {
             issues.push(`Sibling overlap between "${boxes[i].text}" and "${boxes[j].text}"`);
           }
         }
       }
+    }
+    // Programmatic SVG label-pill containment & edge-to-card clearance audit
+    const pillGroups = [...document.querySelectorAll('[data-pill-group="true"]')];
+    const cardEls = [...document.querySelectorAll('.card, .subcard, .chip-node, .disruption, .state-chip, .gate-card')].map((el) => ({
+      el,
+      id: el.id || el.innerText.slice(0, 24),
+      rect: el.getBoundingClientRect(),
+    }));
+    const edgeByLabel = new Map((window.__wiredEdges || []).filter((e) => e.label).map((e) => [e.label, e]));
+    for (const g of pillGroups) {
+      const rEl = g.querySelector('rect');
+      const tEl = g.querySelector('text');
+      if (!rEl || !tEl) continue;
+      const rr = rEl.getBoundingClientRect();
+      const tr = tEl.getBoundingClientRect();
+      if (tr.left < rr.left + 4 || tr.right > rr.right - 4) {
+        issues.push(`SVG pill text padding tight/clipped: "${tEl.textContent}"`);
+      }
+      const edgeMeta = edgeByLabel.get(g.getAttribute('data-edge-label'));
+      const fromEl = edgeMeta ? document.getElementById(edgeMeta.fromId) : null;
+      const toEl = edgeMeta ? document.getElementById(edgeMeta.toId) : null;
+      for (const c of cardEls) {
+        // Skip outer column wrapper if it cleanly encloses both endpoints of this internal edge
+        if (fromEl && toEl && c.el.contains(fromEl) && c.el.contains(toEl)) continue;
+        const ox = Math.min(rr.right, c.rect.right) - Math.max(rr.left, c.rect.left);
+        const oy = Math.min(rr.bottom, c.rect.bottom) - Math.max(rr.top, c.rect.top);
+        if (ox > 2 && oy > 2) {
+          issues.push(`SVG label pill "${tEl.textContent}" overlaps card "${c.id}"`);
+        }
+      }
+    }
+    // Verify wired endpoints land cleanly on card borders
+    for (const edge of window.__wiredEdges || []) {
+      const [sx, sy] = edge.start;
+      const [tx, ty] = edge.exactTarget;
+      const f = edge.fromRect;
+      const t = edge.toRect;
+      const startOnBorder = Math.abs(sx - f.left) <= 2 || Math.abs(sx - f.right) <= 2 || Math.abs(sy - f.top) <= 2 || Math.abs(sy - f.bottom) <= 2;
+      const endOnBorder = Math.abs(tx - t.left) <= 2 || Math.abs(tx - t.right) <= 2 || Math.abs(ty - t.top) <= 2 || Math.abs(ty - t.bottom) <= 2;
+      if (!startOnBorder) issues.push(`Edge ${edge.id} start not on border: (${sx},${sy})`);
+      if (!endOnBorder) issues.push(`Edge ${edge.id} target not on border: (${tx},${ty})`);
     }
     return issues;
   }, { w: width, h: height });
@@ -1570,10 +1728,10 @@ async function main() {
   const fontsCss = loadFontsCss();
 
   const specs = [
-    { file: 'concept-command-center.png', width: 1600, height: 920, html: renderConceptHtml(fontsCss) },
-    { file: 'how-a-run-works.png', width: 1600, height: 920, html: renderRunPipelineHtml(fontsCss) },
-    { file: 'persistent-task-manager.png', width: 1600, height: 1040, html: renderTaskManagerHtml(fontsCss) },
-    { file: 'agent-memory.png', width: 1600, height: 1060, html: renderMemoryHtml(fontsCss) },
+    { file: 'concept-command-center.png', width: 1400, height: 840, html: renderConceptHtml(fontsCss) },
+    { file: 'how-a-run-works.png', width: 1400, height: 880, html: renderRunPipelineHtml(fontsCss) },
+    { file: 'persistent-task-manager.png', width: 1400, height: 940, html: renderTaskManagerHtml(fontsCss) },
+    { file: 'agent-memory.png', width: 1400, height: 940, html: renderMemoryHtml(fontsCss) },
   ];
 
   const executablePath = resolveExecutablePath();
@@ -1585,16 +1743,19 @@ async function main() {
     for (const spec of specs) {
       const context = await browser.newContext({
         viewport: { width: spec.width, height: spec.height },
-        deviceScaleFactor: 1.5,
+        deviceScaleFactor: 2,
       });
       const page = await context.newPage();
       await page.setContent(spec.html, { waitUntil: 'load' });
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.__wireAll();
+      });
       await auditLayout(page, spec.file, spec.width, spec.height);
       const outPath = path.join(OUT_DIR, spec.file);
       await page.screenshot({ path: outPath, type: 'png' });
       const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(1);
-      console.log(`Rendered ${spec.file} (${spec.width * 1.5}x${spec.height * 1.5}, ${sizeKb} KB)`);
+      console.log(`Rendered ${spec.file} (${spec.width * 2}x${spec.height * 2}, ${sizeKb} KB)`);
       await context.close();
     }
   } finally {
