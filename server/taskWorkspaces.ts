@@ -197,7 +197,8 @@ export async function verifyTaskWorkspace(
   const target = resolveSpawnTarget(execution.program, parsed.args!, execution.env);
   const spawnEnv = executableEnv(target.program, execution.env);
   const limit = 512 * 1024;
-  const durationLimit = executionTimeoutMs(timeoutMs);
+  const bounded = executionTimeoutMs(timeoutMs);
+  const durationLimit = bounded >= 1_000 && bounded <= 600_000 ? bounded : 120_000;
   return new Promise<WorkerVerifyResult>((resolve) => {
     const child = spawn(target.program, target.args, { cwd: realWorktree, env: spawnEnv, shell: false });
     let stdout = '';

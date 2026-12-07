@@ -30,7 +30,35 @@ node scripts/benchmark.mjs --provider ollama --models qwen2.5:7b --runs 2
 - **Hard (`8`)**: `evalExpr`, `minWindow`, `cronNext`, `diffMyers`, `tokenBucket`, `dagParallelSchedule`, `mergeIntervalsWeighted`, `circuitBreaker`
 - **Adversarial / Security (`3`)**: `safePathResolve`, `jsonPatchApply`, `globMatch` (ReDoS stress)
 
-## Baseline Results (2026-11-22, v1 10-task smoke check, through a local Magpie gateway)
+## Suite v2 Measured Results (`v0.30.0`, 25 tasks × 1 run, local Ollama)
+
+Measured on `2026-12-06` local time (`2026-12-07` UTC in [`benchmark-results.json`](benchmark-results.json)) against a local Ollama daemon (`http://127.0.0.1:11434/v1`) running on `NVIDIA GeForce RTX 3050 6GB` (`0` transport/timeout errors across `50` total attempts):
+
+| Model | Passed | Pass@1 | Median latency | P95 latency | Completion tok | Reasoning tok | Cache hit tok |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `qwen3:4b-instruct-2507-q4_K_M` | `10 / 25` | `40.0%` | `7,674 ms` | `37,556 ms` | `11,049` | `0` | `118` |
+| `qwen2.5:7b` | `8 / 25` | `32.0%` | `6,917 ms` | `15,381 ms` | `4,994` | `0` | `622` |
+
+Per-tier breakdown:
+
+| Model | Easy (`/6`) | Medium (`/8`) | Hard (`/8`) | Adversarial (`/3`) |
+| --- | --- | --- | --- | --- |
+| `qwen3:4b-instruct-2507-q4_K_M` | `4 / 6` | `3 / 8` | `3 / 8` | `0 / 3` |
+| `qwen2.5:7b` | `3 / 6` | `3 / 8` | `2 / 8` | `0 / 3` |
+
+## Deterministic CI Engine Benchmark (`v0.30.0`, `npm run bench:ci`)
+
+| Workload | Scale | Median | Max | Budget | Detail |
+| --- | --- | --- | --- | --- | --- |
+| `modelRouting.rankModels` | `500 models / 7 providers` | `17.72 ms` | `26.12 ms` | `500 ms` | `ranked=500` |
+| `officeBubbleLayout` | `24 concurrent agents` | `4.57 ms` | `9.71 ms` | `500 ms` | `placed=24/24` |
+| `graphLayout` | `36 agents x 4 viewports` | `0.65 ms` | `1.42 ms` | `1500 ms` | `nodes=36` |
+| `scheduler.planNextWave` | `120-task DAG` | `1.21 ms` | `1.67 ms` | `250 ms` | `scheduled=120` |
+| `lineDiff+diffParser` | `1,500-line LCS + diff` | `39.67 ms` | `45.88 ms` | `800 ms` | `+61/-60` |
+| `memory.bm25` | `3,000 lessons query` | `10.45 ms` | `17.16 ms` | `500 ms` | `hits=1, top=lsn-2999` |
+| `benchmarkV2.selfTest` | `25 sandboxed tasks` | `23.08 ms` | `23.08 ms` | `5000 ms` | `25/25 tasks` |
+
+## Historical v1 Baseline (2026-11-22, 10-task smoke check, through a local Magpie gateway)
 
 | Model | Passed | Median latency | Completion tokens |
 | --- | --- | --- | --- |

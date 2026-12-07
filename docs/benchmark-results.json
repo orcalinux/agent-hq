@@ -1,692 +1,849 @@
 {
-  "date": "2026-11-22",
-  "runs": 2,
+  "suiteVersion": 2,
+  "date": "2026-12-07",
+  "base": "http://127.0.0.1:11434/v1",
+  "runs": 1,
   "tasks": [
-    "slugify",
-    "rangeMerge",
-    "romanToInt",
-    "groupAnagrams",
-    "parseDuration",
-    "evalExpr",
-    "wrapText",
-    "buildOrder",
-    "minWindow",
-    "lru"
+    {
+      "id": "slugify",
+      "tier": "easy",
+      "category": "parsing"
+    },
+    {
+      "id": "rangeMerge",
+      "tier": "easy",
+      "category": "algorithms"
+    },
+    {
+      "id": "romanToInt",
+      "tier": "easy",
+      "category": "parsing"
+    },
+    {
+      "id": "groupAnagrams",
+      "tier": "easy",
+      "category": "algorithms"
+    },
+    {
+      "id": "parseDuration",
+      "tier": "easy",
+      "category": "parsing"
+    },
+    {
+      "id": "evalExpr",
+      "tier": "hard",
+      "category": "parsing"
+    },
+    {
+      "id": "wrapText",
+      "tier": "medium",
+      "category": "algorithms"
+    },
+    {
+      "id": "buildOrder",
+      "tier": "medium",
+      "category": "concurrency"
+    },
+    {
+      "id": "minWindow",
+      "tier": "hard",
+      "category": "algorithms"
+    },
+    {
+      "id": "lru",
+      "tier": "medium",
+      "category": "architecture"
+    },
+    {
+      "id": "semverSort",
+      "tier": "medium",
+      "category": "parsing"
+    },
+    {
+      "id": "cronNext",
+      "tier": "hard",
+      "category": "parsing"
+    },
+    {
+      "id": "diffMyers",
+      "tier": "hard",
+      "category": "algorithms"
+    },
+    {
+      "id": "safePathResolve",
+      "tier": "adversarial",
+      "category": "security"
+    },
+    {
+      "id": "sanitizeCsvCell",
+      "tier": "medium",
+      "category": "security"
+    },
+    {
+      "id": "tokenBucket",
+      "tier": "hard",
+      "category": "concurrency"
+    },
+    {
+      "id": "dagParallelSchedule",
+      "tier": "hard",
+      "category": "concurrency"
+    },
+    {
+      "id": "sseParser",
+      "tier": "medium",
+      "category": "parsing"
+    },
+    {
+      "id": "jsonPatchApply",
+      "tier": "adversarial",
+      "category": "architecture"
+    },
+    {
+      "id": "globMatch",
+      "tier": "adversarial",
+      "category": "security"
+    },
+    {
+      "id": "fixOffByOneBinarySearch",
+      "tier": "medium",
+      "category": "bugfix"
+    },
+    {
+      "id": "mergeIntervalsWeighted",
+      "tier": "hard",
+      "category": "algorithms"
+    },
+    {
+      "id": "parseIniStrict",
+      "tier": "medium",
+      "category": "parsing"
+    },
+    {
+      "id": "circuitBreaker",
+      "tier": "hard",
+      "category": "concurrency"
+    },
+    {
+      "id": "formatBytesTable",
+      "tier": "easy",
+      "category": "architecture"
+    }
   ],
   "summary": [
     {
-      "model": "claude/claude-haiku-5-5",
-      "attempts": 20,
+      "model": "qwen2.5:7b",
+      "attempts": 25,
       "errors": 0,
-      "passed": 20,
-      "medianMs": 3959,
-      "tokens": 15721
+      "passed": 8,
+      "passRate": 0.32,
+      "medianMs": 6917,
+      "p95Ms": 15381,
+      "tokens": 4994,
+      "promptTokens": 2900,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 622,
+      "byTier": {
+        "easy": {
+          "passed": 3,
+          "total": 6
+        },
+        "medium": {
+          "passed": 3,
+          "total": 8
+        },
+        "hard": {
+          "passed": 2,
+          "total": 8
+        },
+        "adversarial": {
+          "passed": 0,
+          "total": 3
+        }
+      }
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "attempts": 20,
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "attempts": 25,
       "errors": 0,
-      "passed": 20,
-      "medianMs": 3184,
-      "tokens": 7803
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "attempts": 20,
-      "errors": 0,
-      "passed": 20,
-      "medianMs": 4558,
-      "tokens": 4129
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "attempts": 20,
-      "errors": 0,
-      "passed": 20,
-      "medianMs": 4536,
-      "tokens": 4415
+      "passed": 10,
+      "passRate": 0.4,
+      "medianMs": 7674,
+      "p95Ms": 37556,
+      "tokens": 11049,
+      "promptTokens": 2375,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 118,
+      "byTier": {
+        "easy": {
+          "passed": 4,
+          "total": 6
+        },
+        "medium": {
+          "passed": 3,
+          "total": 8
+        },
+        "hard": {
+          "passed": 3,
+          "total": 8
+        },
+        "adversarial": {
+          "passed": 0,
+          "total": 3
+        }
+      }
     }
   ],
   "results": [
     {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen2.5:7b",
       "task": "slugify",
+      "tier": "easy",
+      "category": "parsing",
       "run": 1,
-      "pass": true,
-      "ms": 3607,
-      "tokens": 463
+      "pass": false,
+      "ms": 7707,
+      "tokens": 61,
+      "promptTokens": 79,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 0
     },
     {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen2.5:7b",
+      "task": "rangeMerge",
+      "tier": "easy",
+      "category": "algorithms",
+      "run": 1,
+      "pass": true,
+      "ms": 5308,
+      "tokens": 143,
+      "promptTokens": 78,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "romanToInt",
+      "tier": "easy",
+      "category": "parsing",
+      "run": 1,
+      "pass": true,
+      "ms": 5153,
+      "tokens": 139,
+      "promptTokens": 72,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "groupAnagrams",
+      "tier": "easy",
+      "category": "algorithms",
+      "run": 1,
+      "pass": true,
+      "ms": 2736,
+      "tokens": 73,
+      "promptTokens": 85,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "parseDuration",
+      "tier": "easy",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 5102,
+      "tokens": 137,
+      "promptTokens": 104,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "evalExpr",
+      "tier": "hard",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 15381,
+      "tokens": 414,
+      "promptTokens": 109,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "wrapText",
+      "tier": "medium",
+      "category": "algorithms",
+      "run": 1,
+      "pass": false,
+      "ms": 7835,
+      "tokens": 211,
+      "promptTokens": 100,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "buildOrder",
+      "tier": "medium",
+      "category": "concurrency",
+      "run": 1,
+      "pass": false,
+      "ms": 10141,
+      "tokens": 273,
+      "promptTokens": 109,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "minWindow",
+      "tier": "hard",
+      "category": "algorithms",
+      "run": 1,
+      "pass": false,
+      "ms": 9531,
+      "tokens": 257,
+      "promptTokens": 87,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "lru",
+      "tier": "medium",
+      "category": "architecture",
+      "run": 1,
+      "pass": true,
+      "ms": 6337,
+      "tokens": 170,
+      "promptTokens": 102,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 25
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "semverSort",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 7057,
+      "tokens": 190,
+      "promptTokens": 117,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 25
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "cronNext",
+      "tier": "hard",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 21067,
+      "tokens": 565,
+      "promptTokens": 158,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "diffMyers",
+      "tier": "hard",
+      "category": "algorithms",
+      "run": 1,
+      "pass": false,
+      "ms": 12965,
+      "tokens": 349,
+      "promptTokens": 101,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "safePathResolve",
+      "tier": "adversarial",
+      "category": "security",
+      "run": 1,
+      "pass": false,
+      "ms": 3503,
+      "tokens": 93,
+      "promptTokens": 135,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "sanitizeCsvCell",
+      "tier": "medium",
+      "category": "security",
+      "run": 1,
+      "pass": true,
+      "ms": 3900,
+      "tokens": 104,
+      "promptTokens": 131,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "tokenBucket",
+      "tier": "hard",
+      "category": "concurrency",
+      "run": 1,
+      "pass": true,
+      "ms": 3691,
+      "tokens": 98,
+      "promptTokens": 142,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "dagParallelSchedule",
+      "tier": "hard",
+      "category": "concurrency",
+      "run": 1,
+      "pass": false,
+      "ms": 6177,
+      "tokens": 166,
+      "promptTokens": 104,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "sseParser",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 6917,
+      "tokens": 185,
+      "promptTokens": 148,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "jsonPatchApply",
+      "tier": "adversarial",
+      "category": "architecture",
+      "run": 1,
+      "pass": false,
+      "ms": 6985,
+      "tokens": 187,
+      "promptTokens": 134,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "globMatch",
+      "tier": "adversarial",
+      "category": "security",
+      "run": 1,
+      "pass": false,
+      "ms": 8560,
+      "tokens": 230,
+      "promptTokens": 120,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "fixOffByOneBinarySearch",
+      "tier": "medium",
+      "category": "bugfix",
+      "run": 1,
+      "pass": true,
+      "ms": 8094,
+      "tokens": 218,
+      "promptTokens": 96,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "mergeIntervalsWeighted",
+      "tier": "hard",
+      "category": "algorithms",
+      "run": 1,
+      "pass": true,
+      "ms": 6866,
+      "tokens": 184,
+      "promptTokens": 114,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "parseIniStrict",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 6868,
+      "tokens": 184,
+      "promptTokens": 135,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "circuitBreaker",
+      "tier": "hard",
+      "category": "concurrency",
+      "run": 1,
+      "pass": false,
+      "ms": 7832,
+      "tokens": 208,
+      "promptTokens": 200,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "formatBytesTable",
+      "tier": "easy",
+      "category": "architecture",
+      "run": 1,
+      "pass": false,
+      "ms": 5805,
+      "tokens": 155,
+      "promptTokens": 140,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 26
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "slugify",
-      "run": 2,
-      "pass": true,
-      "ms": 3853,
-      "tokens": 467
+      "tier": "easy",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 6899,
+      "tokens": 60,
+      "promptTokens": 58,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 0
     },
     {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "rangeMerge",
+      "tier": "easy",
+      "category": "algorithms",
       "run": 1,
       "pass": true,
-      "ms": 2457,
-      "tokens": 182
+      "ms": 5751,
+      "tokens": 244,
+      "promptTokens": 57,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "rangeMerge",
-      "run": 2,
-      "pass": true,
-      "ms": 2357,
-      "tokens": 182
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "romanToInt",
+      "tier": "easy",
+      "category": "parsing",
       "run": 1,
       "pass": true,
-      "ms": 2395,
-      "tokens": 164
+      "ms": 3706,
+      "tokens": 157,
+      "promptTokens": 51,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "romanToInt",
-      "run": 2,
-      "pass": true,
-      "ms": 2337,
-      "tokens": 164
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "groupAnagrams",
+      "tier": "easy",
+      "category": "algorithms",
       "run": 1,
       "pass": true,
-      "ms": 2211,
-      "tokens": 108
+      "ms": 2604,
+      "tokens": 110,
+      "promptTokens": 64,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "groupAnagrams",
-      "run": 2,
-      "pass": true,
-      "ms": 2194,
-      "tokens": 114
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "parseDuration",
+      "tier": "easy",
+      "category": "parsing",
       "run": 1,
-      "pass": true,
-      "ms": 6891,
-      "tokens": 1302
+      "pass": false,
+      "ms": 4742,
+      "tokens": 201,
+      "promptTokens": 83,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "parseDuration",
-      "run": 2,
-      "pass": true,
-      "ms": 6813,
-      "tokens": 1239
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "evalExpr",
+      "tier": "hard",
+      "category": "parsing",
       "run": 1,
-      "pass": true,
-      "ms": 9088,
-      "tokens": 2132
+      "pass": false,
+      "ms": 44886,
+      "tokens": 1824,
+      "promptTokens": 88,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "evalExpr",
-      "run": 2,
-      "pass": true,
-      "ms": 11099,
-      "tokens": 2739
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "wrapText",
+      "tier": "medium",
+      "category": "algorithms",
       "run": 1,
-      "pass": true,
-      "ms": 5899,
-      "tokens": 1022
+      "pass": false,
+      "ms": 7809,
+      "tokens": 327,
+      "promptTokens": 79,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "wrapText",
-      "run": 2,
-      "pass": true,
-      "ms": 4923,
-      "tokens": 842
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "buildOrder",
+      "tier": "medium",
+      "category": "concurrency",
       "run": 1,
-      "pass": true,
-      "ms": 6543,
-      "tokens": 1283
+      "pass": false,
+      "ms": 13945,
+      "tokens": 585,
+      "promptTokens": 88,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "buildOrder",
-      "run": 2,
-      "pass": true,
-      "ms": 2798,
-      "tokens": 307
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "minWindow",
+      "tier": "hard",
+      "category": "algorithms",
       "run": 1,
       "pass": true,
-      "ms": 2994,
-      "tokens": 382
+      "ms": 8196,
+      "tokens": 346,
+      "promptTokens": 66,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "minWindow",
-      "run": 2,
-      "pass": true,
-      "ms": 6924,
-      "tokens": 1347
-    },
-    {
-      "model": "claude/claude-haiku-5-5",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
       "task": "lru",
+      "tier": "medium",
+      "category": "architecture",
       "run": 1,
       "pass": true,
-      "ms": 3959,
-      "tokens": 484
+      "ms": 6195,
+      "tokens": 261,
+      "promptTokens": 81,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 4
     },
     {
-      "model": "claude/claude-haiku-5-5",
-      "task": "lru",
-      "run": 2,
-      "pass": true,
-      "ms": 4578,
-      "tokens": 798
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "semverSort",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 10638,
+      "tokens": 447,
+      "promptTokens": 96,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 4
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "slugify",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "cronNext",
+      "tier": "hard",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 31507,
+      "tokens": 1293,
+      "promptTokens": 137,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "diffMyers",
+      "tier": "hard",
+      "category": "algorithms",
       "run": 1,
       "pass": true,
-      "ms": 2530,
-      "tokens": 112
+      "ms": 9504,
+      "tokens": 399,
+      "promptTokens": 80,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "slugify",
-      "run": 2,
-      "pass": true,
-      "ms": 2541,
-      "tokens": 112
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "safePathResolve",
+      "tier": "adversarial",
+      "category": "security",
+      "run": 1,
+      "pass": false,
+      "ms": 8748,
+      "tokens": 367,
+      "promptTokens": 114,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "rangeMerge",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "sanitizeCsvCell",
+      "tier": "medium",
+      "category": "security",
       "run": 1,
       "pass": true,
-      "ms": 2899,
-      "tokens": 182
+      "ms": 3464,
+      "tokens": 145,
+      "promptTokens": 110,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "rangeMerge",
-      "run": 2,
-      "pass": true,
-      "ms": 2686,
-      "tokens": 182
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "tokenBucket",
+      "tier": "hard",
+      "category": "concurrency",
+      "run": 1,
+      "pass": false,
+      "ms": 3040,
+      "tokens": 127,
+      "promptTokens": 121,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "romanToInt",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "dagParallelSchedule",
+      "tier": "hard",
+      "category": "concurrency",
+      "run": 1,
+      "pass": false,
+      "ms": 10589,
+      "tokens": 446,
+      "promptTokens": 83,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "sseParser",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 7674,
+      "tokens": 322,
+      "promptTokens": 127,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "jsonPatchApply",
+      "tier": "adversarial",
+      "category": "architecture",
+      "run": 1,
+      "pass": false,
+      "ms": 37556,
+      "tokens": 1533,
+      "promptTokens": 113,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "globMatch",
+      "tier": "adversarial",
+      "category": "security",
+      "run": 1,
+      "pass": false,
+      "ms": 10460,
+      "tokens": 438,
+      "promptTokens": 99,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "fixOffByOneBinarySearch",
+      "tier": "medium",
+      "category": "bugfix",
       "run": 1,
       "pass": true,
-      "ms": 2703,
-      "tokens": 157
+      "ms": 6578,
+      "tokens": 278,
+      "promptTokens": 75,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "romanToInt",
-      "run": 2,
-      "pass": true,
-      "ms": 2812,
-      "tokens": 157
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "mergeIntervalsWeighted",
+      "tier": "hard",
+      "category": "algorithms",
+      "run": 1,
+      "pass": false,
+      "ms": 3318,
+      "tokens": 140,
+      "promptTokens": 93,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "groupAnagrams",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "parseIniStrict",
+      "tier": "medium",
+      "category": "parsing",
+      "run": 1,
+      "pass": false,
+      "ms": 10947,
+      "tokens": 460,
+      "promptTokens": 114,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "circuitBreaker",
+      "tier": "hard",
+      "category": "concurrency",
       "run": 1,
       "pass": true,
-      "ms": 2543,
-      "tokens": 112
+      "ms": 5954,
+      "tokens": 248,
+      "promptTokens": 179,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     },
     {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "groupAnagrams",
-      "run": 2,
-      "pass": true,
-      "ms": 2395,
-      "tokens": 112
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "parseDuration",
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "task": "formatBytesTable",
+      "tier": "easy",
+      "category": "architecture",
       "run": 1,
       "pass": true,
-      "ms": 6966,
-      "tokens": 690
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "parseDuration",
-      "run": 2,
-      "pass": true,
-      "ms": 3165,
-      "tokens": 250
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "evalExpr",
-      "run": 1,
-      "pass": true,
-      "ms": 11224,
-      "tokens": 1609
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "evalExpr",
-      "run": 2,
-      "pass": true,
-      "ms": 9745,
-      "tokens": 1343
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "wrapText",
-      "run": 1,
-      "pass": true,
-      "ms": 3021,
-      "tokens": 238
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "wrapText",
-      "run": 2,
-      "pass": true,
-      "ms": 3184,
-      "tokens": 259
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "buildOrder",
-      "run": 1,
-      "pass": true,
-      "ms": 4420,
-      "tokens": 518
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "buildOrder",
-      "run": 2,
-      "pass": true,
-      "ms": 4510,
-      "tokens": 504
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "minWindow",
-      "run": 1,
-      "pass": true,
-      "ms": 3664,
-      "tokens": 363
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "minWindow",
-      "run": 2,
-      "pass": true,
-      "ms": 3695,
-      "tokens": 367
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "lru",
-      "run": 1,
-      "pass": true,
-      "ms": 3959,
-      "tokens": 254
-    },
-    {
-      "model": "claude/claude-sonnet-5-5",
-      "task": "lru",
-      "run": 2,
-      "pass": true,
-      "ms": 3623,
-      "tokens": 282
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "slugify",
-      "run": 1,
-      "pass": true,
-      "ms": 2804,
-      "tokens": 76
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "slugify",
-      "run": 2,
-      "pass": true,
-      "ms": 2166,
-      "tokens": 74
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "rangeMerge",
-      "run": 1,
-      "pass": true,
-      "ms": 3471,
-      "tokens": 125
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "rangeMerge",
-      "run": 2,
-      "pass": true,
-      "ms": 2997,
-      "tokens": 125
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "romanToInt",
-      "run": 1,
-      "pass": true,
-      "ms": 3720,
-      "tokens": 122
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "romanToInt",
-      "run": 2,
-      "pass": true,
-      "ms": 3051,
-      "tokens": 131
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "groupAnagrams",
-      "run": 1,
-      "pass": true,
-      "ms": 2546,
-      "tokens": 71
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "groupAnagrams",
-      "run": 2,
-      "pass": true,
-      "ms": 1961,
-      "tokens": 71
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "parseDuration",
-      "run": 1,
-      "pass": true,
-      "ms": 4869,
-      "tokens": 197
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "parseDuration",
-      "run": 2,
-      "pass": true,
-      "ms": 4263,
-      "tokens": 195
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "evalExpr",
-      "run": 1,
-      "pass": true,
-      "ms": 11241,
-      "tokens": 550
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "evalExpr",
-      "run": 2,
-      "pass": true,
-      "ms": 10842,
-      "tokens": 555
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "wrapText",
-      "run": 1,
-      "pass": true,
-      "ms": 5779,
-      "tokens": 207
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "wrapText",
-      "run": 2,
-      "pass": true,
-      "ms": 4679,
-      "tokens": 198
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "buildOrder",
-      "run": 1,
-      "pass": true,
-      "ms": 6528,
-      "tokens": 296
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "buildOrder",
-      "run": 2,
-      "pass": true,
-      "ms": 5207,
-      "tokens": 232
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "minWindow",
-      "run": 1,
-      "pass": true,
-      "ms": 7371,
-      "tokens": 280
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "minWindow",
-      "run": 2,
-      "pass": true,
-      "ms": 5597,
-      "tokens": 276
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "lru",
-      "run": 1,
-      "pass": true,
-      "ms": 4558,
-      "tokens": 174
-    },
-    {
-      "model": "codex/gpt-6-luna",
-      "task": "lru",
-      "run": 2,
-      "pass": true,
-      "ms": 4042,
-      "tokens": 174
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "slugify",
-      "run": 1,
-      "pass": true,
-      "ms": 2802,
-      "tokens": 74
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "slugify",
-      "run": 2,
-      "pass": true,
-      "ms": 2418,
-      "tokens": 74
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "rangeMerge",
-      "run": 1,
-      "pass": true,
-      "ms": 3939,
-      "tokens": 137
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "rangeMerge",
-      "run": 2,
-      "pass": true,
-      "ms": 3401,
-      "tokens": 137
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "romanToInt",
-      "run": 1,
-      "pass": true,
-      "ms": 3533,
-      "tokens": 118
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "romanToInt",
-      "run": 2,
-      "pass": true,
-      "ms": 2987,
-      "tokens": 113
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "groupAnagrams",
-      "run": 1,
-      "pass": true,
-      "ms": 2933,
-      "tokens": 77
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "groupAnagrams",
-      "run": 2,
-      "pass": true,
-      "ms": 2490,
-      "tokens": 77
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "parseDuration",
-      "run": 1,
-      "pass": true,
-      "ms": 5881,
-      "tokens": 202
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "parseDuration",
-      "run": 2,
-      "pass": true,
-      "ms": 4456,
-      "tokens": 195
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "evalExpr",
-      "run": 1,
-      "pass": true,
-      "ms": 10457,
-      "tokens": 484
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "evalExpr",
-      "run": 2,
-      "pass": true,
-      "ms": 9022,
-      "tokens": 444
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "wrapText",
-      "run": 1,
-      "pass": true,
-      "ms": 5247,
-      "tokens": 174
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "wrapText",
-      "run": 2,
-      "pass": true,
-      "ms": 4536,
-      "tokens": 190
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "buildOrder",
-      "run": 1,
-      "pass": true,
-      "ms": 11709,
-      "tokens": 526
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "buildOrder",
-      "run": 2,
-      "pass": true,
-      "ms": 9674,
-      "tokens": 478
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "minWindow",
-      "run": 1,
-      "pass": true,
-      "ms": 6766,
-      "tokens": 292
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "minWindow",
-      "run": 2,
-      "pass": true,
-      "ms": 6025,
-      "tokens": 283
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "lru",
-      "run": 1,
-      "pass": true,
-      "ms": 4561,
-      "tokens": 175
-    },
-    {
-      "model": "codex/gpt-6.1-terra",
-      "task": "lru",
-      "run": 2,
-      "pass": true,
-      "ms": 3976,
-      "tokens": 165
+      "ms": 6942,
+      "tokens": 291,
+      "promptTokens": 119,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 5
     }
   ]
 }

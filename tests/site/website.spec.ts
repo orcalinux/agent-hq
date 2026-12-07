@@ -62,7 +62,7 @@ test('tour supports keyboard navigation, Dark/Light preview switch, and modal li
   await workspace.click();
   await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/desktop\.png$/);
   await page.getByRole('group', { name: 'Preview screenshot theme' }).getByRole('button', { name: 'Light', exact: true }).click();
-  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace\.png$/);
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace-light\.png$/);
 
   await workspace.focus();
   await page.keyboard.press('End');
@@ -93,7 +93,7 @@ test('header theme toggle overrides system color-scheme, syncs storage cleanly, 
   await toggle.click();
   await expect(meta).toHaveAttribute('content', 'light');
   expect(await page.evaluate(() => localStorage.getItem('color-scheme'))).toBe('light');
-  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace\.png$/);
+  await expect(page.locator('#panel-workspace img')).toHaveAttribute('src', /assets\/workspace-light\.png$/);
 
   // Returning to the system preference removes the stored override cleanly instead of pinning it
   await toggle.click();

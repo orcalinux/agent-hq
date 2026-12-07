@@ -413,7 +413,36 @@ To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -
 
 ## Benchmarks
 
-### Python (`tabsplit` 3.0 — `241` hidden checks, `gpt-6-luna`, `medium` effort)
+### Deterministic engine benchmark (`v0.30.0` — `npm run bench:ci`)
+
+Runs with zero network on every push and pull request in GitHub CI (`scripts/bench-orchestrator.ts`) to guard routing, canvas layout, DAG scheduling, diffing, memory recall, and the 25-task Benchmark v2 reference suite against latency or correctness regressions:
+
+| Workload | Scale | Median | Max | Budget | Result |
+| --- | --- | --- | --- | --- | --- |
+| `modelRouting.rankModels` | `500 models / 7 providers` | `17.72 ms` | `26.12 ms` | `500 ms` | Pass (`ranked=500`) |
+| `officeBubbleLayout` | `24 concurrent agents` | `4.57 ms` | `9.71 ms` | `500 ms` | Pass (`placed=24/24`) |
+| `graphLayout` | `36 agents x 4 viewports` | `0.65 ms` | `1.42 ms` | `1500 ms` | Pass (`nodes=36`) |
+| `scheduler.planNextWave` | `120-task DAG` | `1.21 ms` | `1.67 ms` | `250 ms` | Pass (`scheduled=120`) |
+| `lineDiff+diffParser` | `1,500-line LCS + diff` | `39.67 ms` | `45.88 ms` | `800 ms` | Pass (`+61/-60`) |
+| `memory.bm25` | `3,000 lessons query` | `10.45 ms` | `17.16 ms` | `500 ms` | Pass (`hits=1, top=lsn-2999`) |
+| `benchmarkV2.selfTest` | `25 sandboxed tasks` | `23.08 ms` | `23.08 ms` | `5000 ms` | Pass (`25/25 tasks`) |
+
+### Model Benchmark Suite v2 (`v0.30.0` — 25 tiered tasks, local Ollama)
+
+Measured with `node scripts/benchmark.mjs` (`25` tasks × `1` run across `easy`, `medium`, `hard`, and `adversarial` security tiers) on local Ollama (`NVIDIA GeForce RTX 3050 6GB`):
+
+| Model | Passed | Pass@1 | Median latency | P95 latency | Completion tokens |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3:4b-instruct-2507-q4_K_M` | `10 / 25` | `40.0%` | `7,674 ms` | `37,556 ms` | `11,049` |
+| `qwen2.5:7b` | `8 / 25` | `32.0%` | `6,917 ms` | `15,381 ms` | `4,994` |
+
+See [docs/benchmark.md](docs/benchmark.md) and [docs/benchmark-results.json](docs/benchmark-results.json) for tier breakdowns and commands to run Suite v2 against `deepseek`, `openrouter`, `openai`, `ollama`, or `magpie`.
+
+### Held-out multi-competitor Tier 3 sweep (`2026-11-26`, measured on Agent HQ `0.24.8`)
+
+These tables preserve the latest full 7-competitor held-out project runs against `tabsplit` 3.0 and `pulsequeue` 2.0 on their exact measured version (`Agent HQ 0.24.8`); the same isolated-worktree verification and rollback guards remain active in `v0.30.0`.
+
+#### Python (`tabsplit` 3.0 — `241` hidden checks, `gpt-6-luna`, `medium` effort)
 
 | Setup | Hidden total | New (`/100`) | Regr. (`/141`) | Time | Peak PSS | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -428,7 +457,7 @@ To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -
 | **Agent Teams AI `2.18.7`** | **235/241 (97.5%)** | 94/100 | 141/141 | 361.1 s | 1673.2 MiB | `codex-native` team; missed 3 `settle`, 1 `ledger`, 2 `vague` |
 | **MetaGPT `11cdf46`** | **143/241 (59.3%)** | 2/100 | 141/141 | 1200.0 s (timeout) | 410.6 MiB | Blocked by an upstream Linux non-PTY pipe deadlock in `metagpt/tools/libs/terminal.py` |
 
-### TypeScript/Node (`pulsequeue` 2.0 — `72` held-out points across 6 modules)
+#### TypeScript/Node (`pulsequeue` 2.0 — `72` held-out points across 6 modules)
 
 | Setup | Model (`medium`) | Score (`/72`) | Time | Peak PSS | Notes |
 | --- | --- | --- | --- | --- | --- |

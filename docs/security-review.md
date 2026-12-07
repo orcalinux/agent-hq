@@ -116,3 +116,12 @@ builds and platform-specific runtime verification remain separate checks.
 See [`SECURITY.md`](../SECURITY.md) for reporting, key-storage limitations and
 unsigned installers, and [`github-administration.md`](github-administration.md)
 for the saved repository security configuration.
+
+## 2026-12-06 Follow-up (v0.30.0)
+
+| Alert | Area / package | Action / evidence |
+| --- | --- | --- |
+| Dependabot `#29` | `minimatch` (`11.0.6–11.0.9`) | Raised the `package.json` override from `11.0.9` to `11.0.10` (`"minimatch@>=7 <11.0.10": "11.0.10"`) and refreshed `package-lock.json`. |
+| Dependabot `#28` | `glob` (`<= 14.0.5`) | Transitive build-time devDependency of `electron-builder` (`@electron/asar@3.4.1` and `electron-winstaller` via `temp`/`rimraf@2.6.3`), never shipped in runtime `dependencies`. Both require `glob@^7`'s callback API and are incompatible with `glob@14`'s Promise-only API; packaging runs only on controlled repository paths without brace-containing `cwd`/`root`. Reviewed and dismissed as `tolerable_risk`. |
+| CodeQL `#17` | `server/taskWorkspaces.ts:212` (`js/resource-exhaustion`) | `timeoutMs` passes through `executionTimeoutMs` (rejects nonfinite input and clamps to `1_000–600_000 ms`), reinforced with an explicit `1_000–600_000 ms` bounds guard directly at the `setTimeout` call site (same pattern as `#1`). |
+| CodeQL `#18` | `server/api.ts:563` (`js/shell-command-injection-from-environment`) | `spawn` runs with `shell: false`, installer commands come only from hardcoded `installCommandFor` mappings, forwarded desktop environment variables and `launch.cwd` reject control characters (`[\0\r\n]`), and argv entries are passed separately without shell interpretation (same pattern as `#15`/`#16`). |

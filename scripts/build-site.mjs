@@ -52,6 +52,7 @@ fs.writeFileSync(path.join(out, 'index.html'), html);
 const screenshots = [
   'desktop',
   'workspace',
+  'workspace-light',
   'agents',
   'tasks',
   'office',

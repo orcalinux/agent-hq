@@ -3,7 +3,7 @@
 This is the saved configuration and maintenance checklist for `orcalinux/agent-hq`.
 It records repository settings that are managed in GitHub rather than in application code.
 
-Last reviewed: **2026-11-23**. Settings marked **verified** were read through the
+Last reviewed: **2026-12-06**. Settings marked **verified** were read through the
 authenticated GitHub API on that date. Settings marked **reported** were confirmed
 by the maintainer's setup screenshots; they were not independently checked through
 the API. This document is a snapshot, not a live settings sync.
@@ -13,9 +13,9 @@ the API. This document is a snapshot, not a live settings sync.
 | Setting | Saved value | Evidence |
 | --- | --- | --- |
 | Repository | `orcalinux/agent-hq` | Verified |
-| Description | A local command center for teams of AI coding agents: plan, delegate and supervise Claude Code, Codex, Gemini, Ollama and Magpie agents — web and desktop (Linux, Windows, macOS). | Verified |
+| Description | A local command center for teams of AI coding agents: plan, delegate and supervise Claude Code, Codex, DeepSeek, Gemini, Ollama and Magpie agents — web and desktop (Linux, Windows, macOS). | Verified |
 | Website | `https://orcalinux.github.io/agent-hq/` | Verified |
-| Topics | `ai-agents`, `claude-code`, `codex`, `desktop-app`, `electron`, `llm`, `ollama`, `orchestrator`, `react`, `typescript` | Verified |
+| Topics | `ai-agents`, `claude-code`, `codex`, `deepseek`, `desktop-app`, `electron`, `llm`, `ollama`, `orchestrator`, `react`, `typescript` | Verified |
 | License | MIT; see [`LICENSE`](../LICENSE) | Repository file |
 | Social preview | Use [`social-preview.png`](social-preview.png) in Settings → General → Social preview | Asset available; upload not verified |
 
@@ -65,7 +65,7 @@ under **Code Security**, **Secret Protection** or **Dependabot**. The repository
 | Dependabot security updates | On | Verified |
 | Grouped security updates | On | Reported |
 | Dependabot auto-triage rules | One enabled rule | Reported; rule details not recorded |
-| Dependabot version updates | No repository configuration file | No `.github/dependabot.yml` checked in |
+| Dependabot version updates | Configured in `.github/dependabot.yml` (weekly grouped root npm, `/demo` npm, and GitHub Actions) | Repository file & verified |
 | CodeQL analysis | Default setup configured; default query suite; weekly schedule | Verified |
 | CodeQL languages | JavaScript / TypeScript | Verified |
 | AI Scan for repositories | Off | Reported |

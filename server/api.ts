@@ -553,11 +553,12 @@ const routes: Record<string, Handler> = {
       const systemdRun = noNewPrivs && rt && (fs.existsSync(path.join(rt, 'systemd', 'private')) || fs.existsSync(path.join(rt, 'bus')))
         ? findOnPath('systemd-run')
         : null;
-      if (systemdRun) {
+      const safeCwd = /[\0\r\n]/.test(launch.cwd) ? null : launch.cwd;
+      if (systemdRun && safeCwd) {
         const envArgs = ['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_SESSION_ID', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'DESKTOP_SESSION', 'COLORTERM', 'LANG']
           .flatMap((key) => (process.env[key] && !/[\0\r\n]/.test(process.env[key]!) ? [`--setenv=${key}=${process.env[key]}`] : []));
         spawnCommand = systemdRun;
-        spawnArgs = ['--user', '--collect', '--quiet', `--working-directory=${launch.cwd}`, ...envArgs, '--', findOnPath(launch.command) ?? launch.command, ...launch.args];
+        spawnArgs = ['--user', '--collect', '--quiet', `--working-directory=${safeCwd}`, ...envArgs, '--', findOnPath(launch.command) ?? launch.command, ...launch.args];
       }
     }
     const child = spawn(spawnCommand, spawnArgs, { cwd: launch.cwd, detached: true, stdio: 'ignore', shell: false });
