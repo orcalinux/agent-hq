@@ -11,6 +11,19 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.30.1] — 2026-12-07
+
+### Added
+- **Refreshed v0.30 screenshots & architecture diagrams (`README.md`, `docs/screenshots/`, `scripts/capture-desktop-screenshots.mjs`)**: Regenerated all 16 application and desktop screenshots (including collision-free parallel Office speech bubbles, Persistent Progress, Memory, and real Electron captures) and added Persistent Task Manager & Hybrid Memory Mermaid diagrams.
+- **Measured `v0.30.0` Engine & Suite v2 benchmarks (`README.md`, `docs/benchmark.md`, `docs/benchmark-results.json`)**: Published measured `npm run bench:ci` results across 7 core engine workloads and local Ollama Benchmark Suite v2 results (`25` tiered tasks across `qwen3:4b-instruct-2507-q4_K_M` and `qwen2.5:7b`), while keeping the `0.24.8` Tier 3 multi-competitor held-out sweep clearly attributed.
+
+### Fixed
+- **Website light-mode workspace screenshot & benchmark link (`scripts/build-site.mjs`, `site/index.html`, `tests/site/website.spec.ts`)**: Fixed Light-mode theme preview to swap to `assets/workspace-light.png` instead of dark `workspace.png` and added a direct link to `docs/benchmark.md`.
+- **Security hardening & alert cleanup (`server/taskWorkspaces.ts`, `server/api.ts`, `package.json`, `docs/security-review.md`, `docs/github-administration.md`)**: Added explicit `1_000–600_000 ms` call-site bounds check around `executionTimeoutMs` (closing CodeQL `#17`), validated `launch.cwd` control characters before `systemd-run`, bumped the `minimatch` override to `11.0.10` (closing Dependabot `#29`), and updated security triage and GitHub administration snapshots.
+
+### Changed
+- **Dependency & toolchain upgrades (`package.json`, `demo/package.json`, `.github/workflows/`, `tsconfig.json`, `src/version.d.ts`)**: Upgraded Electron (`45.6.1`), Vite (`8.4.1`), Vitest (`5.1.2`), TypeScript (`7.0.2` with `tsconfig.json` and CSS module declaration updates), Playwright (`1.65.2`), `lucide-react` (`1.87.0`), `tailwind-merge` (`^3.7.3`), `/demo` Remotion (`4.0.548`), and GitHub Actions (`checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`, Pages `v5`/`v6`).
+
 ## [0.30.0] — 2026-12-06
 
 ### Added
