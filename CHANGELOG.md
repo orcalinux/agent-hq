@@ -11,6 +11,12 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.30.2] — 2026-12-07
+
+### Changed
+- **Full-height `Connections → Models` catalog & provider filter tabs (`src/components/connections/ConnectionsView.tsx`, `src/components/connections/ModelsPanel.tsx`, `tests/e2e/audit-hardening.spec.ts`)**: Replaced the fixed `520px` table height cap with a flex-expanding scroll region (`min-h-0 max-h-full`) that uses the full desktop window height while keeping `Settings → Models and routing` compact; added 1-click provider filter tabs (`All` + connected providers), widened the search input and `Assigned to` column with `<Truncate>` tooltips, and kept capability badges on a single horizontal line.
+- **Modernized `README.md`, 2× orthogonal architecture diagrams & refreshed desktop screenshots (`README.md`, `docs/diagrams/`, `docs/screenshots/desktop-magpie.png`, `docs/screenshots/desktop.png`, `scripts/render-readme-diagrams.mjs`, `scripts/capture-desktop-screenshots.mjs`)**: Added 4 DOM-measured `2×` orthogonal rounded-elbow architecture diagrams (`concept-command-center.png`, `how-a-run-works.png`, `persistent-task-manager.png`, `agent-memory.png`) alongside the visible technical Mermaid diagrams, modernized the README hero and feature highlights, and regenerated the desktop `Connections → Models` screenshot with real context windows, pricing, and full-height table coverage.
+
 ## [0.30.1] — 2026-12-07
 
 ### Added

@@ -343,7 +343,7 @@ Agent HQ only uses supported mechanisms. It never reads or reuses another tool's
 
 **Remote services.** Ollama and Magpie accept loopback endpoints by default. To use a service on another machine, set `AGENT_HQ_ALLOWED_ENDPOINTS` in the app/server launch environment to its exact origin, for example `http://192.168.1.20:11434`. Separate multiple origins with commas, include any nonstandard port, and restart the app after changing it. Then enter the endpoint in Connections. Existing remote connections also require this setting after upgrading. Provider requests do not follow redirects; enter the final service address.
 
-<p align="center"><img src="docs/screenshots/desktop-magpie.png" alt="Agent HQ desktop app listing 30 models and routing groups from a Magpie gateway" width="900" /><br /><sub>The desktop app connected to a real Magpie gateway: its routing groups and every model from the Claude Code and Codex accounts set up in Magpie.</sub></p>
+<p align="center"><img src="docs/screenshots/desktop-magpie.png" alt="Agent HQ desktop app Connections Models catalog with provider filter tabs across Magpie gateway, DeepSeek, and Anthropic" width="900" /><br /><sub>Full-height <b>Connections → Models</b> catalog in the desktop app with 1-click provider filter tabs (<b>Magpie gateway</b> routing groups, <b>DeepSeek</b>, and <b>Anthropic</b>), context windows, API &amp; account pricing cards, single-line capability pills, and role assignments.</sub></p>
 
 Agent HQ talks to models as plain text and tells every model that it has no tools, because gateways that wrap an agent account (Magpie with Claude Code or Codex) may otherwise let a model try a tool call and leak it into the answer.
 
