@@ -45,6 +45,59 @@ const ROUTE_SPECS: RouteSpec[] = [
   { method: 'GET', path: '/api/health', tag: 'Health', summary: 'Check server liveness and active workspace root' },
   { method: 'GET', path: '/api/openapi.json', tag: 'Health', summary: 'Retrieve OpenAPI 3.1.0 specification for all API endpoints' },
 
+  // Background Runs
+  { method: 'GET', path: '/api/runs', tag: 'Background Runs', summary: 'List server-owned background runs for the active workspace' },
+  {
+    method: 'POST',
+    path: '/api/runs',
+    tag: 'Background Runs',
+    summary: 'Start a detached server-owned background run in the active workspace',
+    requestBody: {
+      required: true,
+      properties: {
+        prompt: { type: 'string', description: 'Mission prompt (optional when continueGoal is true)' },
+        mode: { type: 'string', enum: ['ask', 'plan', 'build'] },
+        model: { type: 'string', description: 'Optional model reference (<providerId>:<modelId>)' },
+        verify: { type: 'string', description: 'Optional allow-listed verification command' },
+        worktree: { type: 'boolean', description: 'Stage candidate changes in an isolated Git worktree' },
+        apply: { type: 'boolean', description: 'Automatically apply clean proposed files when build succeeds' },
+        goalId: { type: 'string', description: 'Optional persistent progress goal ID' },
+        continueGoal: { type: 'boolean', description: 'Synthesize continuation prompt from active progress goal' },
+        timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000, description: 'Run timeout in milliseconds (1000-600000)' },
+      },
+    },
+  },
+  {
+    method: 'GET',
+    path: '/api/runs/detail',
+    tag: 'Background Runs',
+    summary: 'Fetch full state, buffered events, and results for a single background run',
+    query: [{ name: 'id', required: true, description: 'Background run ID', schema: { type: 'string', pattern: '^[a-zA-Z0-9_-]{4,64}$' } }],
+  },
+  {
+    method: 'GET',
+    path: '/api/runs/stream',
+    tag: 'Background Runs',
+    summary: 'Stream buffered and live background run events via SSE',
+    responseContentType: 'text/event-stream',
+    responseDescription: 'SSE stream of snapshot, event, and done frames with 20s ping keepalive',
+    query: [{ name: 'id', required: true, description: 'Background run ID', schema: { type: 'string', pattern: '^[a-zA-Z0-9_-]{4,64}$' } }],
+  },
+  {
+    method: 'POST',
+    path: '/api/runs/cancel',
+    tag: 'Background Runs',
+    summary: 'Cancel an active queued or running background run',
+    requestBody: { required: true, requiredProps: ['id'], properties: { id: { type: 'string' } } },
+  },
+  {
+    method: 'POST',
+    path: '/api/runs/apply',
+    tag: 'Background Runs',
+    summary: 'Apply non-conflicting proposed files from a completed background run to the workspace',
+    requestBody: { required: true, requiredProps: ['id'], properties: { id: { type: 'string' } } },
+  },
+
   // Run Journal
   { method: 'GET', path: '/api/runs/journal', tag: 'Run Journal', summary: 'Load the persisted run journal for the active workspace' },
   {

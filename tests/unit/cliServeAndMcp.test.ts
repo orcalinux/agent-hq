@@ -180,6 +180,8 @@ describe('CLI --serve, MCP stdio server, and headless run mode', () => {
         'agent_hq_worker_verify',
         'agent_hq_list_models',
         'agent_hq_run_prompt',
+        'agent_hq_start_background_run',
+        'agent_hq_get_background_run',
         'agent_hq_progress_get',
         'agent_hq_progress_upsert',
         'agent_hq_progress_checkpoint',

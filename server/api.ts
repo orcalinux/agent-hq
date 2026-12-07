@@ -39,6 +39,15 @@ import { cloneRepository, repoDetails } from './gitInfo';
 import { addLessons, deleteLesson, indexLessons, LESSONS_FILE, lessonsFor, loadLessons, memoryContext, MemoryError, searchLessons, updateLesson, type LessonInput } from './memory';
 import { currentEmbedder, embeddingStatus, forgetEmbedder, pullModel } from './embeddings';
 import { clearJournal, loadJournal, saveJournal } from './runJournal';
+import {
+  applyServerRun,
+  cancelServerRun,
+  getServerRun,
+  listServerRuns,
+  RunManagerError,
+  startServerRun,
+  streamServerRun,
+} from './runManager';
 import { checkAgentUpdates } from './agentUpdates';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
 import { callComputer, computerStatus, computerTools, setComputerAccess } from './computerUse';
@@ -230,6 +239,48 @@ const routes: Record<string, Handler> = {
 
   'GET /api/openapi.json': async (_req, res) => {
     send(res, 200, buildOpenApiSpec());
+  },
+
+  'GET /api/runs': async (_req, res) => {
+    send(res, 200, { ok: true, runs: listServerRuns(getWorkspaceRoot()) });
+  },
+
+  'POST /api/runs': async (req, res) => {
+    const body = await readJson(req);
+    const run = startServerRun(getWorkspaceRoot(), {
+      prompt: body.prompt,
+      mode: body.mode,
+      model: body.model,
+      verify: body.verify,
+      worktree: body.worktree,
+      apply: body.apply,
+      goalId: body.goalId,
+      continueGoal: body.continueGoal,
+      timeoutMs: body.timeoutMs,
+      source: 'api',
+    });
+    send(res, 200, { ok: true, run });
+  },
+
+  'GET /api/runs/detail': async (_req, res, url) => {
+    const run = getServerRun(getWorkspaceRoot(), url.searchParams.get('id'));
+    send(res, 200, { ok: true, run });
+  },
+
+  'GET /api/runs/stream': async (req, res, url) => {
+    streamServerRun(req, res, getWorkspaceRoot(), url.searchParams.get('id'));
+  },
+
+  'POST /api/runs/cancel': async (req, res) => {
+    const body = await readJson(req);
+    const run = await cancelServerRun(getWorkspaceRoot(), body.id);
+    send(res, 200, { ok: true, run });
+  },
+
+  'POST /api/runs/apply': async (req, res) => {
+    const body = await readJson(req);
+    const out = applyServerRun(getWorkspaceRoot(), body.id);
+    send(res, 200, { ok: true, appliedFiles: out.appliedFiles, skipped: out.skipped, run: out.run });
   },
 
   'GET /api/runs/journal': async (_req, res) => {
@@ -1112,7 +1163,14 @@ export function createApiMiddleware() {
     try {
       await handler(req, res, url);
     } catch (err) {
-      const status = err instanceof HttpError || err instanceof MemoryError || err instanceof ProgressError || err instanceof FontError ? err.status : 500;
+      const status =
+        err instanceof HttpError ||
+        err instanceof MemoryError ||
+        err instanceof ProgressError ||
+        err instanceof FontError ||
+        err instanceof RunManagerError
+          ? err.status
+          : 500;
       if (!res.headersSent) send(res, status, { ok: false, error: (err as Error).message });
       else res.end();
     }

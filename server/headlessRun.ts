@@ -36,14 +36,41 @@ export interface HeadlessRunOptions {
   worktree?: boolean;
   goalId?: string;
   continueGoal?: boolean;
-  source?: 'cli' | 'mcp';
+  source?: 'cli' | 'mcp' | 'server';
+  /** Stable run identifier (used for staging/journal); defaults to a random `headless-xxxxxxxx`. */
+  runId?: string;
+  /** Caller-owned cancellation signal; aborting it cancels in-flight model calls and skips staging/apply. */
+  signal?: AbortSignal;
+  /** Structured lifecycle events for background/server-owned runs. */
+  onEvent?: (event: HeadlessRunEvent) => void;
   onProgress?: (line: string) => void;
   chatFn?: (req: ChatRequest) => Promise<ChatResult>;
   resolveModelFn?: (ref?: string) => Promise<ResolvedHeadlessModel>;
 }
 
+export type HeadlessRunEventType =
+  | 'started'
+  | 'planned'
+  | 'task_started'
+  | 'task_completed'
+  | 'task_failed'
+  | 'staged'
+  | 'verified'
+  | 'applied'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface HeadlessRunEvent {
+  type: HeadlessRunEventType | (string & {});
+  ts: number;
+  data: Record<string, unknown>;
+}
+
 export interface HeadlessRunResult {
   ok: boolean;
+  /** True when the run stopped because the caller's AbortSignal fired. */
+  cancelled?: boolean;
   mode: HeadlessRunMode;
   model: string;
   workspace: string;
@@ -277,11 +304,63 @@ async function buildWorkspaceContext(root: string, prompt: string, goalId?: stri
   return `Workspace root: ${root}\nFiles (${files.length}${tree.truncated ? ', truncated' : ''}):\n${treeText}${lessonsText}${progressText}`;
 }
 
+class HeadlessCancelledError extends Error {
+  constructor() {
+    super('Run cancelled.');
+  }
+}
+
+type EmitFn = (type: HeadlessRunEventType, data?: Record<string, unknown>) => void;
+
 /**
  * Executes a prompt or orchestrated multi-task build headlessly from CLI or MCP
  * without requiring the Chromium/Electron UI runtime.
  */
 export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<HeadlessRunResult> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (opts.signal) {
+    if (opts.signal.aborted) controller.abort();
+    else opts.signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const emit: EmitFn = (type, data = {}) => {
+    if (!opts.onEvent) return;
+    try {
+      opts.onEvent({ type, ts: Date.now(), data });
+    } catch {
+      /* event listeners must never break a run */
+    }
+  };
+  try {
+    let result = await executeHeadlessMission(opts, controller, emit);
+    if (controller.signal.aborted && !result.ok) {
+      result = { ...result, cancelled: true, error: 'Run cancelled.' };
+    }
+    if (result.cancelled) {
+      emit('cancelled', { error: result.error ?? 'Run cancelled.' });
+    } else if (result.ok) {
+      emit('completed', {
+        ok: true,
+        mode: result.mode,
+        model: result.model,
+        usage: result.usage,
+        tasks: result.tasks?.length ?? 0,
+        proposedFiles: result.proposedFiles?.length ?? 0,
+        appliedFiles: result.appliedFiles ?? [],
+      });
+    } else {
+      emit('failed', { error: result.error ?? 'Run failed.', usage: result.usage });
+    }
+    return result;
+  } finally {
+    opts.signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+async function executeHeadlessMission(opts: HeadlessRunOptions, controller: AbortController, emit: EmitFn): Promise<HeadlessRunResult> {
+  const throwIfCancelled = () => {
+    if (controller.signal.aborted) throw new HeadlessCancelledError();
+  };
   const mode: HeadlessRunMode = opts.mode ?? 'ask';
   let prompt = String(opts.prompt ?? '').trim();
   const root = opts.workspace ? path.resolve(opts.workspace) : getWorkspaceRoot();
@@ -313,8 +392,11 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
     return { ok: false, mode, model: opts.model ?? '', workspace: root, usage: usageTotals, error: 'A non-empty prompt is required.' };
   }
 
+  if (controller.signal.aborted) {
+    return { ok: false, cancelled: true, mode, model: opts.model ?? '', workspace: root, usage: usageTotals, error: 'Run cancelled.' };
+  }
+
   const runChat = opts.chatFn ?? chat;
-  const controller = new AbortController();
   const noopDelta = () => undefined;
   let resolved: ResolvedHeadlessModel;
   try {
@@ -322,6 +404,12 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
   } catch (err) {
     return { ok: false, mode, model: opts.model ?? '', workspace: root, usage: usageTotals, error: (err as Error).message };
   }
+  if (controller.signal.aborted) {
+    return { ok: false, cancelled: true, mode, model: resolved.ref, workspace: root, usage: usageTotals, error: 'Run cancelled.' };
+  }
+
+  const runId = opts.runId ?? `headless-${randomUUID().slice(0, 8)}`;
+  emit('started', { runId, mode, model: resolved.ref, workspace: root });
 
   const recordUsage = (res: ChatResult) => {
     usageTotals.inputTokens += res.usage?.inputTokens ?? 0;
@@ -329,7 +417,9 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
   };
 
   try {
+    throwIfCancelled();
     const context = await buildWorkspaceContext(root, prompt, opts.goalId);
+    throwIfCancelled();
 
     if (mode === 'ask') {
       opts.onProgress?.(`Running ask prompt with ${resolved.ref}...`);
@@ -343,6 +433,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
         onDelta: noopDelta,
       });
       recordUsage(res);
+      throwIfCancelled();
       return {
         ok: true,
         mode,
@@ -370,10 +461,12 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
       onDelta: noopDelta,
     });
     recordUsage(planRes);
+    throwIfCancelled();
 
     let plan: { summary: string; tasks: HeadlessPlanTask[] };
     if (mode === 'plan') {
       plan = parsePlanTasks(planRes.text, prompt);
+      emit('planned', { summary: plan.summary, tasks: plan.tasks.map((t) => ({ id: t.id, title: t.title, agentId: t.agentId, dependsOn: t.dependsOn })) });
       return {
         ok: true,
         mode,
@@ -392,6 +485,8 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
         tasks: [{ id: 't1', title: 'Execute request', description: prompt, agentId: 'agent-backend', dependsOn: [] }],
       };
     }
+    throwIfCancelled();
+    emit('planned', { summary: plan.summary, tasks: plan.tasks.map((t) => ({ id: t.id, title: t.title, agentId: t.agentId, dependsOn: t.dependsOn })) });
 
     interface LiveTask extends SchedulableTask {
       description: string;
@@ -417,14 +512,24 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
     const maxParallel = parallelLimit(undefined);
 
     for (;;) {
+      if (controller.signal.aborted) {
+        for (const t of workTasks) {
+          if (t.status === 'pending') {
+            t.status = 'failed';
+            t.error = 'Run cancelled.';
+          }
+        }
+      }
       const { start, blocked } = planNextWave(workTasks, new Set(running.keys()), maxParallel);
       for (const b of blocked) {
         b.task.status = 'failed';
         b.task.error = `Blocked by failed dependency ${b.dependency.id}`;
+        emit('task_failed', { taskId: b.task.id, title: b.task.title, error: b.task.error });
       }
       for (const task of start) {
         task.status = 'in_progress';
         opts.onProgress?.(`Executing task ${task.id}: ${task.title}`);
+        emit('task_started', { taskId: task.id, title: task.title, agentId: task.assignedAgentId ?? null });
         const depOutputs = task.dependsOn
           .map((depId) => byId.get(depId))
           .filter((d): d is LiveTask => Boolean(d && d.output))
@@ -454,15 +559,18 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
               onDelta: noopDelta,
             });
             recordUsage(taskRes);
+            throwIfCancelled();
             const cleanText = stripThinking(taskRes.text).trim();
             task.output = cleanText;
             const blocks = extractFileBlocks(taskRes.text);
             task.filesProposed = blocks.map((b) => b.path);
             for (const b of blocks) proposedRaw.push({ path: b.path, content: b.content, taskId: task.id });
             task.status = 'completed';
+            emit('task_completed', { taskId: task.id, title: task.title, filesProposed: task.filesProposed });
           } catch (err) {
             task.status = 'failed';
             task.error = (err as Error).message;
+            emit('task_failed', { taskId: task.id, title: task.title, error: task.error });
           }
         })();
         running.set(task.id, promise);
@@ -474,6 +582,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
       );
       running.delete(doneKey);
     }
+    throwIfCancelled();
 
     const ancestors = ancestorsMap(plan.tasks);
     const related = (a: string, b: string) => a === b || Boolean(ancestors.get(a)?.has(b)) || Boolean(ancestors.get(b)?.has(a));
@@ -500,7 +609,6 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
     let stagedWorktreePath: string | undefined;
     let verification: HeadlessRunResult['verification'];
 
-    const runId = `headless-${randomUUID().slice(0, 8)}`;
     if (opts.worktree || opts.verify) {
       opts.onProgress?.('Staging worker worktree...');
       const staged = await stageTaskWorkspace(
@@ -510,6 +618,8 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
         1,
         cleanFiles.map(({ path: filePath, content }) => ({ path: filePath, content })),
       );
+      emit('staged', { kind: staged.kind, worktreePath: staged.path ?? null, files: cleanFiles.map((f) => f.path), ...(staged.reason ? { reason: staged.reason } : {}) });
+      throwIfCancelled();
       if (staged.kind === 'worktree' && staged.path) {
         stagedWorktreePath = staged.path;
         if (opts.verify) {
@@ -523,6 +633,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
             durationMs: res.durationMs,
             worktreePath: staged.path,
           };
+          emit('verified', { command: verification.command, exitCode: verification.exitCode, durationMs: verification.durationMs });
         }
       } else if (opts.verify) {
         verification = {
@@ -531,8 +642,10 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
           output: staged.reason ?? 'Could not stage an isolated worktree for verification.',
           durationMs: 0,
         };
+        emit('verified', { command: verification.command, exitCode: null, durationMs: 0 });
       }
     }
+    throwIfCancelled();
 
     const appliedFiles: string[] = [];
     const failedTasks = workTasks.filter((t) => t.status === 'failed');
@@ -542,6 +655,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
         writeFile(root, file.path, file.content, { overwrite: true });
         appliedFiles.push(file.path);
       }
+      if (appliedFiles.length) emit('applied', { files: appliedFiles });
     }
 
     const ok = failedTasks.length === 0 && (!opts.verify || verification?.exitCode === 0);
@@ -584,7 +698,7 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
           blockers: failedTasks.map((t) => `${t.title}: ${t.error || 'failed'}`),
           nextHandoff: ok ? 'Review applied/staged files and continue next pending items.' : 'Inspect failing task or verification error and retry.',
           runId,
-          source: opts.source ?? 'cli',
+          source: opts.source === 'server' ? 'auto' : (opts.source ?? 'cli'),
         });
       } catch {
         /* progress checkpoint is best-effort */
@@ -616,13 +730,15 @@ export async function runHeadlessMission(opts: HeadlessRunOptions): Promise<Head
         : {}),
     };
   } catch (err) {
+    const cancelled = err instanceof HeadlessCancelledError || controller.signal.aborted;
     return {
       ok: false,
+      ...(cancelled ? { cancelled: true } : {}),
       mode,
       model: resolved.ref,
       workspace: root,
       usage: usageTotals,
-      error: (err as Error).message,
+      error: cancelled ? 'Run cancelled.' : (err as Error).message,
     };
   }
 }

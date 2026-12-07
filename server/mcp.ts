@@ -10,6 +10,7 @@ import { runHeadlessMission, type HeadlessRunMode } from './headlessRun';
 import { addLessons, lessonsFor, loadLessons, memoryContext, searchLessons, type LessonInput } from './memory';
 import { addCheckpoint, loadProgress, progressContext, upsertGoal, type UpsertGoalInput } from './progress';
 import { discoverModels, envKeyFor, PROVIDERS } from './providers';
+import { getServerRun, listServerRuns, startServerRun } from './runManager';
 import { executionTimeoutMs, parseAllowedCommand } from './security';
 import { stageTaskWorkspace, verifyTaskWorkspace } from './taskWorkspaces';
 import { gitStatus, readFile, scanTree, writeFile } from './workspace';
@@ -173,6 +174,34 @@ export const MCP_TOOLS: McpToolSpec[] = [
         worktree: { type: 'boolean', description: 'Stage candidate changes in an isolated Git worktree' },
         goalId: { type: 'string', description: 'Optional persistent progress goal ID' },
         continueGoal: { type: 'boolean', description: 'Synthesize continuation prompt from active goal checkpoint' },
+      },
+    },
+  },
+  {
+    name: 'agent_hq_start_background_run',
+    description: 'Start a detached server-owned background run (ask, plan, or build) that persists under .agent-hq/runs/ and returns immediately with its run ID.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string' },
+        mode: { type: 'string', enum: ['ask', 'plan', 'build'] },
+        model: { type: 'string', description: 'Optional model reference (<providerId>:<modelId>)' },
+        verify: { type: 'string', description: 'Optional allow-listed verification command' },
+        apply: { type: 'boolean', description: 'Automatically apply clean proposed files when build succeeds' },
+        worktree: { type: 'boolean', description: 'Stage candidate changes in an isolated Git worktree' },
+        goalId: { type: 'string', description: 'Optional persistent progress goal ID' },
+        continueGoal: { type: 'boolean', description: 'Synthesize continuation prompt from active goal checkpoint' },
+        timeoutMs: { type: 'integer', minimum: 1000, maximum: 600000, description: 'Bounded run timeout in milliseconds (1000-600000)' },
+      },
+    },
+  },
+  {
+    name: 'agent_hq_get_background_run',
+    description: 'Inspect a background run (status, buffered events, and results) by ID, or list recent workspace background runs when id is omitted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Background run ID (omit to list all runs in the workspace)' },
       },
     },
   },
@@ -405,6 +434,31 @@ async function callMcpTool(name: string, args: Record<string, unknown>, root: st
         continueGoal,
         source: 'mcp',
       });
+    }
+    case 'agent_hq_start_background_run':
+    case 'start_background_run': {
+      const run = startServerRun(root, {
+        prompt: args.prompt,
+        mode: args.mode,
+        model: args.model,
+        verify: args.verify,
+        apply: args.apply,
+        worktree: args.worktree,
+        goalId: args.goalId,
+        continueGoal: args.continueGoal,
+        timeoutMs: args.timeoutMs,
+        source: 'mcp',
+      });
+      return { ok: true, run };
+    }
+    case 'agent_hq_get_background_run':
+    case 'get_background_run': {
+      const hasId = args.id !== undefined || args.runId !== undefined;
+      if (!hasId) {
+        return { ok: true, runs: listServerRuns(root) };
+      }
+      const id = args.id !== undefined ? args.id : args.runId;
+      return { ok: true, run: getServerRun(root, id) };
     }
     case 'agent_hq_progress_get': {
       const store = loadProgress(root);
