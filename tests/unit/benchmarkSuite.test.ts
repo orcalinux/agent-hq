@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   computeSummary,
@@ -15,6 +17,8 @@ import {
 
 describe('Benchmark Suite v2', () => {
   it('defines 25 well-formed tiered tasks with unique IDs and non-empty tests', () => {
+    const raw = fs.readFileSync(path.resolve('scripts/benchmark.mjs'), 'utf8');
+    expect(raw.startsWith('#!')).toBe(false);
     expect(TASKS).toHaveLength(25);
     const ids = new Set(TASKS.map((t) => t.id));
     expect(ids.size).toBe(25);

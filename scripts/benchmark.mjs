@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Agent HQ Benchmark Suite v2: 25 tiered coding tasks (easy, medium, hard, adversarial) across
 // algorithms, parsing, security hardening, bug fixing, concurrency, and architecture.
 // Works with any OpenAI-compatible endpoint (DeepSeek, OpenRouter, OpenAI, Ollama, Magpie).
