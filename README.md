@@ -18,8 +18,8 @@
   <a href="CHANGELOG.md"><img src="https://img.shields.io/github/package-json/v/orcalinux/agent-hq?label=version&color=2563eb" alt="Version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-15803d" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/React-19-149eca?logo=react&amp;logoColor=white" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&amp;logoColor=white" alt="TypeScript 5.8" />
-  <img src="https://img.shields.io/badge/Vite-6-646cff?logo=vite&amp;logoColor=white" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&amp;logoColor=white" alt="TypeScript 7" />
+  <img src="https://img.shields.io/badge/Vite-8-646cff?logo=vite&amp;logoColor=white" alt="Vite 8" />
   <img src="https://img.shields.io/badge/Tailwind-4-0891b2?logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS 4" />
   <img src="https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20%7C%20DeepSeek%20%7C%20Ollama%20%7C%20Magpie-7c3aed" alt="Providers" />
   <img src="https://img.shields.io/badge/desktop-Linux%20%7C%20Windows%20%7C%20macOS-0f766e?logo=electron&amp;logoColor=white" alt="Desktop: Linux, Windows, macOS" />
@@ -47,6 +47,11 @@
 ## What it is
 
 You open a project folder, describe what you need to **Sovereign** (the orchestrator), review the plan it proposes, and approve it. Agents then work on the tasks in dependency order (independent tasks run in parallel), each with the model Sovereign picked for that task. Everything runs on your machine and uses the AI subscriptions and CLIs you already have.
+
+<p align="center">
+  <img src="docs/diagrams/concept-command-center.png" alt="Agent HQ System Concept: Sovereign Conductor coordinating parallel isolated Git worktree specialists, N+1 mentor review, Sentinel QA, Persistent Progress Ledger, and Hybrid Memory" width="900" /><br />
+  <sub>One orchestrator plans DAG waves, delegates across isolated Git worktrees, gates every delivery with QA &amp; verification, and retains continuity in local Progress &amp; Memory vaults.</sub>
+</p>
 
 ## Highlights
 
@@ -94,6 +99,14 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 
 ## How a run works
 
+<p align="center">
+  <img src="docs/diagrams/how-a-run-works.png" alt="How a Mission Runs: Stage 1 Plan and Context, Stage 2 Parallel Worktree Wave with 402/429 failover, Stage 3 Isolated Verification and Sentinel QA with targeted rework loop, Stage 4 Permission-gated delivery and Post-run reflection" width="900" /><br />
+  <sub>End-to-end execution flow: bounded targeted rework, isolated verification, permission modes, and post-run checkpoint + reflection feedback loops.</sub>
+</p>
+
+<details>
+<summary>View Mermaid text diagram</summary>
+
 ```mermaid
 flowchart LR
   A["Your request"] --> B["Sovereign plans (Memory + Progress recall)"]
@@ -110,6 +123,8 @@ flowchart LR
   K --> M["Reflect lessons + save Progress checkpoint"]
   L --> M
 ```
+
+</details>
 
 ## Agent permissions (auto mode)
 
@@ -132,8 +147,16 @@ Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 
 Multi-hour or multi-session projects should never lose context across window restarts, `/clear`, quota pauses, or model switches. Agent HQ separates **transient live run state** from the **durable project goal ledger** anchored inside `<project>/.agent-hq/progress/`:
 
 <p align="center">
+  <img src="docs/diagrams/persistent-task-manager.png" alt="Persistent Task Manager continuity architecture: Continuity Bridge spanning restarts and model switches, Durable Vault (goals.json and PROGRESS.md), and strict verification gate" width="900" /><br />
+  <sub>Continuity across restarts and provider switches: UI, chat commands, and CLI/MCP sync into atomic <code>goals.json</code> &amp; <code>PROGRESS.md</code>, promoting items to <code>verified</code> only after passing checks or manual sign-off.</sub>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/progress.png" alt="Agent HQ Persistent Progress Tracker showing checklist verification status, architectural decisions, acceptance criteria and recorded checkpoints" width="900" />
 </p>
+
+<details>
+<summary>View Mermaid text diagram</summary>
 
 ```mermaid
 flowchart TD
@@ -171,6 +194,8 @@ flowchart TD
   Blocked --> Goals
 ```
 
+</details>
+
 - **Strict verification gating:** Checklist items move through `pending` → `in_progress` → `completed` → `verified` (or `blocked`). Live AI runs cannot self-certify `verified` — only a passing verification command (`exit 0`) or explicit manual sign-off promotes an item to `verified`.
 - **Portable checkpoints & handoffs:** Every checkpoint records `touchedFiles`, verification exit status, `qaVerdict`, blockers, and `nextHandoff`, so `/continue`, **Continue from checkpoint**, or `agent-hq run --continue` resumes from the exact verified frontier even after switching providers or restarting the app.
 - **Git-shared or local-only:** Keep `.agent-hq/progress/` tracked in Git for team collaboration, or toggle **Keep local (.gitignore)** in **Tasks → Progress** to exclude it automatically.
@@ -187,8 +212,16 @@ flowchart TD
 Agents keep what they learn **per project**, in plain JSON you can read, edit and commit: `<project>/.agent-hq/memory/lessons.json`. A `.gitignore` inside `.agent-hq/memory/` keeps the vector cache (`embeddings.json`) out of git.
 
 <p align="center">
+  <img src="docs/diagrams/agent-memory.png" alt="Hybrid Project Memory Architecture: 4 learning sources flowing through Jaccard deduplication into lessons.json and embeddings.json, retrieved via Pinned + BM25 + Ollama cosine RRF into Growth mastery" width="900" /><br />
+  <sub>Write Path (Teaching, N+1 Mentors, QA Failures, Reflection) → Jaccard deduplication &amp; local JSON Vault → Pinned + BM25 + Ollama RRF recall &amp; Growth mastery.</sub>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/memory.png" alt="Agent memory side panel showing pinned lessons, kinds, usage counters, Teach form and hybrid search" width="900" />
 </p>
+
+<details>
+<summary>View Mermaid text diagram</summary>
 
 ```mermaid
 flowchart TD
@@ -232,6 +265,8 @@ flowchart TD
   LessonsJSON --> BM25
   EmbedIdx --> Ollama
 ```
+
+</details>
 
 - **Teach directly.** In chat, `/remember Always run the formatter before QA` saves a lesson for the whole team; `/remember @Pulse Use Tailwind classes, not inline styles` saves it for one agent. Agents → pick an agent → **Memory** has a Teach form, search, pin, edit and delete.
 - **Chat commands.** Type `/` to pick a command, `@` to search the team by name, title or ID, and `#` to cite an active task (expanding its status, error and QA feedback into your prompt). **↑/↓** choose, **Tab** or **Enter** insert, **Escape** closes. Built-in commands: `/help`, `/status`, `/model [ref | @agent <ref>]` (show or switch Sovereign's or an agent's model with connected-model autocomplete), `/btw <question>` (quick side question isolated from Sovereign's main conversation history), `/consult @agent <question>` (ask a specialist directly using its own persona and model), `/clear` (or `/new`), `/ask`, `/plan`, `/build` (add text to send it in that mode, such as `/plan add a login page`), `/approval ask|auto|full`, `/team adaptive|fixed`, `/stop`, `/resume`, `/progress`, `/checkpoint <note>`, `/continue [direction]`, `/open <view>` and `/remember`. You can also define **custom slash commands** in **Settings → Chat commands** using reusable prompt templates with `{{input}}` / `$ARGUMENTS`, positional `$1`–`$9`, `{{file}}`, and `{{project}}`, plus an optional mode switch (or install/export them via **Settings → Modular packs**). Options complete after `/model`, `/approval`, `/team` and `/open`. `/approval` can only tighten approvals; loosening them needs the confirmation in the approval picker. Custom commands cannot override built-in commands or change approvals. Completion keeps your draft and never sends it. Names with spaces or duplicate names insert the agent's unique ID so `/remember` and `/consult` reach the correct agent. In ordinary messages, mentions remain context for Sovereign rather than sending a separate message to that agent.
@@ -409,7 +444,7 @@ Desktop tests also open every view from the built app, check the role cards and 
 
 `npm run demo` makes a narrated walkthrough video of the whole app from the same scripted run, with no credit used; see [docs/demo-video.md](docs/demo-video.md).
 
-To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots` (web/UI suite) and `node scripts/capture-desktop-screenshots.mjs` under `xvfb-run` + `openbox` (Electron desktop views). After changing the logo, `npm run icons` renders the app, installer and tray icons. Run `npm run test:coverage` for unit coverage across frontend, server, and Electron modules, `npm run bench:self-test` for offline Benchmark Suite v2 verification (`scripts/benchmark.mjs`), and `npm run bench:ci` for the zero-network orchestration benchmark (`scripts/bench-orchestrator.ts`). GitHub CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs cross-OS unit tests (`ubuntu-latest`, `windows-latest`, `macos-latest`), dependency audits, `bench:ci`, website checks, sharded dev/built E2E suites, and Electron desktop tests, alongside nightly clean-container install and Node 24 checks ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)).
+To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots` (web/UI suite) and `node scripts/capture-desktop-screenshots.mjs` under `xvfb-run` + `openbox` (Electron desktop views); run `node scripts/render-readme-diagrams.mjs` to regenerate the illustrated README architecture visuals (`docs/diagrams/*.png`). After changing the logo, `npm run icons` renders the app, installer and tray icons. Run `npm run test:coverage` for unit coverage across frontend, server, and Electron modules, `npm run bench:self-test` for offline Benchmark Suite v2 verification (`scripts/benchmark.mjs`), and `npm run bench:ci` for the zero-network orchestration benchmark (`scripts/bench-orchestrator.ts`). GitHub CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs cross-OS unit tests (`ubuntu-latest`, `windows-latest`, `macos-latest`), dependency audits, `bench:ci`, website checks, sharded dev/built E2E suites, and Electron desktop tests, alongside nightly clean-container install and Node 24 checks ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)).
 
 ## Benchmarks
 
