@@ -84,6 +84,21 @@ describe('DeepSeek API provider support', () => {
     expect(models.find((m) => m.id === 'deepseek-chat')?.capabilities).toEqual(['chat']);
   });
 
+  it('attaches published fallback pricing to known DeepSeek models and leaves unknown ones unpriced', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }, { id: 'deepseek-v4-pro' }, { id: 'deepseek-flash' }, { id: 'deepseek-custom-ft' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const models = await discoverModels({ providerId: 'deepseek', method: 'api_key', apiKey: 'sk-ds', connectedAt: 'now' });
+    const byId = Object.fromEntries(models.map((m) => [m.id, m.pricing]));
+    expect(byId['deepseek-chat']).toMatchObject({ source: 'provider', inputPerM: 0.28, outputPerM: 0.42, cacheReadPerM: 0.028 });
+    expect(byId['deepseek-reasoner']).toMatchObject({ source: 'provider', inputPerM: 0.28, outputPerM: 0.42 });
+    expect(byId['deepseek-v4-pro']?.inputPerM).toBeGreaterThan(byId['deepseek-flash']!.inputPerM);
+    expect(byId['deepseek-custom-ft']).toBeUndefined();
+  });
+
   it('verifies DeepSeek connections via https://api.deepseek.com/models and reports HTTP 402 clearly', async () => {
     const requests: Array<{ url: string; auth: string | null }> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

@@ -20,6 +20,52 @@ describe('Magpie gateway models', () => {
     expect(models[1].pricing).toBeUndefined();
   });
 
+  it('parses live USD-per-token pricing into per-million rates without float noise', () => {
+    const [model] = parseMagpieModels({
+      data: [{
+        id: 'claude/claude-sonnet-4-5',
+        pricing: { prompt: '0.000003', completion: '0.000015', input_cache_read: '0.0000003', input_cache_write: '0.00000375' },
+        reasoning: true,
+        supported_parameters: ['tools', 'reasoning'],
+      }],
+    });
+    expect(model.pricing).toEqual({ source: 'provider', inputPerM: 3, outputPerM: 15, cacheReadPerM: 0.3, cacheWritePerM: 3.75 });
+    expect(model.capabilities).toEqual(['chat', 'tools', 'reasoning']);
+  });
+
+  it('flags reasoning from either signal, and omits cache rates that are not reported', () => {
+    const models = parseMagpieModels({
+      data: [
+        { id: 'a', reasoning: true, pricing: { prompt: '0.000001', completion: '0.000002' } },
+        { id: 'b', supported_parameters: ['reasoning'] },
+        { id: 'c', reasoning: 'yes', supported_parameters: ['tools'] },
+      ],
+    });
+    const byId = Object.fromEntries(models.map((m) => [m.id, m]));
+    expect(byId.a.capabilities).toEqual(['chat', 'reasoning']);
+    expect(byId.a.pricing).toEqual({ source: 'provider', inputPerM: 1, outputPerM: 2 });
+    expect(byId.b.capabilities).toEqual(['chat', 'reasoning']);
+    expect(byId.c.capabilities).toEqual(['chat', 'tools']);
+  });
+
+  it('keeps genuinely free models at $0 but never invents or accepts invalid pricing', () => {
+    const models = parseMagpieModels({
+      data: [
+        { id: 'free', pricing: { prompt: '0', completion: '0' } },
+        { id: 'half', pricing: { prompt: '0.000001' } },
+        { id: 'neg', pricing: { prompt: '-0.000001', completion: '0.000002' } },
+        { id: 'nan', pricing: { prompt: 'abc', completion: '0.000002' } },
+        { id: 'null', pricing: { prompt: null, completion: null } },
+        { id: 'empty', pricing: { prompt: '', completion: '' } },
+        { id: 'badcache', pricing: { prompt: '0.000001', completion: '0.000002', input_cache_read: '-1', input_cache_write: 'x' } },
+      ],
+    });
+    const byId = Object.fromEntries(models.map((m) => [m.id, m.pricing]));
+    expect(byId.free).toEqual({ source: 'provider', inputPerM: 0, outputPerM: 0 });
+    for (const id of ['half', 'neg', 'nan', 'null', 'empty']) expect(byId[id]).toBeUndefined();
+    expect(byId.badcache).toEqual({ source: 'provider', inputPerM: 1, outputPerM: 2 });
+  });
+
   it('handles an empty answer', () => {
     expect(parseMagpieModels({})).toEqual([]);
   });

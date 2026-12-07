@@ -4,7 +4,8 @@ import os from 'os';
 import path from 'path';
 import type { ConnectionMethod, ProviderId, StoredConnection } from './config';
 import { claudeCliUsage, claudeModelChoices, observeCliModels, reportedClaudeModels, type ClaudeCliUsage } from './cliModelIdentity';
-import type { ClaudePricing } from './claudeCatalog';
+import type { ModelPricing } from '../src/types/model';
+import { withKnownPricing } from './modelPricingCatalog';
 import { endpointFromHost, providerFetch, validateEndpoint } from './network';
 import { parseCodexEvents } from './codexEvents';
 
@@ -18,7 +19,7 @@ export interface ModelInfo {
   canonicalRef?: string;
   contextWindow?: number;
   capabilities: string[];
-  pricing?: { inputPerM: number; outputPerM: number; source: 'provider' | 'local' } | ClaudePricing;
+  pricing?: ModelPricing;
 }
 
 export interface ChatMessage {
@@ -177,6 +178,33 @@ export interface MagpieModelEntry {
   context_window?: unknown;
   modalities?: { input?: unknown };
   supported_parameters?: unknown;
+  reasoning?: unknown;
+  /** USD per token, as decimal strings (OpenRouter-compatible). */
+  pricing?: { prompt?: unknown; completion?: unknown; input_cache_read?: unknown; input_cache_write?: unknown };
+}
+
+/** USD-per-token → USD-per-million, rounded so 0.000003 becomes 3 and not 3.0000000000000004. */
+const perMillion = (perToken: unknown): number | undefined => {
+  if (perToken === null || perToken === undefined || perToken === '' || typeof perToken === 'boolean') return undefined;
+  const n = Number(perToken);
+  return Number.isFinite(n) && n >= 0 ? Number((n * 1_000_000).toFixed(6)) : undefined;
+};
+
+/** Live Magpie pricing. Only reported when both prompt and completion rates are valid; never guessed. */
+function magpiePricing(raw: MagpieModelEntry['pricing']): ModelPricing | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const inputPerM = perMillion(raw.prompt);
+  const outputPerM = perMillion(raw.completion);
+  if (inputPerM === undefined || outputPerM === undefined) return undefined;
+  const cacheReadPerM = perMillion(raw.input_cache_read);
+  const cacheWritePerM = perMillion(raw.input_cache_write);
+  return {
+    inputPerM,
+    outputPerM,
+    ...(cacheReadPerM !== undefined ? { cacheReadPerM } : {}),
+    ...(cacheWritePerM !== undefined ? { cacheWritePerM } : {}),
+    source: 'provider',
+  };
 }
 
 /** Turns Magpie's /v1/models answer into Agent HQ models. Routing groups come first. */
@@ -189,6 +217,8 @@ export function parseMagpieModels(data: { data?: MagpieModelEntry[] }, via: Conn
     const capabilities = ['chat'];
     if (Array.isArray(m.modalities?.input) && m.modalities.input.includes('image')) capabilities.push('vision');
     if (Array.isArray(m.supported_parameters) && m.supported_parameters.includes('tools')) capabilities.push('tools');
+    if (m.reasoning === true || (Array.isArray(m.supported_parameters) && m.supported_parameters.includes('reasoning'))) capabilities.push('reasoning');
+    const pricing = magpiePricing(m.pricing);
     models.push({
       ref: `magpie:${m.id}`,
       providerId: 'magpie',
@@ -197,6 +227,7 @@ export function parseMagpieModels(data: { data?: MagpieModelEntry[] }, via: Conn
       via,
       ...(Number.isFinite(ctx) && ctx > 0 ? { contextWindow: ctx } : {}),
       capabilities,
+      ...(pricing ? { pricing } : {}),
     });
   }
   return models.sort((a, b) => Number(!a.id.startsWith('group/')) - Number(!b.id.startsWith('group/')));
@@ -500,7 +531,7 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
       const data = (await httpJson('https://api.anthropic.com/v1/models?limit=100', {
         headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       })) as { data?: Array<{ id: string; display_name?: string }> };
-      return (data.data ?? []).map((m) => ({
+      return (data.data ?? []).map((m) => withKnownPricing({
         ref: `anthropic:${m.id}`,
         providerId,
         id: m.id,
@@ -517,7 +548,7 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
       return (data.data ?? [])
         .filter((m) => !OPENAI_NON_CHAT.test(m.id))
         .sort((a, b) => a.id.localeCompare(b.id))
-        .map((m) => ({ ref: `openai:${m.id}`, providerId, id: m.id, name: m.id, via: method, capabilities: ['chat'] }));
+        .map((m) => withKnownPricing({ ref: `openai:${m.id}`, providerId, id: m.id, name: m.id, via: method, capabilities: ['chat'] }));
     }
     case 'google': {
       if (!key) throw new Error('No API key available.');
@@ -530,7 +561,7 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
         .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
         .map((m) => {
           const id = m.name.replace(/^models\//, '');
-          return {
+          return withKnownPricing({
             ref: `google:${id}`,
             providerId,
             id,
@@ -538,7 +569,7 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
             via: method,
             contextWindow: m.inputTokenLimit,
             capabilities: ['chat'],
-          };
+          });
         });
     }
     case 'deepseek': {
@@ -546,7 +577,7 @@ export async function discoverModels(conn: StoredConnection, cwd = ''): Promise<
       const data = (await httpJson('https://api.deepseek.com/models', {
         headers: { authorization: `Bearer ${key}` },
       })) as { data?: DeepSeekModelEntry[] };
-      return parseDeepSeekModels(data, method);
+      return parseDeepSeekModels(data, method).map(withKnownPricing);
     }
     case 'openrouter': {
       if (!key) throw new Error('No API key available.');
@@ -725,6 +756,17 @@ function runCliStreaming(
   });
 }
 
+/**
+ * Gemini CLI arguments. The prompt is piped over stdin (`-p ''` switches it to non-interactive mode and
+ * the empty value is appended to the stdin text), so prompt size is not bound by the OS argv limit.
+ */
+export function buildGeminiCliArgs(alias?: string): string[] {
+  const args = ['-p', ''];
+  const model = alias?.trim();
+  if (model && model !== 'default' && !model.startsWith('-')) args.push('-m', model);
+  return args;
+}
+
 async function chatViaCli(req: ChatRequest): Promise<ChatResult> {
   const start = Date.now();
   const { connection, model } = req;
@@ -773,8 +815,7 @@ async function chatViaCli(req: ChatRequest): Promise<ChatResult> {
   }
 
   if (connection.providerId === 'google') {
-    if (prompt.length > 100_000) throw new Error('Prompt is too large for the Gemini CLI argument limit.');
-    const out = await runCliStreaming(binary, ['-p', prompt], undefined, req.cwd, req.signal);
+    const out = await runCliStreaming(binary, buildGeminiCliArgs(alias), prompt, req.cwd, req.signal);
     if (out.code !== 0) throw new Error(out.stderr.trim().slice(0, 400) || `gemini exited with code ${out.code}`);
     req.onDelta(out.stdout);
     return { text: out.stdout, latencyMs: Date.now() - start };

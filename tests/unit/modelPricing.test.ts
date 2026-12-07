@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { claudeAccountPricing, readClaudeCatalog } from '../../server/claudeCatalog';
 import { claudeCliUsage, claudeModelChoices } from '../../server/cliModelIdentity';
 import { calculateTokenCostUSD, type ModelPricing } from '../../src/types/model';
+import { knownApiPricing, withKnownPricing } from '../../server/modelPricingCatalog';
+import { parseMagpieModels } from '../../server/providers';
 
 const costs = {
   'claude-opus-5-5': {
@@ -93,5 +95,26 @@ describe('token cost', () => {
   it('bills the whole call at the long-prompt tier once the full prompt crosses it', () => {
     expect(calculateTokenCostUSD(haiku, 100_000, 1_000_000)).toBe(0.01 + 0.5);
     expect(calculateTokenCostUSD(haiku, 1_000, 1_000_000, { cacheReadTokens: 100_000 })).toBeCloseTo(0.0005 + 2.5 + 0.005, 6);
+  });
+});
+
+describe('live and published pricing flow into token cost', () => {
+  it('prices a call from live Magpie cache rates', () => {
+    const [model] = parseMagpieModels({
+      data: [{ id: 'm', pricing: { prompt: '0.000003', completion: '0.000015', input_cache_read: '0.0000003', input_cache_write: '0.00000375' } }],
+    });
+    expect(calculateTokenCostUSD(model.pricing, 1_000_000, 1_000_000, { cacheReadTokens: 1_000_000, cacheWriteTokens: 1_000_000 })).toBe(3 + 15 + 0.3 + 3.75);
+  });
+
+  it('prices published API models, and an unknown model stays unpriced (null cost, never $0)', () => {
+    const sonnet = knownApiPricing('anthropic', 'claude-sonnet-4-5');
+    expect(calculateTokenCostUSD(sonnet, 1_000_000, 1_000_000)).toBe(18);
+    expect(calculateTokenCostUSD(knownApiPricing('openai', 'ft:gpt-4o:acme::123'), 1000, 1000)).toBeNull();
+  });
+
+  it('never overrides live provider pricing with the fallback', () => {
+    const live: ModelPricing = { source: 'provider', inputPerM: 1, outputPerM: 2 };
+    expect(withKnownPricing({ providerId: 'openai', id: 'gpt-4o', pricing: live }).pricing).toBe(live);
+    expect(withKnownPricing({ providerId: 'openai', id: 'gpt-4o' }).pricing).toMatchObject({ inputPerM: 2.5, outputPerM: 10 });
   });
 });
