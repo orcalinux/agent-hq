@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Deterministic zero-network CI orchestration benchmark.
  * Validates correctness + generous performance regression budgets for core Agent HQ algorithms.

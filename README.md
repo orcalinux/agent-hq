@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&amp;logoColor=white" alt="TypeScript 5.8" />
   <img src="https://img.shields.io/badge/Vite-6-646cff?logo=vite&amp;logoColor=white" alt="Vite 6" />
   <img src="https://img.shields.io/badge/Tailwind-4-0891b2?logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS 4" />
-  <img src="https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20%7C%20Ollama%20%7C%20Magpie-7c3aed" alt="Providers" />
+  <img src="https://img.shields.io/badge/providers-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20%7C%20DeepSeek%20%7C%20Ollama%20%7C%20Magpie-7c3aed" alt="Providers" />
   <img src="https://img.shields.io/badge/desktop-Linux%20%7C%20Windows%20%7C%20macOS-0f766e?logo=electron&amp;logoColor=white" alt="Desktop: Linux, Windows, macOS" />
   <img src="https://img.shields.io/badge/runtime-local-15803d" alt="Runtime: local" />
 </p>
@@ -31,6 +31,8 @@
   <a href="#desktop-app"><b>Desktop app</b></a> ·
   <a href="#features"><b>Features</b></a> ·
   <a href="#how-a-run-works"><b>How a run works</b></a> ·
+  <a href="#persistent-task-manager-progress-ledger"><b>Task manager</b></a> ·
+  <a href="#agent-memory"><b>Memory</b></a> ·
   <a href="#connecting-models"><b>Connections</b></a> ·
   <a href="#architecture-and-security"><b>Security</b></a> ·
   <a href="#testing"><b>Testing</b></a> ·
@@ -38,7 +40,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/workspace.png" alt="Agent HQ workspace: file explorer, editor, diff view and orchestrator chat" width="900" />
+  <img src="docs/screenshots/workspace.png" alt="Agent HQ Chat-first workspace with Sovereign orchestrator, 5-task plan, diff viewer and pending Changes workbench" width="900" />
 </p>
 
 ---
@@ -65,26 +67,28 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/agents.png" alt="Agent graph with two agents coding" /><br /><sub><b>Agents</b>: live graph of the team mid-run</sub></td>
-    <td width="50%"><img src="docs/screenshots/tasks.png" alt="Task board mid-run" /><br /><sub><b>Tasks</b>: board from briefing to shipped</sub></td>
+    <td width="50%"><img src="docs/screenshots/office.png" alt="Agent office floor plan at night with four adjacent agents working in parallel and collision-free speech bubbles" /><br /><sub><b>Office (Night)</b>: adjacent desks speak in parallel with collision-free 2D bubbles, leader lines and glowing monitors</sub></td>
+    <td width="50%"><img src="docs/screenshots/office-day.png" alt="The office in daylight with sunbeams, glass room signs, live minimap and non-overlapping speech bubbles" /><br /><sub><b>Office (Daylight)</b>: sunbeams, live minimap and automatic spacing when neighboring agents collaborate simultaneously</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/office.png" alt="Agent office floor plan with agents at their desks" /><br /><sub><b>Office</b>: the team at work, monitors light up while an agent codes</sub></td>
-    <td width="50%"><img src="docs/screenshots/reports.png" alt="Reports with usage, cost and run history" /><br /><sub><b>Reports</b>: usage, cost and run history from real runs</sub></td>
+    <td width="50%"><img src="docs/screenshots/agents.png" alt="Live agent dependency graph showing four parallel coding specialists under Sovereign" /><br /><sub><b>Agents</b>: live interactive dependency graph with parallel active waves and N+1 junior edges</sub></td>
+    <td width="50%"><img src="docs/screenshots/tasks.png" alt="Task board mid-run with Board and Progress switcher and N+1 review badges" /><br /><sub><b>Tasks</b>: live Kanban from briefing to shipped with the <code>Board | Progress</code> switcher</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/connections.png" alt="Connections with the Magpie gateway connected" /><br /><sub><b>Connections</b>: Magpie gateway and other providers</sub></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with the agent permission modes" /><br /><sub><b>Settings</b>: Ask, Auto-apply or Full access</sub></td>
+    <td width="50%"><img src="docs/screenshots/progress.png" alt="Persistent Task Manager showing active multi-session goal, verified checklist items, architectural decisions and checkpoints" /><br /><sub><b>Persistent Task Manager</b>: durable checklist goals, decisions and verified checkpoints in <code>Tasks → Progress</code></sub></td>
+    <td width="50%"><img src="docs/screenshots/memory.png" alt="Agent memory drawer displaying pinned lessons, reinforcement counts, hybrid search and Teach form" /><br /><sub><b>Agent Memory</b>: pinned and reinforced project lessons with Teach controls and BM25 + Ollama semantic search</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/workspace-light.png" alt="Workspace in the light theme" /><br /><sub><b>Light theme</b>: follows your system by default</sub></td>
-    <td width="50%"><img src="docs/screenshots/workspace-collapsed.png" alt="Workspace with the sidebar collapsed to icons" /><br /><sub><b>Collapsed sidebar</b>: smooth slide to icons, editor tabs with unsaved dots</sub></td>
+    <td width="50%"><img src="docs/screenshots/growth.png" alt="Growth page with a card per agent showing level, focus areas, lesson kinds and weekly learning" /><br /><sub><b>Growth</b>: each agent's mastery level, focus tags, lesson kinds and 8-week learning sparklines</sub></td>
+    <td width="50%"><img src="docs/screenshots/reports.png" alt="Reports with run history, per-agent cost attribution, learning summary and CSV/JSON exports" /><br /><sub><b>Reports</b>: run history, per-agent usage, learning metrics and formula-safe CSV/JSON exports</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/office-day.png" alt="The office in daylight with sunbeams, glass room signs and a live minimap" /><br /><sub><b>Office</b>: daylight, live minimap, glass HUD and speech bubbles; it fades to night with the theme</sub></td>
+    <td width="50%"><img src="docs/screenshots/connections.png" alt="Connections displaying Magpie gateway, DeepSeek, Anthropic and local CLI detection" /><br /><sub><b>Connections</b>: Magpie gateway, DeepSeek API, Anthropic and detected local CLIs</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings showing custom failover provider priority, retry policy, model ranking and recent model decisions" /><br /><sub><b>Settings</b>: failover priority, retry cap, model ranking, appearance fonts and portable profile export/import</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/growth.png" alt="Growth page with a card per agent showing level, focus areas, lesson kinds and weekly learning" /><br /><sub><b>Growth</b>: each agent's level, focus areas and learning over the last 8 weeks</sub></td>
+    <td width="50%"><img src="docs/screenshots/workspace-light.png" alt="Chat-first workspace focus layout in light theme with borderless composer" /><br /><sub><b>Chat-first focus</b>: light theme synced to OS with the right workbench tucked away</sub></td>
+    <td width="50%"><img src="docs/screenshots/workspace-collapsed.png" alt="Collapsed icon-rail sidebar and three-pane Code IDE layout" /><br /><sub><b>Code IDE &amp; collapsed sidebar</b>: slim icon rail with Explorer, Diff editor, Changes and Chat side by side</sub></td>
   </tr>
 </table>
 
@@ -92,18 +96,19 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 
 ```mermaid
 flowchart LR
-  A[Your request] --> B[Sovereign plans]
-  B --> C[You review and edit]
-  C --> D[Approve]
-  D --> E[Parallel waves]
-  E --> F[Agents code with file context]
-  F --> G[N+1 review for juniors]
-  G --> H{Sentinel QA}
-  H -- rejected --> I[One rework] --> H
-  H -- approved --> J[Optional verification command]
-  J --> K{Approval mode}
-  K -- Ask --> L[Changes tab: you apply]
-  K -- Auto / Full access --> M[Written automatically, undo per file]
+  A["Your request"] --> B["Sovereign plans (Memory + Progress recall)"]
+  B --> C["Review & edit plan"]
+  C --> D["Approve wave"]
+  D --> E["Parallel Git worktrees + 402/429 failover"]
+  E --> F["N+1 mentor review for juniors"]
+  F --> G["Verification command (isolated worktree)"]
+  G --> H{"Sentinel QA"}
+  H -- "rejected" --> I["Targeted rework"] --> H
+  H -- "approved" --> J{"Approval mode"}
+  J -- "Ask" --> K["Changes tab: apply diffs manually"]
+  J -- "Auto / Full access" --> L["Applied automatically (per-file undo)"]
+  K --> M["Reflect lessons + save Progress checkpoint"]
+  L --> M
 ```
 
 ## Agent permissions (auto mode)
@@ -122,9 +127,111 @@ Turning on a more permissive mode asks for confirmation first. Auto mode never w
 
 Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 60 model calls per agent). An optional **cost per agent** limit stops the run when one agent spends its share, and optional **monthly spend, per-agent monthly spend, and token budgets** cap cumulative usage across runs in the same calendar month (Settings → Run limits). You can also export run and per-agent cost telemetry as formula-safe CSV or JSON from **Reports**. Temporary provider errors (a 5xx or a dropped connection) are retried up to twice with growing delays and jitter before a task fails; quota and rate-limit errors switch to another connected provider or pause with an opt-in **auto-resume at reset** schedule (global in Settings or per run from the paused banner). You are warned at 80% of any limit and the run stops at 100%, with the reason logged. If two agents propose changes to the same file, both are marked **conflict** in the Changes tab, auto-apply skips them and nothing is overwritten silently. Every proposal shows a line diff before you apply it.
 
+## Persistent Task Manager (Progress Ledger)
+
+Multi-hour or multi-session projects should never lose context across window restarts, `/clear`, quota pauses, or model switches. Agent HQ separates **transient live run state** from the **durable project goal ledger** anchored inside `<project>/.agent-hq/progress/`:
+
+<p align="center">
+  <img src="docs/screenshots/progress.png" alt="Agent HQ Persistent Progress Tracker showing checklist verification status, architectural decisions, acceptance criteria and recorded checkpoints" width="900" />
+</p>
+
+```mermaid
+flowchart TD
+  subgraph Entry["Entry Points"]
+    UI["Tasks → Progress Board"]
+    Chat["Chat Commands (/progress, /checkpoint, /continue)"]
+    CLI["CLI & MCP (agent-hq run --continue | --mcp)"]
+  end
+
+  subgraph Store["Durable Ledger (.agent-hq/progress/)"]
+    Goals["goals.json (atomic temp-file write)"]
+    MD["PROGRESS.md (auto-rendered human summary)"]
+    GitIgnore["Optional .gitignore (Keep local toggle)"]
+    Goals --> MD
+    Goals --- GitIgnore
+  end
+
+  subgraph Gate["Verification & Recovery Loop"]
+    Plan["Sovereign Plan & Continue Context"]
+    Run["Parallel Wave in Git Worktrees + Run Journal"]
+    Check{"Verify exit == 0 or Manual Sign-off?"}
+    Verified["Item status -> verified + Checkpoint (files, nextHandoff)"]
+    Blocked["Stay in_progress / completed / blocked (needs check)"]
+    Run --> Check
+    Check -- "yes" --> Verified
+    Check -- "no" --> Blocked
+  end
+
+  UI --> Goals
+  Chat --> Goals
+  CLI --> Goals
+  Goals --> Plan
+  Plan --> Run
+  Verified --> Goals
+  Blocked --> Goals
+```
+
+- **Strict verification gating:** Checklist items move through `pending` → `in_progress` → `completed` → `verified` (or `blocked`). Live AI runs cannot self-certify `verified` — only a passing verification command (`exit 0`) or explicit manual sign-off promotes an item to `verified`.
+- **Portable checkpoints & handoffs:** Every checkpoint records `touchedFiles`, verification exit status, `qaVerdict`, blockers, and `nextHandoff`, so `/continue`, **Continue from checkpoint**, or `agent-hq run --continue` resumes from the exact verified frontier even after switching providers or restarting the app.
+- **Git-shared or local-only:** Keep `.agent-hq/progress/` tracked in Git for team collaboration, or toggle **Keep local (.gitignore)** in **Tasks → Progress** to exclude it automatically.
+
+| Artifact / State | Location / Values | Purpose |
+| --- | --- | --- |
+| **Canonical Ledger** | `.agent-hq/progress/goals.json` | Goals, acceptance criteria, locked architectural decisions, checklist items (`<= 200`), checkpoints (`<= 100`) |
+| **Readable Mirror** | `.agent-hq/progress/PROGRESS.md` | Auto-generated Markdown summary synced after every atomic save |
+| **Crash Journal** | `.agent-hq/run-journal.json` | Mid-run recovery snapshot cleared immediately once a live mission reaches a terminal state |
+| **Item States** | `pending`, `in_progress`, `blocked`, `completed`, `verified` | Separates unverified AI output (`completed`) from test/review-backed work (`verified`) |
+
 ## Agent memory
 
-Agents keep what they learn **per project**, in plain JSON you can read, edit and commit: `<project>/.agent-hq/memory/lessons.json`. A `.gitignore` inside `.agent-hq/memory/` keeps the search index out of git.
+Agents keep what they learn **per project**, in plain JSON you can read, edit and commit: `<project>/.agent-hq/memory/lessons.json`. A `.gitignore` inside `.agent-hq/memory/` keeps the vector cache (`embeddings.json`) out of git.
+
+<p align="center">
+  <img src="docs/screenshots/memory.png" alt="Agent memory side panel showing pinned lessons, kinds, usage counters, Teach form and hybrid search" width="900" />
+</p>
+
+```mermaid
+flowchart TD
+  subgraph WritePath["Learning Sources (Write Path)"]
+    UserTeach["Direct Teaching (/remember + Agent Memory form)"]
+    Mentor["N+1 Mentor Revisions"]
+    QAFail["Sentinel QA Rejections & Verification Failures"]
+    Reflect["Post-run Sovereign Reflection (up to 6 lessons)"]
+  end
+
+  subgraph MemoryStore["Project Memory Store (.agent-hq/memory/)"]
+    Dedup{"Jaccard Similarity >= 0.6?"}
+    Reinforce["Increment reinforced counter + timestamp"]
+    Insert["Add sanitized Lesson (max 2,000, write-protected from agents)"]
+    LessonsJSON["lessons.json (atomic write, Git-friendly)"]
+    EmbedIdx["embeddings.json (.gitignore excluded, batched 32)"]
+    Dedup -- "match" --> Reinforce --> LessonsJSON
+    Dedup -- "novel" --> Insert --> LessonsJSON
+    LessonsJSON -. "optional local index" .-> EmbedIdx
+  end
+
+  subgraph ReadPath["Hybrid Recall & Growth (Read Path)"]
+    Pinned["Pinned Lessons First (always included)"]
+    BM25["BM25 Keyword Ranking (stemmed tokens)"]
+    Ollama["Ollama nomic-embed-text Cosine + standsOut filter"]
+    RRF["Reciprocal Rank Fusion (RRF, k=60)"]
+    Prompt["Task Prompt Injection within Token Budget (tracks uses)"]
+    Growth["Insights -> Growth (Newcomer to Expert mastery + focus tags)"]
+    BM25 --> RRF
+    Ollama --> RRF
+    Pinned --> Prompt
+    RRF --> Prompt
+    Prompt --> Growth
+  end
+
+  UserTeach --> Dedup
+  Mentor --> Dedup
+  QAFail --> Dedup
+  Reflect --> Dedup
+  LessonsJSON --> Pinned
+  LessonsJSON --> BM25
+  EmbedIdx --> Ollama
+```
 
 - **Teach directly.** In chat, `/remember Always run the formatter before QA` saves a lesson for the whole team; `/remember @Pulse Use Tailwind classes, not inline styles` saves it for one agent. Agents → pick an agent → **Memory** has a Teach form, search, pin, edit and delete.
 - **Chat commands.** Type `/` to pick a command, `@` to search the team by name, title or ID, and `#` to cite an active task (expanding its status, error and QA feedback into your prompt). **↑/↓** choose, **Tab** or **Enter** insert, **Escape** closes. Built-in commands: `/help`, `/status`, `/model [ref | @agent <ref>]` (show or switch Sovereign's or an agent's model with connected-model autocomplete), `/btw <question>` (quick side question isolated from Sovereign's main conversation history), `/consult @agent <question>` (ask a specialist directly using its own persona and model), `/clear` (or `/new`), `/ask`, `/plan`, `/build` (add text to send it in that mode, such as `/plan add a login page`), `/approval ask|auto|full`, `/team adaptive|fixed`, `/stop`, `/resume`, `/progress`, `/checkpoint <note>`, `/continue [direction]`, `/open <view>` and `/remember`. You can also define **custom slash commands** in **Settings → Chat commands** using reusable prompt templates with `{{input}}` / `$ARGUMENTS`, positional `$1`–`$9`, `{{file}}`, and `{{project}}`, plus an optional mode switch (or install/export them via **Settings → Modular packs**). Options complete after `/model`, `/approval`, `/team` and `/open`. `/approval` can only tighten approvals; loosening them needs the confirmation in the approval picker. Custom commands cannot override built-in commands or change approvals. Completion keeps your draft and never sends it. Names with spaces or duplicate names insert the agent's unique ID so `/remember` and `/consult` reach the correct agent. In ordinary messages, mentions remain context for Sovereign rather than sending a separate message to that agent.
@@ -302,7 +409,7 @@ Desktop tests also open every view from the built app, check the role cards and 
 
 `npm run demo` makes a narrated walkthrough video of the whole app from the same scripted run, with no credit used; see [docs/demo-video.md](docs/demo-video.md).
 
-To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots`. After changing the logo, `npm run icons` renders the app, installer and tray icons. Run `npm run test:coverage` for unit coverage across frontend, server, and Electron modules, `npm run bench:self-test` for offline Benchmark Suite v2 verification (`scripts/benchmark.mjs`), and `npm run bench:ci` for the zero-network orchestration benchmark (`scripts/bench-orchestrator.ts`). GitHub CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs cross-OS unit tests (`ubuntu-latest`, `windows-latest`, `macos-latest`), dependency audits, `bench:ci`, website checks, sharded dev/built E2E suites, and Electron desktop tests, alongside nightly clean-container install and Node 24 checks ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)).
+To regenerate the README screenshots: `AGENT_HQ_SCREENSHOTS=1 npm run test:e2e -- screenshots` (web/UI suite) and `node scripts/capture-desktop-screenshots.mjs` under `xvfb-run` + `openbox` (Electron desktop views). After changing the logo, `npm run icons` renders the app, installer and tray icons. Run `npm run test:coverage` for unit coverage across frontend, server, and Electron modules, `npm run bench:self-test` for offline Benchmark Suite v2 verification (`scripts/benchmark.mjs`), and `npm run bench:ci` for the zero-network orchestration benchmark (`scripts/bench-orchestrator.ts`). GitHub CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs cross-OS unit tests (`ubuntu-latest`, `windows-latest`, `macos-latest`), dependency audits, `bench:ci`, website checks, sharded dev/built E2E suites, and Electron desktop tests, alongside nightly clean-container install and Node 24 checks ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)).
 
 ## Benchmarks
 
