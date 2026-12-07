@@ -34,9 +34,9 @@ export default function ConnectionsView() {
           <Button variant="primary" onClick={() => setWizard({ open: true })}>Connect provider</Button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className={tab === 'models' ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-4' : 'min-h-0 flex-1 overflow-y-auto p-4'}>
         {error ? (
-          <div className="mb-3 flex items-center justify-between rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger" role="alert">
+          <div className="mb-3 flex shrink-0 items-center justify-between rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger" role="alert">
             <span>{error}</span>
             <Button size="sm" onClick={() => void load()}>Retry</Button>
           </div>

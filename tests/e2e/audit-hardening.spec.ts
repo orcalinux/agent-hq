@@ -538,10 +538,25 @@ test('model ranking and connections tables stay bounded with 2D scrollbars, stic
       stickyDelta: Math.abs(thRect.top - wrapRect.top),
     };
   });
-  expect(connMetrics.clientHeight).toBeLessThanOrEqual(560);
+  expect(connMetrics.clientHeight).toBeGreaterThan(520);
+  expect(connMetrics.clientHeight).toBeLessThan(740);
   expect(connMetrics.scrollHeight).toBeGreaterThan(connMetrics.clientHeight);
   expect(connMetrics.scrollTop).toBeGreaterThan(100);
   expect(connMetrics.stickyDelta).toBeLessThanOrEqual(4);
+
+  // Verify tall desktop windows expand the Connections -> Models table dynamically
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  const tallHeight = await connRegion.evaluate((el) => el.clientHeight);
+  expect(tallHeight).toBeGreaterThan(740);
+  expect(tallHeight).toBeLessThan(1020);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Provider filter tabs & text search compose cleanly
+  const providerFilter = page.getByRole('tablist', { name: 'Filter by provider' });
+  await expect(providerFilter).toBeVisible();
+  await providerFilter.getByRole('tab', { name: 'Anthropic', exact: true }).click();
+  await expect(page.getByText(/\d+ of 30 models/)).toBeVisible();
+  await providerFilter.getByRole('tab', { name: 'All', exact: true }).click();
 
   await page.getByRole('textbox', { name: 'Filter models' }).fill('Kimi Code');
   await expect(page.getByText('1 of 30 models', { exact: true })).toBeVisible();
