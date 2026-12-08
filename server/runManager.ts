@@ -536,10 +536,15 @@ async function execute(entry: RunEntry, opts: StartServerRunOptions): Promise<vo
   const controller = entry.controller!;
   let timedOut = false;
   let headlessTerminal: HeadlessRunEvent | null = null;
+  const boundedTimeout = run.timeoutMs;
+  const durationLimit =
+    Number.isFinite(boundedTimeout) && boundedTimeout >= 1_000 && boundedTimeout <= 600_000
+      ? boundedTimeout
+      : DEFAULT_RUN_TIMEOUT_MS;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, run.timeoutMs);
+  }, durationLimit);
   timer.unref?.();
 
   let result: HeadlessRunResult | undefined;
