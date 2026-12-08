@@ -10,6 +10,8 @@ const repoRoot = path.resolve(import.meta.dirname, '../..');
 
 const prevConfigDir = process.env.AGENT_HQ_CONFIG_DIR;
 const prevWorkspace = process.env.AGENT_HQ_WORKSPACE;
+const prevOllamaHost = process.env.OLLAMA_HOST;
+const prevMagpieGateway = process.env.MAGPIE_GATEWAY;
 
 const testConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahq-api-cfg-'));
 const testWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ahq-api-ws-'));
@@ -27,12 +29,16 @@ execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: testWorkspace });
 
 process.env.AGENT_HQ_CONFIG_DIR = testConfigDir;
 process.env.AGENT_HQ_WORKSPACE = testWorkspace;
+process.env.OLLAMA_HOST = '127.0.0.1:9';
+process.env.MAGPIE_GATEWAY = '127.0.0.1:9';
 
 const { resetConfigCache } = await import('../../server/config');
+const { forgetEmbedder } = await import('../../server/embeddings');
 const { closeAllTerminals } = await import('../../server/pty');
 const { startStandaloneServer } = await import('../../server/standalone');
 
 resetConfigCache();
+forgetEmbedder();
 
 describe('HTTP/SSE API contract & security suite', () => {
   let baseUrl = '';
@@ -55,7 +61,12 @@ describe('HTTP/SSE API contract & security suite', () => {
     else process.env.AGENT_HQ_CONFIG_DIR = prevConfigDir;
     if (prevWorkspace === undefined) delete process.env.AGENT_HQ_WORKSPACE;
     else process.env.AGENT_HQ_WORKSPACE = prevWorkspace;
+    if (prevOllamaHost === undefined) delete process.env.OLLAMA_HOST;
+    else process.env.OLLAMA_HOST = prevOllamaHost;
+    if (prevMagpieGateway === undefined) delete process.env.MAGPIE_GATEWAY;
+    else process.env.MAGPIE_GATEWAY = prevMagpieGateway;
     resetConfigCache();
+    forgetEmbedder();
     await new Promise((r) => setTimeout(r, 150));
     for (const dir of [testConfigDir, testWorkspace, testStaticDir]) {
       try {

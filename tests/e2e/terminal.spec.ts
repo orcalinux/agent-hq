@@ -64,9 +64,22 @@ test('integrated terminal is a real shell in the project folder with tabs, resiz
   await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
   await expect(screen(page)).toContainText('after-interrupt');
 
+  await terminal.getByRole('tab').nth(1).click();
+  await expect(terminal.getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toContainText('second-shell');
+  await expect(screen(page)).not.toContainText('after-interrupt');
+
   await page.reload();
   await expect(terminal.getByRole('tab')).toHaveCount(2);
+  await expect(terminal.getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(terminal.getByRole('tab').first()).toHaveAttribute('aria-selected', 'false');
+  await expect(screen(page)).toContainText('second-shell');
+  await expect(screen(page)).not.toContainText('after-interrupt');
+
+  await terminal.getByRole('tab').first().click();
   await expect(screen(page)).toContainText('after-interrupt');
+  await terminal.getByRole('tab').nth(1).click();
+  await expect(screen(page)).toContainText('second-shell');
 
   await typeLine(page, 'exit 0');
   await expect(terminal.getByText(/Process exited with code 0/)).toBeVisible();

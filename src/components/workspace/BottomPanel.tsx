@@ -10,6 +10,7 @@ import { Badge, Button, EmptyState, IconButton, Spinner, Tabs } from '@/componen
 import { fmtDuration } from '@/components/ui/helpers';
 import { describeRepo } from '@/utils/repoSummary';
 import { hideWorkspaceBottom } from '@/utils/terminalActions';
+import { ServerRunsTab } from './ServerRunsTab';
 const TerminalPane = lazy(() => import('./TerminalPane').then((m) => ({ default: m.TerminalPane })));
 import type { KanbanTaskCard, ProposedFileChange } from '@/types';
 import { cn } from '@/utils/cn';
@@ -293,23 +294,26 @@ function ChangesTab() {
   );
 }
 
+type PanelTab = BottomTab | 'runs';
+
 export function BottomPanel() {
-  const tab = useLayoutStore((s) => s.bottomTab);
+  const tab = useLayoutStore((s) => s.bottomTab) as PanelTab;
   const setLayout = useLayoutStore((s) => s.set);
   const problemCount = useWorkspaceStore((s) => s.problems.length);
   const pendingChanges = useAgentStore((s) => (s.activeMission?.proposedChanges ?? []).filter((p) => p.status === 'pending').length);
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface">
-      <div className="flex h-8 shrink-0 items-center justify-between gap-1 border-b border-line px-1.5">
-        <Tabs<BottomTab>
+      <div className="flex h-8 min-w-0 shrink-0 items-center justify-between gap-1 border-b border-line px-1.5">
+        <Tabs<PanelTab>
           label="Panel"
           value={tab}
-          onChange={(t) => setLayout({ bottomTab: t })}
+          onChange={(t) => setLayout({ bottomTab: t as BottomTab })}
           className="[&_[role=tab]]:px-2 [&_[role=tab]]:text-[12px]"
           items={[
             { id: 'terminal', label: 'Terminal' },
             { id: 'commands', label: 'Agent commands' },
             { id: 'logs', label: 'Agent logs' },
+            { id: 'runs', label: 'Background runs' },
             { id: 'problems', label: 'Problems', count: problemCount },
             { id: 'changes', label: 'Changes', count: pendingChanges },
           ]}
@@ -327,6 +331,7 @@ export function BottomPanel() {
         </div>
         {tab === 'commands' && <CommandsTab />}
         {tab === 'logs' && <LogsTab />}
+        {tab === 'runs' && <ServerRunsTab />}
         {tab === 'problems' && <ProblemsTab />}
         {tab === 'changes' && <ChangesTab />}
       </div>

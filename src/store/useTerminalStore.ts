@@ -255,9 +255,42 @@ function currentSize(): { cols: number; rows: number } {
 let terminalMutationEpoch = 0;
 const closingTerminalIds = new Set<string>();
 
+export const ACTIVE_TERMINAL_STORAGE_KEY = 'agent-hq.active-terminal';
+
+function getSessionStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
+  try {
+    if (typeof globalThis !== 'undefined' && 'sessionStorage' in globalThis && globalThis.sessionStorage) {
+      return globalThis.sessionStorage;
+    }
+  } catch {
+    /* storage unavailable or blocked */
+  }
+  return null;
+}
+
+function readStoredActiveTerminalId(): string | null {
+  try {
+    const value = getSessionStorage()?.getItem(ACTIVE_TERMINAL_STORAGE_KEY);
+    return value && value.trim() ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredActiveTerminalId(id: string | null): void {
+  try {
+    const storage = getSessionStorage();
+    if (!storage) return;
+    if (id) storage.setItem(ACTIVE_TERMINAL_STORAGE_KEY, id);
+    else storage.removeItem(ACTIVE_TERMINAL_STORAGE_KEY);
+  } catch {
+    /* ignore storage quota/security errors */
+  }
+}
+
 export const useTerminalStore = create<TerminalState>((set, get) => ({
   sessions: [],
-  activeId: null,
+  activeId: readStoredActiveTerminalId(),
   error: null,
   creating: false,
   version: 0,
@@ -283,11 +316,16 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
           runtimes.delete(id);
         }
       }
-      set((s) => ({
-        sessions: filtered,
-        error: null,
-        activeId: filtered.some((i) => i.id === s.activeId) ? s.activeId : (filtered[0]?.id ?? null),
-      }));
+      set((s) => {
+        const preferred = s.activeId ?? readStoredActiveTerminalId();
+        const activeId = preferred && filtered.some((i) => i.id === preferred) ? preferred : (filtered[0]?.id ?? null);
+        writeStoredActiveTerminalId(activeId);
+        return {
+          sessions: filtered,
+          error: null,
+          activeId,
+        };
+      });
     } catch (err) {
       set({ error: (err as Error).message });
     }
@@ -301,6 +339,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       const { session } = await api.createTerminal(size.cols, size.rows);
       terminalMutationEpoch += 1;
       runtimes.set(session.id, createRuntime(session));
+      writeStoredActiveTerminalId(session.id);
       set((s) => ({ sessions: [...s.sessions, session], activeId: session.id, creating: false }));
       return session.id;
     } catch (err) {
@@ -317,6 +356,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       const sessions = s.sessions.filter((info) => info.id !== id);
       const index = s.sessions.findIndex((info) => info.id === id);
       const activeId = s.activeId === id ? (sessions[Math.min(index, sessions.length - 1)]?.id ?? null) : s.activeId;
+      writeStoredActiveTerminalId(activeId);
       return { sessions, activeId };
     });
     try {
@@ -331,7 +371,10 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     await get().close(id);
     await get().create();
   },
-  select: (id) => set({ activeId: id }),
+  select: (id) => {
+    writeStoredActiveTerminalId(id);
+    set({ activeId: id });
+  },
   markExited: (id, code) =>
     set((s) => ({ sessions: s.sessions.map((info) => (info.id === id ? { ...info, exited: true, exitCode: code } : info)) })),
   removeSessionLocal: (id) =>
@@ -339,6 +382,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       const sessions = s.sessions.filter((info) => info.id !== id);
       const index = s.sessions.findIndex((info) => info.id === id);
       const activeId = s.activeId === id ? (sessions[Math.min(index, sessions.length - 1)]?.id ?? null) : s.activeId;
+      writeStoredActiveTerminalId(activeId);
       return { sessions, activeId };
     }),
 }));

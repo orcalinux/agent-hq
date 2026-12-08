@@ -129,6 +129,106 @@ export interface RepoDetails {
   ghCli: 'authenticated' | 'unauthenticated' | 'missing';
 }
 
+export type ServerRunMode = 'ask' | 'plan' | 'build';
+export type ServerRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+
+export interface ServerRunEvent {
+  seq?: number;
+  type: string;
+  ts: number;
+  data?: Record<string, unknown>;
+  message?: string;
+}
+
+export interface ServerRunProposedFile {
+  path: string;
+  content: string;
+  taskId?: string;
+  conflict?: boolean;
+}
+
+export interface ServerRunTask {
+  id: string;
+  title: string;
+  status: string;
+  description?: string;
+  agentId?: string;
+  dependsOn?: string[];
+  output?: string;
+  error?: string;
+  filesProposed?: string[];
+}
+
+export interface ServerRunVerification {
+  command: string;
+  exitCode: number | null;
+  output: string;
+  durationMs: number;
+  worktreePath?: string;
+}
+
+export interface ServerRunResultPayload {
+  ok?: boolean;
+  mode?: ServerRunMode;
+  model?: string;
+  workspace?: string;
+  answer?: string;
+  plan?: { summary: string; tasks: ServerRunTask[] };
+  tasks?: ServerRunTask[];
+  proposedFiles?: ServerRunProposedFile[];
+  appliedFiles?: string[];
+  stagedWorktreePath?: string;
+  verification?: ServerRunVerification;
+  usage?: { inputTokens: number; outputTokens: number };
+  error?: string;
+}
+
+export interface ServerRunSummary {
+  id: string;
+  prompt: string;
+  mode: ServerRunMode;
+  status: ServerRunStatus;
+  source?: string;
+  model?: string;
+  workspace?: string;
+  verify?: string;
+  apply?: boolean;
+  autoApply?: boolean;
+  worktree?: boolean;
+  goalId?: string;
+  continueGoal?: boolean;
+  resumable?: boolean;
+  createdAt?: number;
+  startedAt?: number;
+  updatedAt?: number;
+  completedAt?: number;
+  finishedAt?: number;
+  appliedAt?: number;
+  error?: string;
+  appliedFiles?: string[];
+  proposedFileCount?: number;
+  eventCount?: number;
+  droppedEvents?: number;
+}
+
+export interface ServerRunDetail extends ServerRunSummary, Omit<ServerRunResultPayload, keyof ServerRunSummary> {
+  events?: ServerRunEvent[];
+  result?: ServerRunResultPayload | null;
+}
+
+export interface StartServerRunRequest {
+  prompt: string;
+  mode?: ServerRunMode;
+  model?: string;
+  workspace?: string;
+  verify?: string;
+  apply?: boolean;
+  worktree?: boolean;
+  goalId?: string;
+  continueGoal?: boolean;
+  timeoutMs?: number;
+}
+
 export const api = {
   connections: () => call<ConnectionsResponse>('GET', '/api/connections'),
   detect: () => call<DetectResponse>('GET', '/api/connections/detect'),
@@ -158,6 +258,14 @@ export const api = {
   terminalResize: (id: string, cols: number, rows: number) => call<{ ok: true }>('POST', '/api/terminal/resize', { id, cols, rows }),
   closeTerminal: (id: string) => call<{ ok: true }>('POST', '/api/terminal/close', { id }),
   terminalStreamUrl: (id: string) => `/api/terminal/stream?id=${encodeURIComponent(id)}`,
+
+  listServerRuns: () => call<{ ok: boolean; runs: ServerRunSummary[] }>('GET', '/api/runs'),
+  startServerRun: (body: StartServerRunRequest) => call<{ ok: boolean; run: ServerRunDetail }>('POST', '/api/runs', body),
+  getServerRun: (id: string) => call<{ ok: boolean; run: ServerRunDetail }>('GET', `/api/runs/detail?id=${encodeURIComponent(id)}`),
+  cancelServerRun: (id: string) => call<{ ok: boolean; run: ServerRunDetail }>('POST', '/api/runs/cancel', { id }),
+  applyServerRun: (id: string) =>
+    call<{ ok: boolean; appliedFiles: string[]; skipped?: Array<{ path: string; reason: string }>; run: ServerRunDetail }>('POST', '/api/runs/apply', { id }),
+  serverRunStreamUrl: (id: string) => `/api/runs/stream?id=${encodeURIComponent(id)}`,
 
   /** Opens the user's own external terminal in the workspace; `install` runs that tool's official install command in it. */
   openTerminal: (install?: string) => call<{ terminal: string; cwd: string; command: string | null }>('POST', '/api/workspace/open-terminal', install ? { install } : {}),
@@ -249,6 +357,13 @@ export const api = {
   removeFont: (id: string) =>
     call<{ ok: true; id: string }>('DELETE', `/api/fonts?id=${encodeURIComponent(id)}`),
 };
+
+export const listServerRuns = api.listServerRuns;
+export const startServerRun = api.startServerRun;
+export const getServerRun = api.getServerRun;
+export const cancelServerRun = api.cancelServerRun;
+export const applyServerRun = api.applyServerRun;
+export const serverRunStreamUrl = api.serverRunStreamUrl;
 
 export interface ExecuteResult {
   ok: boolean;

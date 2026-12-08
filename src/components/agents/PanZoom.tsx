@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGrid, Maximize, Minus, Plus } from 'lucide-react';
 import { IconButton } from '@/components/ui/primitives';
 import { cn } from '@/utils/cn';
@@ -12,6 +12,24 @@ export interface View {
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2.5;
 const clamp = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+
+export function computeFitView(
+  containerWidth: number,
+  containerHeight: number,
+  contentWidth: number,
+  contentHeight: number,
+  maxFitZoom = 1,
+): View {
+  if (containerWidth <= 0 || containerHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) {
+    return { zoom: 1, x: 0, y: 0 };
+  }
+  const zoom = clamp(Math.min((containerWidth - 16) / contentWidth, (containerHeight - 16) / contentHeight, maxFitZoom));
+  return {
+    zoom,
+    x: (containerWidth - contentWidth * zoom) / 2,
+    y: (containerHeight - contentHeight * zoom) / 2,
+  };
+}
 
 /** Pannable, zoomable surface. Drag empty space to pan, wheel to zoom around the cursor. Elements with data-no-pan handle their own pointer events. */
 export function PanZoom({
@@ -51,15 +69,24 @@ export function PanZoom({
   }, []);
 
   const fit = useCallback(() => {
-    const rect = ref.current?.getBoundingClientRect();
-    if (!rect || !contentWidth || !contentHeight) return setView({ zoom: 1, x: 0, y: 0 });
-    const zoom = clamp(Math.min((rect.width - 16) / contentWidth, (rect.height - 16) / contentHeight, maxFitZoom));
-    setView({ zoom, x: (rect.width - contentWidth * zoom) / 2, y: (rect.height - contentHeight * zoom) / 2 });
+    const el = ref.current;
+    const rect = el?.getBoundingClientRect();
+    const width = rect && rect.width > 0 ? rect.width : (el?.clientWidth ?? 0);
+    const height = rect && rect.height > 0 ? rect.height : (el?.clientHeight ?? 0);
+    const next = computeFitView(width, height, contentWidth, contentHeight, maxFitZoom);
+    setView((prev) => (prev.zoom === next.zoom && prev.x === next.x && prev.y === next.y ? prev : next));
   }, [contentWidth, contentHeight, maxFitZoom]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (autoFit && el && !touched.current && el.clientWidth > 0 && el.clientHeight > 0) {
+      fit();
+    }
+  }, [autoFit, fit]);
 
   useEffect(() => {
     const el = ref.current;
-    if (!autoFit || !el) return undefined;
+    if (!autoFit || !el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => {
       if (!touched.current && el.clientWidth > 0 && el.clientHeight > 0) fit();
     });
