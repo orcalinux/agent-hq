@@ -1,8 +1,8 @@
-.TH AGENT-HQ-API 7 "2026-12-06" "Agent HQ 0.30.0" "Miscellaneous"
+.TH AGENT-HQ-API 7 "2026-12-08" "Agent HQ 0.30.2" "Miscellaneous"
 .SH NAME
 agent-hq-api \- local HTTP and Server-Sent Events (SSE) API for building tools on top of Agent HQ
 .SH DESCRIPTION
-Agent HQ exposes its entire backend runtime over a local HTTP/1.1 API at
+Agent HQ exposes its entire 72-route backend runtime over a local HTTP/1.1 API at
 .I http://127.0.0.1:<port>/api/*
 (ports 47821\-47823 in desktop mode, or 5173 /
 .B \-\-port
@@ -34,13 +34,16 @@ with HTTP 400, 403, 404, 409, 413, 415, 422, 429, 500, 501, or 502 on error.
 .B Server-Sent Events (SSE):
 Streaming routes
 .RB ( "POST /api/chat" ,
+.BR "GET /api/runs/stream" ,
 .BR "POST /api/memory/embedding/pull" ,
 .BR "GET /api/terminal/stream" )
 flush standard
 .B text/event-stream
-frames and abort underlying CLI/HTTP subprocesses immediately when the client
-closes the socket.
-.SH HEALTH AND RUN JOURNAL
+frames. Single-turn chat and embedding streams abort underlying CLI/HTTP
+subprocesses when the client disconnects, whereas server-owned background runs
+keep executing after SSE subscribers disconnect and replay buffered events on
+reconnection.
+.SH HEALTH, BACKGROUND RUNS, AND RUN JOURNAL
 .TP
 .B GET /api/health
 Returns server health, active
@@ -49,8 +52,70 @@ and epoch
 .BR time .
 .TP
 .B GET /api/openapi.json
-Returns an OpenAPI 3.1.0 JSON schema describing all local HTTP and SSE endpoints,
+Returns an OpenAPI 3.1.0 JSON schema describing all 72 local HTTP and SSE endpoints,
 parameters, request bodies, and response status codes.
+.TP
+.B GET /api/runs
+Lists detached server-owned background run summaries for the active workspace,
+newest first (omitting verbose event arrays and raw file contents), loaded from
+.IR <workspace>/.agent-hq/runs/<runId>.json .
+.TP
+.B POST /api/runs
+Body:
+.BR "{ ""prompt""?: ""..."", ""mode""?: ""ask|plan|build"", ""model""?: ""<provider:model>"", ""verify""?: ""..."", ""worktree""?: boolean, ""apply""?: boolean, ""goalId""?: ""..."", ""continueGoal""?: boolean, ""timeoutMs""?: number }" .
+Starts a detached server-owned background mission (default mode
+.BR build ,
+bounded
+.B timeoutMs
+1000\-600000, up to 8 active and 50 retained runs) and returns immediately with
+the queued
+.B run
+record. Survives browser reloads and window closes.
+.TP
+.B GET /api/runs/detail?id=<runId>
+Returns the full
+.B ServerRun
+record for
+.IR runId ,
+including up to 500 buffered lifecycle events and the mission
+.BR result .
+.TP
+.B GET /api/runs/stream?id=<runId>
+Streams a background run over SSE: emits
+.B event: snapshot
+with the full run object, replays buffered
+.B event: event
+frames (with
+.B id: <seq>
+honoring
+.B Last-Event-ID
+on reconnect) followed by live events and 20-second
+.B ": ping"
+keepalives, and closes cleanly after
+.B event: done
+once the run reaches a terminal status.
+.TP
+.B POST /api/runs/cancel
+Body:
+.BR "{ ""id"": ""<runId>"" }" .
+Aborts an active
+.B queued
+or
+.B running
+background run, waits briefly for subprocess teardown, and persists status
+.BR cancelled .
+.TP
+.B POST /api/runs/apply
+Body:
+.BR "{ ""id"": ""<runId>"" }" .
+Writes non-conflicting
+.B proposedFiles
+of a completed background build run into the active workspace via symlink-confined
+file writes, returning
+.BR appliedFiles ,
+.BR skipped ,
+and the updated
+.BR run .
 .TP
 .B GET /api/runs/journal
 Returns the persisted
@@ -475,7 +540,7 @@ agent-hq \-\-mcp \-\-workspace /path/to/repo
 npm start \-\- \-\-mcp \-w /path/to/repo
 .EE
 .PP
-Exposed tools:
+Exposed tools (17):
 .BR agent_hq_workspace_info ,
 .BR agent_hq_list_files ,
 .BR agent_hq_read_file ,
@@ -488,6 +553,8 @@ Exposed tools:
 .BR agent_hq_worker_verify ,
 .BR agent_hq_list_models ,
 .BR agent_hq_run_prompt ,
+.BR agent_hq_start_background_run ,
+.BR agent_hq_get_background_run ,
 .BR agent_hq_progress_get ,
 .BR agent_hq_progress_upsert ,
 and

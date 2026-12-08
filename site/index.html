@@ -339,7 +339,7 @@
           <p class="eyebrow">02 / ARCHITECTURAL CAPABILITIES</p>
           <h2 id="capabilities-title">Built for long-horizon<br /><span class="muted">reliability &amp; modularity.</span></h2>
         </div>
-        <p>Every subsystem introduced through v0.27.0 is engineered around explicit file contracts, isolated verification, and full user ownership.</p>
+        <p>Every subsystem is engineered around explicit file contracts, server-owned background runs, isolated worktree verification, and full user ownership.</p>
       </div>
 
       <div class="bento-grid">
@@ -391,8 +391,8 @@
           <div class="bento-head">
             <div class="bento-icon"><svg class="icon"><use href="#i-branch" /></svg></div>
           </div>
-          <h3>Isolated Worktree Verify</h3>
-          <p>Each worker task stages into a detached Git worktree and executes allow-listed checks (<code>shell=false</code>) before QA review or disk writes.</p>
+          <h3>Worktree Verify &amp; 3-Way Merge</h3>
+          <p>Tasks schedule by file ownership, verify inside detached Git worktrees in all modes (including Ask), and auto-merge non-overlapping edits.</p>
         </article>
 
         <article class="bento-card bento-quarter reveal">
@@ -407,16 +407,16 @@
           <div class="bento-head">
             <div class="bento-icon"><svg class="icon"><use href="#i-chart" /></svg></div>
           </div>
-          <h3>Budgets &amp; Quota Auto-Resume</h3>
-          <p>Set per-run and per-agent monthly caps with 80% warnings, CSV/JSON reports, and opt-in countdown resume after rate limits.</p>
+          <h3>Budgets &amp; Live Pricing</h3>
+          <p>Live Magpie &amp; official API pricing with per-run and monthly caps, 80% warnings, CSV/JSON reports, and opt-in quota-reset resume.</p>
         </article>
 
         <article class="bento-card bento-quarter reveal">
           <div class="bento-head">
             <div class="bento-icon"><svg class="icon"><use href="#i-terminal" /></svg></div>
           </div>
-          <h3>IDE-Grade Workspace</h3>
-          <p>Multi-tab file editor, line diffs, allow-listed command runner, and embedded interactive PTY terminals that persist across view switches.</p>
+          <h3>Background Runs &amp; PTY</h3>
+          <p>Detached server-owned background runs survive browser reloads alongside multi-tab editors, line diffs, and persistent PTY terminals.</p>
         </article>
       </div>
     </section>
@@ -465,14 +465,14 @@
           <p class="eyebrow">04 / DEVELOPER PLATFORM</p>
           <h2 id="developer-title">Script it. Embed it.<br /><span class="muted">Build on top of it.</span></h2>
         </div>
-        <p>Run missions headlessly from CI, connect external clients via 15 stdio MCP tools, query the 62-route OpenAPI 3.1 server, or inspect bundled Unix man pages.</p>
+        <p>Run missions headlessly from CI, launch detached server-owned background runs, connect external clients via 17 stdio MCP tools, query the 72-route OpenAPI 3.1 server, or inspect bundled Unix man pages.</p>
       </div>
 
       <div class="workbench reveal">
         <div class="workbench-head">
           <div class="tablist-scroller workbench-tabs" role="tablist" aria-label="Developer tools and APIs">
             <button type="button" id="tab-wb-cli" role="tab" aria-selected="true" tabindex="0">Headless CLI</button>
-            <button type="button" id="tab-wb-mcp" role="tab" aria-selected="false" tabindex="-1">MCP Server (15 tools)</button>
+            <button type="button" id="tab-wb-mcp" role="tab" aria-selected="false" tabindex="-1">MCP Server (17 tools)</button>
             <button type="button" id="tab-wb-api" role="tab" aria-selected="false" tabindex="-1">OpenAPI 3.1 / HTTP</button>
             <button type="button" id="tab-wb-man" role="tab" aria-selected="false" tabindex="-1">Unix Man Pages</button>
           </div>
@@ -501,7 +501,7 @@ agent-hq run --continue --mode build --verify "npm test" --apply --json</code></
 
           <div id="panel-wb-mcp" role="tabpanel" aria-labelledby="tab-wb-mcp" hidden="until-found">
             <div class="workbench-panel-inner">
-              <p class="workbench-note">Zero-dependency JSON-RPC 2.0 stdio MCP server (protocol <code>2024-11-05</code>) exposing 15 workspace, memory, worktree, model, and progress tools:</p>
+              <p class="workbench-note">Zero-dependency JSON-RPC 2.0 stdio MCP server (protocol <code>2024-11-05</code>) exposing 17 workspace, memory, worktree, model, background-run, and progress tools:</p>
               <div class="code-frame">
                 <span class="copy-wrap">
                   <button type="button" class="copy-button" command="--copy" commandfor="code-mcp" aria-label="Copy MCP client configuration">
@@ -524,7 +524,7 @@ agent-hq run --continue --mode build --verify "npm test" --apply --json</code></
 
           <div id="panel-wb-api" role="tabpanel" aria-labelledby="tab-wb-api" hidden="until-found">
             <div class="workbench-panel-inner">
-              <p class="workbench-note">Start the loopback HTTP/SSE server on an ephemeral port and inspect all 62 routes via <code>GET /api/openapi.json</code>:</p>
+              <p class="workbench-note">Start the loopback HTTP/SSE server on an ephemeral port and inspect all 72 routes (including detached <code>/api/runs*</code> background runs) via <code>GET /api/openapi.json</code>:</p>
               <div class="code-frame">
                 <span class="copy-wrap">
                   <button type="button" class="copy-button" command="--copy" commandfor="code-api" aria-label="Copy HTTP API wrapper snippet">
@@ -537,7 +537,7 @@ agent-hq run --continue --mode build --verify "npm test" --apply --json</code></
 URL=$(printf '%s' "$INFO" | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).url)")
 
 curl -sf "$URL/api/openapi.json" | jq '.paths | keys | length'
-curl -sf "$URL/api/progress" | jq '.store.goals[0].checkpoints[-1]'</code></pre>
+curl -sf -X POST "$URL/api/runs" -H "Content-Type: application/json" -d '{"prompt":"Run audit","mode":"ask"}'</code></pre>
               </div>
             </div>
           </div>
@@ -554,8 +554,8 @@ curl -sf "$URL/api/progress" | jq '.store.goals[0].checkpoints[-1]'</code></pre>
                   <span class="copy-tip" role="status"></span>
                 </span>
                 <pre tabindex="0"><code id="code-man">man agent-hq              # CLI options, headless run, MCP stdio, chat commands
-man 5 agent-hq-config     # config.json, AES-256-GCM secret.key, goals.json, packs
-man 7 agent-hq-api        # All 62 loopback HTTP &amp; SSE routes + MCP schemas
+man 5 agent-hq-config     # config.json, AES-256-GCM secret.key, runs, goals.json, packs
+man 7 agent-hq-api        # All 72 loopback HTTP &amp; SSE routes + 17 MCP schemas
 agent-hq --man api        # Works on Linux, macOS, Windows, or via npm start</code></pre>
               </div>
             </div>
@@ -646,7 +646,7 @@ agent-hq --man api        # Works on Linux, macOS, Windows, or via npm start</co
         <details><summary>Does my code stay on my computer?</summary><p>The app, secrets, worktrees, progress ledger, and memory run locally. When you choose a cloud model, relevant task prompts and context go to that provider. Switch to Ollama for fully local inference. Desktop builds also check GitHub Releases for updates unless disabled.</p></details>
         <details><summary>How do agents keep context across long multi-session work?</summary><p>Aside from project lessons taught with <code>/remember</code> (which are injected context, not weight fine-tuning), the Persistent Progress Ledger tracks goals, locked decisions, checkpoints, and verified milestones on disk across restarts and context resets.</p></details>
         <details><summary>Can I share or import trained agent packs cleanly?</summary><p>Yes. Zero packs are pre-installed by default. Open <strong>Settings &rarr; Modular packs</strong> to cherry-pick agents, lessons, slash commands, or goal blueprints from starter or community <code>.agenthq-pack.json</code> files, export your own setup without secrets, and cleanly uninstall packs by provenance ID.</p></details>
-        <details><summary>Can I automate Agent HQ from CI or external editors?</summary><p>Yes. Use <code>agent-hq run</code> for headless Ask/Plan/Build missions, <code>agent-hq --mcp</code> for 15 stdio MCP tools, or <code>agent-hq --serve</code> with the 62-route HTTP/SSE API documented in <code>GET /api/openapi.json</code> and <code>man 7 agent-hq-api</code>.</p></details>
+        <details><summary>Can I automate Agent HQ from CI or external editors?</summary><p>Yes. Use <code>agent-hq run</code> for headless Ask/Plan/Build missions, <code>agent-hq --mcp</code> for 17 stdio MCP tools (including detached background runs), or <code>agent-hq --serve</code> with the 72-route HTTP/SSE API documented in <code>GET /api/openapi.json</code> and <code>man 7 agent-hq-api</code>.</p></details>
         <details><summary>What should I know before installing desktop builds?</summary><p>Installers carry SHA-256 checksums, though installers are not yet code-signed so OS SmartScreen or Gatekeeper prompts may appear. Linux in-app <code>.deb</code>/<code>.rpm</code> updates support <code>systemd-run --user</code> to avoid AppArmor <code>NoNewPrivs</code> blocks. See <a href="https://github.com/orcalinux/agent-hq/blob/main/ROADMAP.md">ROADMAP.md</a> for open items.</p></details>
       </div>
     </section>

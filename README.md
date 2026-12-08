@@ -65,10 +65,10 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 
 ### Orchestration & Intelligent Routing
 - **Plan first, then build.** Sovereign decomposes work into tasks, assigns specialist agents and complexity tiers, and lets you edit, remove, or reassign before approving.
-- **Parallel Git worktrees.** Independent tasks run concurrently in waves (`1` to `8`, or unlimited in Settings → Team building, never two at once for the same agent) inside detached worktrees with automatic project context injection.
-- **Worktree verification & N+1 QA.** Juniors get an N+1 senior mentor review. A configured verification command executes inside each worker's isolated Git worktree immediately upon task completion (triggering `1` bounded self-repair turn if its own changed files fail), verifies the environment upfront (using `.venv`/`venv` for Python when present), and tests combined changes across up to `3` integration repair cycles before Sentinel approves or targets only flagged tasks.
+- **Parallel Git worktrees & 3-way merge.** Independent tasks run concurrently in file-ownership-aware waves (`1` to `8`, or unlimited in Settings → Team building, never two at once for the same agent or target file) inside detached worktrees with automatic project context injection, and non-overlapping same-file edits combine deterministically via 3-way line merge across all approval modes.
+- **Worktree verification & N+1 QA.** Juniors get an N+1 senior mentor review. A configured verification command executes inside isolated detached Git worktrees across every approval mode (including **Ask every time**, without touching your main working tree — triggering `1` bounded self-repair turn if a worker's own changed files fail), verifies the environment upfront (using `.venv`/`venv` for Python when present), and tests combined changes across up to `3` integration repair cycles before Sentinel approves or targets only flagged tasks.
 - **Sovereign builds the team.** For each plan, Sovereign picks team size, names, exact models, and junior/senior mentorship links with no hard caps on agents or tasks, or restricts work to your existing roster. See [Team building and mentors](#team-building-and-mentors).
-- **The right model per task.** Connected subscriptions and API keys (Claude Code, Codex, Gemini, DeepSeek, Ollama, Magpie) are ranked on one fair complexity scale (`simple`, `standard`, `complex`), checked every `6` hours for new releases, and failed over automatically on `402`/`429` quota errors. See [Models and routing](#models-and-routing).
+- **The right model per task.** Connected subscriptions and API keys (Claude Code, Codex, Gemini, DeepSeek, OpenRouter, Ollama, Magpie) are ranked on one fair complexity scale (`simple`, `standard`, `complex`), checked every `6` hours for new releases, and failed over automatically on `402`/`429` quota errors. See [Models and routing](#models-and-routing).
 
 ### Durable Continuity & Hybrid Memory
 - **Persistent Task Manager.** Long multi-session work lives atomically in `.agent-hq/progress/goals.json` (with live `PROGRESS.md` mirror and opt-in `.gitignore` toggle) across restarts, `/clear`, quota pauses, model switches, and headless CLI runs — promoting checklist items to `verified` only after passing checks or manual sign-off.
@@ -76,11 +76,11 @@ You open a project folder, describe what you need to **Sovereign** (the orchestr
 - **Modular plug-and-play packs.** Zero pre-installed clutter; import curated MIT packs or shared `.agenthq-pack.json` bundles in **Settings → Modular packs** with full `sourcePackId` provenance for clean uninstall, and export secret-free setups in one click.
 
 ### Safety & Human Control
-- **Granular trust modes.** By default (**Ask every time**), edits land as line diffs in the **Changes** workbench; **Auto-apply** writes QA-approved diffs automatically with one-click per-file **Undo**, and **Full access** runs straight through while still enforcing QA rejection stops and symlink-confined workspace boundaries.
+- **Granular trust modes.** By default (**Ask every time**), edits verify inside isolated worktrees and land as line diffs in the **Changes** workbench; **Auto-apply** writes QA-approved diffs automatically with one-click per-file **Undo**, and **Full access** runs straight through while still enforcing QA rejection stops and symlink-confined workspace boundaries.
 - **Bring your own tools.** **Connections → Local tools** provides one-click **Install** commands inside your terminal for missing CLIs (Claude Code, Codex, Gemini CLI, Ollama, Magpie), alongside an integrated interactive multi-tab `$SHELL` terminal (`` Ctrl+` ``) and external terminal launcher.
 
 ### Desktop, CLI & MCP
-- **Cross-platform desktop & automation.** Native `.deb`, `.rpm`, AppImage, Windows, and macOS installers with live tray status, per-event desktop notifications + Web Audio chimes, `agenthq://` deep links, portable settings export/import, auto-update, headless `agent-hq run` CLI, built-in `agent-hq --mcp` server (`15` tools), Unix man pages, and `62`-route HTTP/SSE OpenAPI API.
+- **Cross-platform desktop, background runs & automation.** Native `.deb`, `.rpm`, AppImage, Windows, and macOS installers with live tray status, per-event desktop notifications + Web Audio chimes, `agenthq://` deep links, portable settings export/import, auto-update, detached server-owned **Background runs** (`/api/runs*` + SSE + workbench tab), headless `agent-hq run` CLI, built-in `agent-hq --mcp` server (`17` tools), Unix man pages, and `72`-route HTTP/SSE OpenAPI API.
 
 ### Visual workspace tour
 
@@ -149,7 +149,7 @@ Turning on a more permissive mode asks for confirmation first. Auto mode never w
 
 ### Run limits and conflicts
 
-Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 60 model calls per agent). An optional **cost per agent** limit stops the run when one agent spends its share, and optional **monthly spend, per-agent monthly spend, and token budgets** cap cumulative usage across runs in the same calendar month (Settings → Run limits). You can also export run and per-agent cost telemetry as formula-safe CSV or JSON from **Reports**. Temporary provider errors (a 5xx or a dropped connection) are retried up to twice with growing delays and jitter before a task fails; quota and rate-limit errors switch to another connected provider or pause with an opt-in **auto-resume at reset** schedule (global in Settings or per run from the paused banner). You are warned at 80% of any limit and the run stops at 100%, with the reason logged. If two agents propose changes to the same file, both are marked **conflict** in the Changes tab, auto-apply skips them and nothing is overwritten silently. Every proposal shows a line diff before you apply it.
+Each run is capped per run and per agent (defaults: $10, 5M tokens, 90 minutes, 60 model calls per agent). An optional **cost per agent** limit stops the run when one agent spends its share, and optional **monthly spend, per-agent monthly spend, and token budgets** cap cumulative usage across runs in the same calendar month (Settings → Run limits). You can also export run and per-agent cost telemetry as formula-safe CSV or JSON from **Reports**. Temporary provider errors (a 5xx or a dropped connection) are retried up to twice with growing delays and jitter before a task fails; quota and rate-limit errors switch to another connected provider or pause with an opt-in **auto-resume at reset** schedule (global in Settings or per run from the paused banner). You are warned at 80% of any limit and the run stops at 100%, with the reason logged. Wave scheduling (`planNextWave` `filesOf`) avoids running concurrent tasks that target the same file; when parallel agents still propose edits to the same file, deterministic 3-way line merge (`src/engine/threeWayMerge.ts`) automatically combines non-overlapping changes across all permission modes (including **Ask every time**, preserving `sourceTaskIds` provenance). Genuine overlapping line conflicts stay marked **conflict** in the Changes tab (or escalate to the AI integrator in **Auto-apply** / **Full access**), auto-apply skips unresolved conflicts, and nothing is overwritten silently. Every proposal shows a line diff before you apply it.
 
 ## Persistent Task Manager (Progress Ledger)
 
@@ -211,7 +211,8 @@ flowchart TD
 | --- | --- | --- |
 | **Canonical Ledger** | `.agent-hq/progress/goals.json` | Goals, acceptance criteria, locked architectural decisions, checklist items (`<= 200`), checkpoints (`<= 100`) |
 | **Readable Mirror** | `.agent-hq/progress/PROGRESS.md` | Auto-generated Markdown summary synced after every atomic save |
-| **Crash Journal** | `.agent-hq/run-journal.json` | Mid-run recovery snapshot cleared immediately once a live mission reaches a terminal state |
+| **Background Runs** | `.agent-hq/runs/<runId>.json` | Atomic records (`<= 50` runs, `<= 500` events each) for detached server-owned background missions (`POST /api/runs`, MCP, workbench tab) |
+| **Crash Journal** | `.agent-hq/run-journal.json` | Mid-run recovery snapshot cleared immediately once a live canvas mission reaches a terminal state |
 | **Item States** | `pending`, `in_progress`, `blocked`, `completed`, `verified` | Separates unverified AI output (`completed`) from test/review-backed work (`verified`) |
 
 ## Agent memory
@@ -291,7 +292,7 @@ flowchart TD
 
 - **Dynamic, not a one-time setup.** At every plan Sovereign rates each task, and the model is chosen from whatever is connected at that moment. **Auto** levels follow your connections, new releases and real results; **Pinned** levels stay exactly as you set them. Failover happens during a run.
 - **Every provider you connect is used.** Models of all connected providers (Claude Code, Codex, Gemini, Ollama, Magpie, API keys) are ranked by level (simple, standard, complex). One subscription is enough; with several, the best of each is used.
-- **One fair scale for every vendor.** A model is sized from its name (Opus, Sonnet, Haiku, Sol, Terra, Luna, Pro, Flash, mini…) and, when the name does not say, from its price, which Agent HQ borrows from the same model's Magpie listing. Newer versions of a model win, so a new release such as GPT-6.2 is recognised without an app update.
+- **One fair scale for every vendor.** A model is sized from its name (Opus, Sonnet, Haiku, Sol, Terra, Luna, Pro, Flash, mini…) and, when the name does not say, from its verified price — read live from the provider (OpenRouter, Magpie `/v1/models`, Claude Code rate cards) or from the published official API fallback catalog (`server/modelPricingCatalog.ts` for Anthropic, OpenAI, Google Gemini, and DeepSeek), while unknown or custom models remain honestly unpriced. Newer versions of a model win, so a new release such as GPT-6.2 is recognised without an app update.
 - **Equally good models take turns.** When models from different vendors are within 2 points (for example Claude Opus 5.5 and GPT-6.1-Sol), tasks alternate between them, spreading the work over your subscriptions. A model reached through Magpie that you also have directly is kept only as a backup.
 - **It learns from real results.** QA approvals and rejections, mentor revisions and task errors nudge a model's score (needs 3 results, between −10 and +5). Settings → Models and routing → **Ranking** shows each model's level, score, results and the reason, with **Reset learned results**.
 - **Choose models yourself, three ways.** In the plan card before approving, change a task's Complexity or Model; pin a model for a level in Settings → Models and routing; or turn *Pick the model by task complexity* Off so each agent uses its own model (Agents → agent → Model, or Connections → Role defaults).
@@ -316,12 +317,13 @@ flowchart TD
 
 | Area | What you get |
 | --- | --- |
-| **Workspace** | Chat-first workspace with the orchestrator chat as the primary canvas and an on-demand right-hand workbench (file explorer, multi-tab editor, diff view, integrated terminal with tabs, allow-listed **Agent commands** runner, logs, problems, and agent changes), plus resizable panels and a `Code` layout toggle. |
-| **Orchestrator** | Ask, Plan and Build modes. Plans list tasks, assigned agents and models; you can edit, remove or reassign before approving. Runs execute in dependency waves, up to 3 tasks at once by default (configurable, or no limit) and never two at once for the same agent. Each task receives the current contents of the files attached to the request and of the workspace files its description names, so agents edit existing code instead of rewriting it. |
+| **Workspace** | Chat-first workspace with the orchestrator chat as the primary canvas and an on-demand right-hand workbench (file explorer, multi-tab editor, diff view, integrated PTY terminal with persistent active tab across reloads, allow-listed **Agent commands** runner, detached **Background runs** manager with live SSE streaming, logs, problems, and agent changes), plus resizable panels and a `Code` layout toggle. |
+| **Orchestrator** | Ask, Plan and Build modes. Plans list tasks, assigned agents and models; you can edit, remove or reassign before approving. Runs execute in file-ownership-aware dependency waves (`planNextWave` `filesOf`), up to 3 tasks at once by default (configurable, or no limit) and never two at once for the same agent or target file. Non-overlapping parallel edits combine via deterministic 3-way line merge across all approval modes, and verification runs inside isolated detached Git worktrees (including **Ask every time**) before applying changes. Each task receives the current contents of attached and referenced workspace files so agents edit existing code instead of rewriting it. |
+| **Server background runs** | Detached missions started from the **Background runs** workbench tab, `POST /api/runs`, or MCP (`agent_hq_start_background_run`) execute inside `server/runManager.ts`, persist under `.agent-hq/runs/<runId>.json`, stream live events over SSE (`GET /api/runs/stream`), reconcile orphaned runs on restart, and survive browser reloads and window closes. |
 | **Adaptive team** | Sovereign designs the team for the work, with no limit on agents or tasks, exact models and juniors with mentors; or restrict it to your own agents in Settings → Team building. |
-| **Agents** | Graph, Office and List views. The graph supports zoom, pan, dragging nodes and reset. The Office is a live floor plan with a glass HUD, minimap, daylight that fades to night, animated avatars and speech bubbles; monitors light up while an agent works. Change models, add agents, onboard juniors with an N+1 mentor you can change any time. |
+| **Agents** | Graph, Office and List views. The graph and Office auto-fit synchronously on mount and support zoom, pan, dragging nodes and reset. The Office is a live floor plan with a glass HUD, minimap, daylight that fades to night, animated avatars and speech bubbles; monitors light up while an agent works. Change models, add agents, onboard juniors with an N+1 mentor you can change any time. |
 | **Custom specialties** | Create or edit any agent with a free-text role/specialty (IoT, embedded firmware, robotics, or any domain) and domain instructions. Sovereign sees these when assigning tasks, and the agent receives them on every task. Workflow categories preserve routing and model defaults. Junior agents also support custom study tracks. |
-| **Connections & Models** | Detects installed CLIs, connects providers, discovers real models, and sets default models per role. Routes each task to a model by complexity within one subscription, and checks providers for new models. |
+| **Connections & Models** | Detects installed CLIs, connects providers, discovers real models with live pricing (Magpie `/v1/models` pricing & `reasoning` capabilities, OpenRouter, Claude Code rate cards) plus published official API rate fallbacks (`server/modelPricingCatalog.ts`), and sets default models per role. Routes each task by complexity and checks providers for new models. |
 | **Failover** | If a provider runs out of credit during a run, affected agents are rerouted to another connected provider and the switch is logged. |
 | **Tasks** | Kanban with the stages Briefing, Architecture, Implementation, Code Review & QA, Shipped, and the N+1 senior review. |
 | **Reports** | Usage, cost and run history from recorded data, with one-click CSV and JSON exports. |
@@ -332,14 +334,17 @@ Agent HQ only uses supported mechanisms. It never reads or reuses another tool's
 
 | Provider | Methods |
 | --- | --- |
-| Anthropic | API key, environment key, **Claude Code CLI** (uses its own sign-in) |
-| OpenAI | API key, environment key, **Codex CLI** (uses its own sign-in) |
-| Google | API key, Gemini CLI (when installed) |
+| Anthropic | API key, environment key (`ANTHROPIC_API_KEY`), **Claude Code CLI** (uses its own sign-in) |
+| OpenAI | API key, environment key (`OPENAI_API_KEY`), **Codex CLI** (uses its own sign-in) |
+| Google | API key, environment key (`GEMINI_API_KEY` / `GOOGLE_API_KEY`), **Gemini CLI** (`stdin` prompt piping + `-m` model flag) |
 | DeepSeek | API key, environment key (`DEEPSEEK_API_KEY`) |
+| OpenRouter | API key, environment key (`OPENROUTER_API_KEY`) |
 | Ollama | Local HTTP endpoint, installed models are listed |
-| [Magpie](https://usemagpie.ai) | Its local gateway: every model and routing group you set up in Magpie, with its subscriptions and failover |
+| [Magpie](https://usemagpie.ai) | Its local gateway: every model and routing group you set up in Magpie, with live `/v1/models` pricing, `reasoning`/`vision`/`tools` capabilities, subscriptions and failover |
 
-**Magpie.** If you use [Magpie](https://usemagpie.ai) to manage models and accounts, connect **Magpie gateway** and every model and routing group it offers (for example `group/smart-coding`) becomes available to each agent, without Agent HQ holding any keys. The address is read from Magpie's own `gateway.json` (default `http://127.0.0.1:3425`); set `MAGPIE_GATEWAY` to point elsewhere and `MAGPIE_API_KEY` if your gateway requires a caller key.
+**Magpie.** If you use [Magpie](https://usemagpie.ai) to manage models and accounts, connect **Magpie gateway** and every model and routing group it offers (for example `group/smart-coding`) becomes available to each agent — including live per-token pricing and `reasoning` capability flags reported by `/v1/models` — without Agent HQ holding any keys. The address is read from Magpie's own `gateway.json` (default `http://127.0.0.1:3425`); set `MAGPIE_GATEWAY` to point elsewhere and `MAGPIE_API_KEY` if your gateway requires a caller key.
+
+**Official API pricing fallback.** First-party `/models` endpoints (Anthropic, OpenAI, Google Gemini, DeepSeek) omit list prices; `server/modelPricingCatalog.ts` attaches their published standard API rates (including cache-read/write and long-prompt tiers where published) while keeping live provider prices authoritative and leaving unrecognised, custom, or fine-tuned models honestly unpriced (never fabricated as `$0`).
 
 **Remote services.** Ollama and Magpie accept loopback endpoints by default. To use a service on another machine, set `AGENT_HQ_ALLOWED_ENDPOINTS` in the app/server launch environment to its exact origin, for example `http://192.168.1.20:11434`. Separate multiple origins with commas, include any nonstandard port, and restart the app after changing it. Then enter the endpoint in Connections. Existing remote connections also require this setting after upgrading. Provider requests do not follow redirects; enter the final service address.
 
@@ -347,7 +352,7 @@ Agent HQ only uses supported mechanisms. It never reads or reuses another tool's
 
 Agent HQ talks to models as plain text and tells every model that it has no tools, because gateways that wrap an agent account (Magpie with Claude Code or Codex) may otherwise let a model try a tool call and leak it into the answer.
 
-CLIs are looked up on `PATH` plus common install locations (nvm, npm global, bun, volta, `~/.claude/local`). A connection is only marked connected after a real test call succeeds. Codex models are read from the CLI's own model cache.
+CLIs are looked up on `PATH` plus common install locations (nvm, npm global, bun, volta, `~/.claude/local`). A connection is only marked connected after a real test call succeeds. Codex models are read from the CLI's own model cache, and `server/codexEvents.ts` extracts responses cleanly across structured `content` part arrays, streaming deltas, and `turn.completed` final-message fields. Gemini CLI prompts are piped over `stdin` (`-p ''` plus `-m <model>` for explicit models) so large workspace contexts never hit OS `argv` size limits.
 
 Claude Code models come from the signed-in account's local catalog, matched to its account and organization, plus the older model caches in `.claude.json`. Pickers show exact model names and versions, such as **Claude Opus 5.5**, and selections pass the explicit model ID to the CLI. Account-denied models are excluded. No aliases are offered as model choices. Previously saved automatic assignments migrate to the exact ID once a verification or run has identified it; unresolved assignments ask you to choose an exact model. **Verify** runs a short test prompt, and a subsequent response can add a newly reported model when no local catalog exists.
 
@@ -373,7 +378,7 @@ Other scripts: `npm start` (build once and serve on `127.0.0.1:5173` without Vit
 
 ## CLI, MCP, man pages & local API
 
-Both the desktop package and standalone server (`npm start -- ...`) accept CLI flags, run headless missions (`agent-hq run`), expose a built-in MCP stdio server (`agent-hq --mcp` with 15 tools), bundle Unix manual pages, and serve all 62 loopback HTTP/SSE routes plus an OpenAPI 3.1 schema (`GET /api/openapi.json`):
+Both the desktop package and standalone server (`npm start -- ...`) accept CLI flags, run headless missions (`agent-hq run`), manage detached server-owned background runs (`/api/runs*`), expose a built-in MCP stdio server (`agent-hq --mcp` with 17 tools including `agent_hq_start_background_run` and `agent_hq_get_background_run`), bundle Unix manual pages, and serve all 72 loopback HTTP/SSE routes plus an OpenAPI 3.1 schema (`GET /api/openapi.json`):
 
 ```bash
 agent-hq --help
@@ -385,8 +390,8 @@ agent-hq /path/to/repo --view tasks
 
 # Unix man pages (installed under /usr/share/man by .deb/.rpm packages, or read via --man):
 man agent-hq              # CLI options, run, MCP, deep links, chat commands, allowlisted execution
-man 5 agent-hq-config     # config.json, secret.key, worktrees, lessons.json, progress ledger, packs
-man 7 agent-hq-api        # Complete 62-route HTTP/SSE API reference, OpenAPI, 15 MCP tools & examples
+man 5 agent-hq-config     # config.json, secret.key, worktrees, runs, lessons.json, progress ledger, packs
+man 7 agent-hq-api        # Complete 72-route HTTP/SSE API reference, OpenAPI, 17 MCP tools & examples
 agent-hq --man api        # Works on Linux, macOS, Windows, or via `npm start -- --man api`
 ```
 
@@ -507,8 +512,8 @@ Paradev (`2.0.11`) launched to `#/sign-in` on Linux but remained gated behind in
 
 ## Architecture and security
 
-- `src/` React 19, Zustand, Tailwind 4. `src/engine/liveOrchestrator.ts` plans and runs missions.
-- `server/` API served as Vite middleware in development, and by `server/standalone.ts` (a small Node HTTP server that also serves the built UI) in `npm start` and the desktop app: provider connections, chat streaming, project filesystem, git and the restricted command runner. Server code does not hot-reload; restart `npm run dev` after changing it.
+- `src/` React 19, Zustand, Tailwind 4. `src/engine/liveOrchestrator.ts` plans and drives interactive multi-agent canvas missions (`src/engine/threeWayMerge.ts` handles deterministic 3-way conflict resolution).
+- `server/` 72-route HTTP/SSE API served as Vite middleware in development, and by `server/standalone.ts` (a small Node HTTP server that also serves the built UI) in `npm start` and the desktop app: provider connections, chat streaming, detached server-owned background runs (`server/runManager.ts` + `server/headlessRun.ts` persisted under `.agent-hq/runs/`), MCP stdio (`server/mcp.ts`, 17 tools), isolated Git worktrees (`server/taskWorkspaces.ts`), project filesystem, git and the restricted command runner. Server code does not hot-reload; restart `npm run dev` after changing it.
 - `electron/` the desktop shell. The page runs sandboxed with context isolation and no Node access; it only gets a small preload bridge (status, notifications, commands). Navigation away from the app opens in your browser instead, permissions other than notifications are refused, and the built UI is served with a strict Content Security Policy.
 - Agents run only inside the opened project folder. File access resolves symlinks, so a link inside the project cannot reach files outside it.
 - The integrated terminal is a real shell for *you*; it is only reachable from this machine and is never available to agents. Agents and the **Agent commands** tab run allow-listed programs without a shell. Git options that write files or run helpers (`--output`, `--ext-diff`, `--textconv`, …) are refused, paths outside the project are refused (including in `--option=value`), and `npx` only runs packages that are already installed.
@@ -516,13 +521,12 @@ Paradev (`2.0.11`) launched to `#/sign-in` on Linux but remained gated behind in
 
 ## Limitations
 
-- In the default **Ask every time** mode, agent file changes are not written until you apply them from the **Changes** tab. **Auto-apply** and **Full access** write them automatically (see Agent permissions).
-- Runs are still controlled by the app window. If it closes mid-run, finished work is kept and the run is marked interrupted (resumed automatically only in Full access); server-owned runs are on the [roadmap](ROADMAP.md).
-- In **Ask every time** mode, agents propose changes rather than editing files in parallel worktrees, so overlapping proposals are flagged as conflicts in Changes instead of overwriting each other; **Auto-apply** and **Full access** merge competing proposals through the integrator before QA.
+- In the default **Ask every time** mode, agent file changes are not written to your main working tree until you apply them from the **Changes** tab (**Auto-apply** and **Full access** write QA-approved changes automatically). However, **Ask every time** still verifies candidate edits inside isolated detached Git worktrees without mutating your workspace, and combines non-overlapping same-file edits via deterministic 3-way line merge (only overlapping line conflicts remain flagged in Changes for manual review).
+- **Interactive canvas missions vs. server-owned background runs:** Live multi-agent visual canvas runs (`src/engine/liveOrchestrator.ts`) remain hosted in the renderer window (journaled to `.agent-hq/run-journal.json` so closing the window preserves completed work and marks the run interrupted, or continues in the desktop tray). Detached runs launched from the **Background runs** workbench tab, `POST /api/runs`, or MCP (`agent_hq_start_background_run`) execute directly inside the Node server (`server/runManager.ts`), persist under `.agent-hq/runs/`, stream live SSE events, reconcile across server restarts, and survive browser reloads or window closes.
 - A demo run exists for exploring the visualizations and is labelled `demo` everywhere it appears.
-- Cost is only shown for models with verified pricing; otherwise tokens are shown without a price. Claude Code models are priced from the API rate card the CLI caches for your account, including cache reads and writes. On a subscription this values usage at API rates and is not a bill.
-- Gemini CLI integration is untested on this machine (the CLI is not installed).
-- Installers are not code-signed yet, so your OS may warn on first launch.
+- Cost is shown when reported live by the provider (OpenRouter, Magpie `/v1/models`, Claude Code rate cards) or matched in the published first-party API fallback catalog (`server/modelPricingCatalog.ts` for standard Anthropic, OpenAI, Google Gemini, and DeepSeek models); unrecognised, custom, or fine-tuned models remain honestly unpriced (tokens shown without a fabricated `$0` price). On a subscription, API-rate valuation is an estimate and not a bill.
+- Gemini CLI prompt piping over `stdin` (`-p ''` + `-m <model>`) is unit-tested without OS `argv` caps, though live end-to-end execution against the external `gemini` binary requires `gemini` to be installed and signed in locally (not installed in the test environment).
+- Installers are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper may warn on first launch.
 
 ## Project
 

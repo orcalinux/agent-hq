@@ -8,8 +8,8 @@ On Debian/Ubuntu (`.deb`) and Fedora/RHEL (`.rpm`) packages, the manual pages ar
 
 ```bash
 man agent-hq              # CLI options, headless run, MCP stdio, deep links, chat commands
-man 5 agent-hq-config     # config.json, secret.key, worktrees, memory, progress ledger, packs
-man 7 agent-hq-api        # All 62 loopback HTTP & SSE endpoints, OpenAPI 3.1, 15 MCP tools & examples
+man 5 agent-hq-config     # config.json, secret.key, worktrees, runs, memory, progress ledger, packs
+man 7 agent-hq-api        # All 72 loopback HTTP & SSE endpoints, OpenAPI 3.1, 17 MCP tools & examples
 ```
 
 You can also open any page directly from the binary, from source, or with `man -l`:
@@ -67,6 +67,9 @@ URL=$(printf '%s' "$INFO" | node -e "console.log(JSON.parse(require('fs').readFi
 curl -sf "$URL/api/health"
 curl -sf "$URL/api/openapi.json"
 curl -sf "$URL/api/connections"
+curl -sf -X POST "$URL/api/runs" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Audit input validation","mode":"build","verify":"npm test","worktree":true}'
 curl -sf -X POST "$URL/api/workspace/execute" \
   -H "Content-Type: application/json" \
   -d '{"command":"git status"}'
@@ -81,13 +84,14 @@ agent-hq run "Add input validation" --mode build --verify "npm test" --apply --j
 # Continue the active persistent progress goal from its latest checkpoint:
 agent-hq run --continue --mode build --verify "npm test" --apply --json
 
-# Expose 15 Agent HQ tools over Model Context Protocol (MCP) stdio:
+# Expose 17 Agent HQ tools (including agent_hq_start_background_run & agent_hq_get_background_run) over MCP stdio:
 agent-hq --mcp --workspace /path/to/repo
 ```
 
-### API Surface Overview (see `man 7 agent-hq-api` for full schemas)
+### API Surface Overview (72 routes — see `man 7 agent-hq-api` for full schemas)
 
 - **Health, Schema & Crash Recovery**: `GET /api/health`, `GET /api/openapi.json`, `GET/PUT/DELETE /api/runs/journal`
+- **Server-Owned Background Runs**: `GET /api/runs`, `POST /api/runs`, `GET /api/runs/detail`, `GET /api/runs/stream` (`text/event-stream`), `POST /api/runs/cancel`, `POST /api/runs/apply`
 - **Persistent Progress Tracker**: `GET /api/progress`, `POST /api/progress/goals`, `PATCH /api/progress/goal`, `DELETE /api/progress/goal`, `POST /api/progress/checkpoint`, `POST /api/progress/context`, `PUT /api/progress/settings`
 - **Providers & Streaming Chat**: `GET /api/connections`, `GET /api/connections/detect`, `GET /api/agents/updates`, `POST /api/connections/{test,connect,disconnect,refresh}`, `POST /api/models/rescan`, `POST /api/chat` (`text/event-stream`)
 - **Workspace & Safe Execution**: `GET /api/workspace`, `POST /api/workspace/root`, `GET /api/fs/browse`, `POST /api/workspace/{create,clone,upload,execute,open-terminal}`, `GET /api/workspace/{files,git,allowed-commands}`, `GET/PUT/DELETE /api/workspace/file`
@@ -95,6 +99,7 @@ agent-hq --mcp --workspace /path/to/repo
 - **Project Memory & Hybrid Search**: `GET /api/memory`, `GET /api/memory/status`, `POST /api/memory/lessons`, `PATCH/DELETE /api/memory/lesson`, `POST /api/memory/{search,context,embedding,reindex}`, `POST /api/memory/embedding/pull`
 - **Interactive PTY Terminals**: `GET/POST /api/terminal/sessions`, `GET /api/terminal/stream` (SSE), `POST /api/terminal/{input,resize,close}`
 - **Magpie Gateway & Computer Access**: `GET /api/magpie/quotas`, `POST /api/magpie/groups`, `POST /api/magpie/groups/remove`, `GET /api/computer/status`, `PUT /api/computer/access`, `GET /api/computer/tools`, `POST /api/computer/call`
+- **Typography & Fonts**: `GET /api/fonts`, `POST /api/fonts/install`, `DELETE /api/fonts`, `GET /api/fonts/file`
 
 ### Important Environment Variables
 

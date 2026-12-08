@@ -1,4 +1,4 @@
-.TH AGENT-HQ-CONFIG 5 "2026-12-06" "Agent HQ 0.30.0" "File Formats"
+.TH AGENT-HQ-CONFIG 5 "2026-12-08" "Agent HQ 0.30.2" "File Formats"
 .SH NAME
 agent-hq-config \- configuration files, encrypted secrets, memory, journals, and state storage for Agent HQ
 .SH DESCRIPTION
@@ -114,7 +114,7 @@ stores
 .RB ( agent-hq.state ", " agent-hq.layout ,
 etc.) so switching ephemeral local ports preserves UI state, agents, monthly
 budgets, custom slash commands, and active runs.
-.SS Project Memory and Crash Recovery
+.SS Project Memory, Background Runs, and Crash Recovery
 .TP
 .I <project>/.agent-hq/memory/lessons.json
 Commit-friendly JSON array of project-scoped lessons taught via
@@ -141,8 +141,27 @@ or post-run Sovereign reflection:
 .I <project>/.agent-hq/memory/.gitignore
 Excludes generated local search embedding caches from Git.
 .TP
+.I <project>/.agent-hq/runs/<runId>.json
+Atomic
+.RB ( 0600
+inside a symlink-checked
+.B 0700
+directory) records for detached server-owned background runs started via
+.B POST /api/runs
+or MCP
+.B agent_hq_start_background_run
+(up to 50 retained runs and 500 buffered lifecycle events per run). If the server
+restarts while a run is still
+.B queued
+or
+.BR running ,
+startup reconciliation marks it
+.B interrupted
+.RB ( resumable ": true)"
+with partial outputs and audit events preserved.
+.TP
 .I <project>/.agent-hq/run-journal.json
-Mirror of the active mission written atomically during runs so an unexpected
+Mirror of the active interactive canvas mission written atomically during runs so an unexpected
 app crash or window reload recovers finished tasks and pending approvals on
 restart.
 .SS Persistent Progress Ledger and Modular Packs

@@ -120,7 +120,7 @@ test('developer workbench switches CLI/MCP/OpenAPI/Man tabs and copy button anno
   await expect(copyBtn).toBeEnabled();
   await expect(page.locator('#panel-wb-cli .copy-tip')).toContainText(/Copied/);
 
-  await workbench.getByRole('tab', { name: 'MCP Server (15 tools)' }).click();
+  await workbench.getByRole('tab', { name: 'MCP Server (17 tools)' }).click();
   await expect(page.locator('#panel-wb-mcp')).toBeVisible();
   await expect(page.locator('#panel-wb-mcp')).toContainText('"--mcp"');
 
