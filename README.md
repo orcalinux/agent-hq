@@ -469,14 +469,21 @@ Runs with zero network on every push and pull request in GitHub CI (`scripts/ben
 | `memory.bm25` | `3,000 lessons query` | `10.45 ms` | `17.16 ms` | `500 ms` | Pass (`hits=1, top=lsn-2999`) |
 | `benchmarkV2.selfTest` | `25 sandboxed tasks` | `23.08 ms` | `23.08 ms` | `5000 ms` | Pass (`25/25 tasks`) |
 
-### Model Benchmark Suite v2 (`v0.30.0` — 25 tiered tasks, local Ollama)
+### Model Benchmark Suite v2 (`2026-12-08` — 25 tiered tasks, Frontier Magpie + Local Ollama)
 
-Measured with `node scripts/benchmark.mjs` (`25` tasks × `1` run across `easy`, `medium`, `hard`, and `adversarial` security tiers) on local Ollama (`NVIDIA GeForce RTX 3050 6GB`):
+Measured live with `node scripts/benchmark.mjs` (`25` tasks × `1` run across `easy`, `medium`, `hard`, and `adversarial` tiers = `175` attempts) across our local Magpie gateway (`http://127.0.0.1:3425/v1`) and local Ollama (`NVIDIA GeForce RTX 3050 6GB`):
 
-| Model | Passed | Pass@1 | Median latency | P95 latency | Completion tokens |
-| --- | --- | --- | --- | --- | --- |
-| `qwen3:4b-instruct-2507-q4_K_M` | `10 / 25` | `40.0%` | `7,674 ms` | `37,556 ms` | `11,049` |
-| `qwen2.5:7b` | `8 / 25` | `32.0%` | `6,917 ms` | `15,381 ms` | `4,994` |
+| Model | Endpoint | Passed | Pass@1 | Errors | Median latency | P95 latency | Completion tokens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude/claude-sonnet-5-5` | Magpie | `25 / 25` | `100.0%` | `0` | `4,120 ms` | `9,734 ms` | `11,587` |
+| `kimi-code/kimi-for-coding` | Magpie | `25 / 25` | `100.0%` | `0` | `11,043 ms` | `74,172 ms` | `41,793` |
+| `claude/claude-haiku-5-5` | Magpie | `24 / 25` | `96.0%` | `0` | `5,497 ms` | `17,626 ms` | `34,386` |
+| `deepseek/deepseek-flash` | Magpie | `22 / 25` | `88.0%` | `2` | `9,519 ms` | `65,086 ms` | `85,033` |
+| `deepseek/deepseek-v4-pro` | Magpie | `16 / 25` | `64.0%` | `8` | `20,754 ms` | `239,006 ms` | `71,365` |
+| `qwen3:4b-instruct-2507-q4_K_M` | Ollama (local) | `8 / 25` | `32.0%` | `0` | `6,367 ms` | `31,787 ms` | `11,799` |
+| `qwen2.5:7b` | Ollama (local) | `5 / 25` | `20.0%` | `0` | `7,691 ms` | `19,411 ms` | `5,950` |
+
+*Note: All `codex/*` models in Magpie returned ChatGPT Plus weekly quota exhaustion (`HTTP 429` resetting `2026-12-10 02:45 UTC-5`) during this sweep and were omitted rather than scoring 0% quota errors; `deepseek/*` errors reflect `16,384`-token reasoning budget exhaustion / `240 s` timeouts counted as failures in `Pass@1`.*
 
 See [docs/benchmark.md](docs/benchmark.md) and [docs/benchmark-results.json](docs/benchmark-results.json) for tier breakdowns and commands to run Suite v2 against `deepseek`, `openrouter`, `openai`, `ollama`, or `magpie`.
 
