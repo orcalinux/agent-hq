@@ -5,6 +5,7 @@ import {
   computeSummary,
   extractCode,
   grade,
+  mergeBenchmarkPayload,
   passAtK,
   percentile,
   PROVIDER_PRESETS,
@@ -12,6 +13,7 @@ import {
   renderMarkdownReport,
   resolveCliConfig,
   runSelfTest,
+  runWithConcurrency,
   TASKS,
 } from '../../scripts/benchmark.mjs';
 
@@ -92,6 +94,176 @@ describe('Benchmark Suite v2', () => {
     expect(cfg.key).toBe('sk-ds-test');
     expect(cfg.models).toEqual(['deepseek-chat', 'deepseek-reasoner']);
     expect(cfg.runs).toBe(3);
+    expect(cfg.concurrency).toBe(1);
+    expect(cfg.merge).toBe(false);
     expect(cfg.selectedTasks.map((t) => t.id)).toEqual(['safePathResolve', 'jsonPatchApply', 'globMatch']);
+  });
+
+  it('strips <think>...</think>, leading ...</think>, and unclosed <think> blocks before fence extraction', () => {
+    const withThink = `<think>
+Let me draft an idea:
+\`\`\`js
+function slugify() { return 'wrong-draft'; }
+\`\`\`
+</think>
+Here is the final answer:
+\`\`\`javascript
+function slugify(text) { return text.toLowerCase(); }
+\`\`\``;
+    expect(extractCode(withThink, 'slugify')).toBe('function slugify(text) { return text.toLowerCase(); }');
+
+    const leadingClose = `reasoning without opening tag...\n</think>\n\`\`\`js\nfunction f() { return 42; }\n\`\`\``;
+    expect(extractCode(leadingClose, 'f')).toBe('function f() { return 42; }');
+
+    const unclosed = `\`\`\`js\nfunction ok() { return 1; }\n\`\`\`\n<think>trailing unclosed reasoning`;
+    expect(extractCode(unclosed, 'ok')).toBe('function ok() { return 1; }');
+
+    const onlyUnclosed = `<think>still thinking...`;
+    expect(extractCode(onlyUnclosed, 'ok')).toBe('');
+  });
+
+  it('selects the JS/TS fenced block defining fnName when multiple blocks exist and stays backward-compatible', () => {
+    const multiBlock = `Example input:
+\`\`\`json
+{ "input": "Hello, World!" }
+\`\`\`
+
+Usage:
+\`\`\`js
+console.log(slugify("Hello, World!"));
+\`\`\`
+
+Implementation:
+\`\`\`javascript
+function slugify(text) {
+  return String(text).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+\`\`\`
+
+Python comparison:
+\`\`\`python
+def slugify(text):
+    return text.lower()
+\`\`\``;
+
+    const extracted = extractCode(multiBlock, 'slugify');
+    expect(extracted).toContain('function slugify(text)');
+    const slugTask = TASKS.find((t) => t.id === 'slugify')!;
+    expect(grade(extracted, slugTask)).toBe(true);
+
+    // Without fnName, keeps backward-compatible first JS/TS block behavior
+    expect(extractCode(multiBlock)).toBe('console.log(slugify("Hello, World!"));');
+  });
+
+  it('strips ESM export/export default prefixes so extracted functions execute cleanly in vm.runInContext', () => {
+    const slugTask = TASKS.find((t) => t.id === 'slugify')!;
+    const body = `String(text).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')`;
+
+    const variants = [
+      `\`\`\`js\nexport function slugify(text) { return ${body}; }\n\`\`\``,
+      `\`\`\`js\nexport default function slugify(text) { return ${body}; }\n\`\`\``,
+      `\`\`\`js\nexport const slugify = (text) => ${body};\n\`\`\``,
+      `\`\`\`js\nexport let slugify = function(text) { return ${body}; };\n\`\`\``,
+      `\`\`\`js\nexport class Helper {}\nexport function slugify(text) { return ${body}; }\n\`\`\``,
+      `\`\`\`js\nexport default function(text) { return ${body}; }\n\`\`\``,
+      `\`\`\`js\nfunction slugify(text) { return ${body}; }\nexport default slugify;\n\`\`\``,
+      `\`\`\`js\nfunction slugify(text) { return ${body}; }\nexport { slugify };\n\`\`\``,
+    ];
+
+    for (const reply of variants) {
+      const code = extractCode(reply, 'slugify');
+      expect(code).not.toMatch(/^\s*export\b/m);
+      expect(grade(code, slugTask), `failed grading variant:\n${code}`).toBe(true);
+    }
+  });
+
+  it('parses and clamps --concurrency (1..8) and executes runWithConcurrency with bounded parallelism and preserved order', async () => {
+    expect(resolveCliConfig([], {}).concurrency).toBe(1);
+    expect(resolveCliConfig(['--concurrency', '3'], {}).concurrency).toBe(3);
+    expect(resolveCliConfig(['--concurrency', '0'], {}).concurrency).toBe(1);
+    expect(resolveCliConfig(['--concurrency', '-4'], {}).concurrency).toBe(1);
+    expect(resolveCliConfig(['--concurrency', '99'], {}).concurrency).toBe(8);
+    expect(resolveCliConfig(['--concurrency', 'abc'], {}).concurrency).toBe(1);
+
+    let active = 0;
+    let peak = 0;
+    const items = [1, 2, 3, 4, 5, 6, 7];
+    const out = await runWithConcurrency(items, 3, async (n) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, (8 - n) * 2));
+      active -= 1;
+      return n * 10;
+    });
+    expect(out).toEqual([10, 20, 30, 40, 50, 60, 70]);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(peak).toBeGreaterThanOrEqual(2);
+  });
+
+  it('parses --merge and merges follow-up provider runs and single-model retries without overwriting existing results', () => {
+    expect(resolveCliConfig(['--merge'], {}).merge).toBe(true);
+
+    const tasks = [
+      { id: 'slugify', tier: 'easy', category: 'parsing' },
+      { id: 'evalExpr', tier: 'hard', category: 'parsing' },
+    ];
+    const magpieResults = [
+      { model: 'claude/claude-sonnet-5-5', task: 'slugify', tier: 'easy', category: 'parsing', run: 1, pass: true, ms: 800, tokens: 90, promptTokens: 40, reasoningTokens: 0, cacheReadTokens: 0 },
+      { model: 'claude/claude-sonnet-5-5', task: 'evalExpr', tier: 'hard', category: 'parsing', run: 1, pass: true, ms: 1200, tokens: 320, promptTokens: 60, reasoningTokens: 0, cacheReadTokens: 0 },
+      { model: 'deepseek/deepseek-v4-pro', task: 'slugify', tier: 'easy', category: 'parsing', run: 1, pass: false, ms: 0, tokens: 0, error: 'HTTP 429' },
+      { model: 'deepseek/deepseek-v4-pro', task: 'evalExpr', tier: 'hard', category: 'parsing', run: 1, pass: true, ms: 2100, tokens: 500, promptTokens: 60, reasoningTokens: 300, cacheReadTokens: 10 },
+    ];
+    const existing = {
+      suiteVersion: 2,
+      date: '2026-12-07',
+      base: 'http://127.0.0.1:3425/v1',
+      runs: 1,
+      tasks,
+      summary: computeSummary(['claude/claude-sonnet-5-5', 'deepseek/deepseek-v4-pro'], magpieResults),
+      results: magpieResults,
+    };
+
+    // 1) Merge local Ollama run without losing Magpie results
+    const ollamaResults = [
+      { model: 'qwen2.5:7b', task: 'slugify', tier: 'easy', category: 'parsing', run: 1, pass: false, ms: 5000, tokens: 80, promptTokens: 50, reasoningTokens: 0, cacheReadTokens: 0 },
+      { model: 'qwen2.5:7b', task: 'evalExpr', tier: 'hard', category: 'parsing', run: 1, pass: false, ms: 9000, tokens: 300, promptTokens: 70, reasoningTokens: 0, cacheReadTokens: 0 },
+    ];
+    const mergedOllama = mergeBenchmarkPayload(existing, {
+      suiteVersion: 2,
+      date: '2026-12-07',
+      base: 'http://127.0.0.1:11434/v1',
+      runs: 1,
+      tasks,
+      summary: computeSummary(['qwen2.5:7b'], ollamaResults),
+      results: ollamaResults,
+    });
+
+    expect(mergedOllama.summary.map((s) => s.model)).toEqual([
+      'claude/claude-sonnet-5-5',
+      'deepseek/deepseek-v4-pro',
+      'qwen2.5:7b',
+    ]);
+    expect(mergedOllama.results).toHaveLength(6);
+    expect(mergedOllama.bases).toEqual(['http://127.0.0.1:3425/v1', 'http://127.0.0.1:11434/v1']);
+
+    // 2) Retry a single errored model/task with --merge replaces only that slot
+    const retryResults = [
+      { model: 'deepseek/deepseek-v4-pro', task: 'slugify', tier: 'easy', category: 'parsing', run: 1, pass: true, ms: 950, tokens: 110, promptTokens: 40, reasoningTokens: 40, cacheReadTokens: 0 },
+    ];
+    const mergedRetry = mergeBenchmarkPayload(mergedOllama, {
+      suiteVersion: 2,
+      date: '2026-12-07',
+      base: 'http://127.0.0.1:3425/v1',
+      runs: 1,
+      tasks: [tasks[0]],
+      summary: computeSummary(['deepseek/deepseek-v4-pro'], retryResults),
+      results: retryResults,
+    });
+
+    expect(mergedRetry.results).toHaveLength(6);
+    const dsSummary = mergedRetry.summary.find((s) => s.model === 'deepseek/deepseek-v4-pro')!;
+    expect(dsSummary.passed).toBe(2);
+    expect(dsSummary.errors).toBe(0);
+    expect(mergedRetry.summary.find((s) => s.model === 'qwen2.5:7b')!.attempts).toBe(2);
   });
 });

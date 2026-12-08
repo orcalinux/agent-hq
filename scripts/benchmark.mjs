@@ -823,10 +823,72 @@ export const REFERENCE_SOLUTIONS = {
   }`,
 };
 
-export function extractCode(reply) {
-  const text = String(reply ?? '');
-  const fenced = text.match(/```(?:js|javascript|ts|typescript)?\s*\n([\s\S]*?)```/i);
-  return (fenced ? fenced[1] : text).trim();
+const JS_FENCE_LANG_RE = /^(?:|js|javascript|mjs|cjs|ts|typescript)$/i;
+
+function stripThinkBlocks(text) {
+  let out = String(text ?? '');
+  // Strip paired <think>...</think> blocks first (case-insensitive, multiline)
+  out = out.replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '');
+  // Strip leading unmatched ...</think> prefix (e.g. when opening tag was omitted)
+  out = out.replace(/^[\s\S]*?<\/think>/i, '');
+  // Strip trailing unclosed <think>... block
+  out = out.replace(/<think\b[^>]*>[\s\S]*$/i, '');
+  return out;
+}
+
+function stripEsmExports(code, fnName) {
+  let out = String(code ?? '');
+  // Named `export default [async] function [*] name` or `export default class Name`
+  out = out.replace(/^([ \t]*)export\s+default\s+(?=(?:async\s+)?function(?:\s*\*)?\s+[a-zA-Z_$]|class\s+[a-zA-Z_$])/gm, '$1');
+  // Anonymous `export default [async] function(` when fnName is known
+  if (fnName) {
+    out = out.replace(/^([ \t]*)export\s+default\s+(async\s+)?function(\s*\*?\s*)\(/gm, `$1$2function$3 ${fnName}(`);
+  }
+  // Leading `export` on function/const/let/var/class declarations
+  out = out.replace(/^([ \t]*)export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, '$1');
+  // Standalone `export default ident;` or `export { ... };`
+  out = out.replace(/^[ \t]*export\s+default\s+[a-zA-Z_$][\w$]*\s*;?[ \t]*$/gm, '');
+  out = out.replace(/^[ \t]*export\s*\{[^}]*\}\s*;?[ \t]*$/gm, '');
+  return out.trim();
+}
+
+export function extractCode(reply, fnName) {
+  const cleaned = stripThinkBlocks(reply);
+  const blocks = [];
+  const fenceRe = /```([a-z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```/gi;
+  let match;
+  while ((match = fenceRe.exec(cleaned)) !== null) {
+    const lang = match[1] ?? '';
+    blocks.push({
+      lang,
+      isJs: JS_FENCE_LANG_RE.test(lang),
+      code: match[2].trim(),
+    });
+  }
+
+  let selected = cleaned;
+  if (blocks.length > 0) {
+    if (fnName) {
+      const escaped = String(fnName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const defRe = new RegExp(`(?:^|[;\\n])\\s*(?:export\\s+(?:default\\s+)?)?(?:(?:async\\s+)?function(?:\\s*\\*)?|const|let|var|class)\\s+${escaped}\\b`);
+      const mentionRe = new RegExp(`\\b${escaped}\\b`);
+      const jsDefs = blocks.filter((b) => b.isJs && defRe.test(b.code));
+      const anyDefs = blocks.filter((b) => defRe.test(b.code));
+      const jsMentions = blocks.filter((b) => b.isJs && mentionRe.test(b.code));
+      const jsBlocks = blocks.filter((b) => b.isJs);
+      const chosen = jsDefs[jsDefs.length - 1]
+        ?? anyDefs[anyDefs.length - 1]
+        ?? jsMentions[0]
+        ?? jsBlocks[0]
+        ?? blocks[0];
+      selected = chosen.code;
+    } else {
+      const firstJs = blocks.find((b) => b.isJs);
+      if (firstJs) selected = firstJs.code;
+    }
+  }
+
+  return stripEsmExports(selected, fnName);
 }
 
 export function grade(code, task, timeoutMs = 2000) {
@@ -910,13 +972,103 @@ export function runSelfTest(tasks = TASKS, solutions = REFERENCE_SOLUTIONS) {
   const details = tasks.map((task) => {
     const sol = solutions[task.id];
     const started = Date.now();
-    const pass = Boolean(sol && grade(extractCode(sol), task));
+    const pass = Boolean(sol && grade(extractCode(sol, task.fn), task));
     return { id: task.id, tier: task.tier, category: task.category, pass, ms: Date.now() - started };
   });
   return {
     total: details.length,
     passed: details.filter((d) => d.pass).length,
     details,
+  };
+}
+
+export async function runWithConcurrency(items, concurrency, worker) {
+  const limit = Number.isFinite(concurrency) ? Math.min(8, Math.max(1, Math.floor(concurrency))) : 1;
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const idx = nextIndex++;
+        results[idx] = await worker(items[idx], idx);
+      }
+    }),
+  );
+  return results;
+}
+
+export function mergeBenchmarkPayload(existing, incoming) {
+  if (!existing || !Array.isArray(existing.results)) {
+    return incoming;
+  }
+  const existingResults = existing.results;
+  const incomingResults = Array.isArray(incoming.results) ? incoming.results : [];
+
+  const existingModels = Array.isArray(existing.summary) && existing.summary.length
+    ? existing.summary.map((s) => s.model)
+    : [...new Set(existingResults.map((r) => r.model))];
+  const incomingModels = Array.isArray(incoming.summary) && incoming.summary.length
+    ? incoming.summary.map((s) => s.model)
+    : [...new Set(incomingResults.map((r) => r.model))];
+  const allModels = [...new Set([...existingModels, ...incomingModels])];
+
+  const incomingByModel = new Map();
+  for (const row of incomingResults) {
+    if (!incomingByModel.has(row.model)) incomingByModel.set(row.model, []);
+    incomingByModel.get(row.model).push(row);
+  }
+
+  const mergedResults = [];
+  for (const model of allModels) {
+    const prevRows = existingResults.filter((r) => r.model === model);
+    const nextRows = incomingByModel.get(model);
+    if (!nextRows || !nextRows.length) {
+      mergedResults.push(...prevRows);
+      continue;
+    }
+    const prevMaxRun = prevRows.reduce((m, r) => Math.max(m, r.run ?? 1), 0);
+    const nextMaxRun = nextRows.reduce((m, r) => Math.max(m, r.run ?? 1), 0);
+    if (prevRows.length && prevMaxRun !== nextMaxRun) {
+      mergedResults.push(...nextRows);
+      continue;
+    }
+    const nextMap = new Map(nextRows.map((r) => [`${r.task}\0${r.run}`, r]));
+    const seen = new Set();
+    for (const row of prevRows) {
+      const key = `${row.task}\0${row.run}`;
+      if (nextMap.has(key)) {
+        mergedResults.push(nextMap.get(key));
+        seen.add(key);
+      } else {
+        mergedResults.push(row);
+      }
+    }
+    for (const row of nextRows) {
+      const key = `${row.task}\0${row.run}`;
+      if (!seen.has(key)) mergedResults.push(row);
+    }
+  }
+
+  const taskMap = new Map();
+  for (const t of [...(existing.tasks ?? []), ...(incoming.tasks ?? [])]) {
+    if (t && t.id && !taskMap.has(t.id)) taskMap.set(t.id, t);
+  }
+  const bases = [...new Set([
+    ...(Array.isArray(existing.bases) ? existing.bases : existing.base ? String(existing.base).split(',').map((s) => s.trim()).filter(Boolean) : []),
+    ...(Array.isArray(incoming.bases) ? incoming.bases : incoming.base ? String(incoming.base).split(',').map((s) => s.trim()).filter(Boolean) : []),
+  ])];
+
+  return {
+    suiteVersion: incoming.suiteVersion ?? existing.suiteVersion ?? 2,
+    date: incoming.date ?? existing.date,
+    base: bases.length === 1 ? bases[0] : bases.join(', '),
+    ...(bases.length > 1 ? { bases } : {}),
+    runs: incoming.runs ?? existing.runs,
+    tasks: [...taskMap.values()],
+    summary: computeSummary(allModels, mergedResults),
+    results: mergedResults,
   };
 }
 
@@ -936,6 +1088,14 @@ export function resolveCliConfig(argv = process.argv.slice(2), env = process.env
   const base = String(args.base ?? preset.base).replace(/\/$/, '');
   const models = String(args.models ?? preset.defaultModel).split(',').map((s) => s.trim()).filter(Boolean);
   const runs = Math.max(1, Number(args.runs ?? 2) || 2);
+  const rawConcurrency = args.concurrency === undefined || args.concurrency === true
+    ? 1
+    : Number(args.concurrency);
+  const concurrency = Number.isFinite(rawConcurrency)
+    ? Math.min(8, Math.max(1, Math.floor(rawConcurrency)))
+    : 1;
+  const merge = Boolean(args.merge);
+  const maxTokens = Math.max(256, Number(args['max-tokens'] ?? 16384) || 16384);
   const timeoutMs = Math.max(1000, Number(args.timeout ?? 180000) || 180000);
   const key = env[preset.envKey] ?? env.BENCH_API_KEY ?? 'none';
   const tierFilter = typeof args.tier === 'string' ? new Set(args.tier.split(',').map((s) => s.trim())) : null;
@@ -946,17 +1106,17 @@ export function resolveCliConfig(argv = process.argv.slice(2), env = process.env
     && (!catFilter || catFilter.has(t.category))
     && (!taskFilter || taskFilter.has(t.id)),
   );
-  return { args, base, models, runs, timeoutMs, key, selectedTasks };
+  return { args, base, models, runs, concurrency, merge, maxTokens, timeoutMs, key, selectedTasks };
 }
 
-async function ask(base, key, model, prompt, timeoutMs) {
+async function ask(base, key, model, prompt, timeoutMs, maxTokens = 16384) {
   const started = Date.now();
   const response = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
-      max_tokens: 3000,
+      max_tokens: maxTokens,
       messages: [
         {
           role: 'user',
@@ -980,7 +1140,7 @@ async function ask(base, key, model, prompt, timeoutMs) {
 }
 
 async function main() {
-  const { args, base, models, runs, timeoutMs, key, selectedTasks } = resolveCliConfig();
+  const { args, base, models, runs, concurrency, merge, maxTokens, timeoutMs, key, selectedTasks } = resolveCliConfig();
   if (args.help) {
     console.log(`Agent HQ Benchmark Suite v2 (${TASKS.length} tiered tasks)
 Usage: node scripts/benchmark.mjs [options]
@@ -988,6 +1148,9 @@ Usage: node scripts/benchmark.mjs [options]
   --base URL             Override OpenAI-compatible base URL (default: ${base})
   --models m1,m2         Comma-separated model IDs
   --runs N               Runs per task (default: 2)
+  --concurrency N        Concurrent tasks per model, 1..8 (default: 1)
+  --merge                Merge results into existing --out JSON instead of overwriting
+  --max-tokens N         Max completion tokens per request (default: 16384)
   --tier a,b             Filter tiers: easy,medium,hard,adversarial
   --category a,b         Filter categories: algorithms,parsing,bugfix,security,concurrency,architecture
   --tasks id1,id2        Run only selected task IDs
@@ -1007,24 +1170,28 @@ Usage: node scripts/benchmark.mjs [options]
 
   const results = [];
   for (const model of models) {
+    const jobs = [];
     for (const task of selectedTasks) {
       for (let run = 1; run <= runs; run += 1) {
-        try {
-          const { reply, ms, tokens, promptTokens, reasoningTokens, cacheReadTokens } = await ask(base, key, model, task.prompt, timeoutMs);
-          const pass = grade(extractCode(reply), task);
-          results.push({ model, task: task.id, tier: task.tier, category: task.category, run, pass, ms, tokens, promptTokens, reasoningTokens, cacheReadTokens });
-          console.log(`${pass ? 'PASS' : 'FAIL'}  ${model}  ${task.id}#${run}  ${ms}ms  ${tokens}tok`);
-        } catch (error) {
-          results.push({ model, task: task.id, tier: task.tier, category: task.category, run, pass: false, ms: 0, tokens: 0, error: String(error.message ?? error) });
-          console.log(`ERR   ${model}  ${task.id}#${run}  ${error.message}`);
-        }
+        jobs.push({ task, run });
       }
     }
+    const modelResults = await runWithConcurrency(jobs, concurrency, async ({ task, run }) => {
+      try {
+        const { reply, ms, tokens, promptTokens, reasoningTokens, cacheReadTokens } = await ask(base, key, model, task.prompt, timeoutMs, maxTokens);
+        const pass = grade(extractCode(reply, task.fn), task);
+        console.log(`${pass ? 'PASS' : 'FAIL'}  ${model}  ${task.id}#${run}  ${ms}ms  ${tokens}tok`);
+        return { model, task: task.id, tier: task.tier, category: task.category, run, pass, ms, tokens, promptTokens, reasoningTokens, cacheReadTokens };
+      } catch (error) {
+        console.log(`ERR   ${model}  ${task.id}#${run}  ${error.message}`);
+        return { model, task: task.id, tier: task.tier, category: task.category, run, pass: false, ms: 0, tokens: 0, error: String(error.message ?? error) };
+      }
+    });
+    results.push(...modelResults);
   }
 
   const summary = computeSummary(models, results);
-  console.table(summary.map(({ byTier: _bt, ...rest }) => rest));
-  const payload = {
+  let payload = {
     suiteVersion: 2,
     date: new Date().toISOString().slice(0, 10),
     base,
@@ -1034,6 +1201,15 @@ Usage: node scripts/benchmark.mjs [options]
     results,
   };
   const outPath = args.out ? path.resolve(String(args.out)) : new URL('../docs/benchmark-results.json', import.meta.url);
+  if (merge && fs.existsSync(outPath)) {
+    try {
+      const existing = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+      payload = mergeBenchmarkPayload(existing, payload);
+    } catch {
+      // Fall back to incoming payload if existing file is unreadable/corrupt
+    }
+  }
+  console.table(payload.summary.map(({ byTier: _bt, ...rest }) => rest));
   fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
   if (args.markdown) {
     fs.writeFileSync(path.resolve(String(args.markdown)), renderMarkdownReport(payload));
