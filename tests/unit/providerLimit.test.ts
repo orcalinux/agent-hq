@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isQuotaError, quotaResetAt } from '@/engine/failover';
+import { isModelExhausted, isQuotaError, pickFallbackModel, quotaResetAt, quotaScopeKey } from '@/engine/failover';
+import { fallbackForTier, routingFor } from '@/engine/modelRouting';
+import type { ProviderState } from '@/types';
 
 vi.mock('@/api/client', () => ({
   streamChat: vi.fn(),
@@ -141,5 +143,73 @@ describe('pausing at provider limits', () => {
     expect(useAgentStore.getState().activeMission?.status).toBe('paused');
     expect(useAgentStore.getState().activeMission?.tasks.filter((task) => task.status === 'failed')).toHaveLength(0);
     expect(streamChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('intra-Magpie sub-vendor quota isolation and failover', () => {
+  const magpieProvider: ProviderState = {
+    id: 'magpie',
+    name: 'Magpie gateway',
+    methods: ['local_endpoint'],
+    envVars: ['MAGPIE_GATEWAY'],
+    envKeyPresent: false,
+    docsUrl: 'https://usemagpie.ai',
+    notes: '',
+    connection: { method: 'local_endpoint', connectedAt: '2026-12-08T00:00:00.000Z', endpointUrl: 'http://127.0.0.1:3425' },
+    models: [
+      { ref: 'magpie:group/daily-coding', providerId: 'magpie', id: 'group/daily-coding', name: 'daily-coding', via: 'local_endpoint', capabilities: ['chat'] },
+      { ref: 'magpie:codex/gpt-6-luna', providerId: 'magpie', id: 'codex/gpt-6-luna', name: 'GPT-6 Luna', via: 'local_endpoint', capabilities: ['chat'] },
+      { ref: 'magpie:claude/claude-haiku-5-5', providerId: 'magpie', id: 'claude/claude-haiku-5-5', name: 'Claude Haiku 5.5', via: 'local_endpoint', capabilities: ['chat'] },
+      { ref: 'magpie:claude/claude-sonnet-5-5', providerId: 'magpie', id: 'claude/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', via: 'local_endpoint', capabilities: ['chat'] },
+    ],
+  };
+
+  it('scopes quota exhaustion per Magpie upstream vendor without blocking sibling vendors', () => {
+    expect(quotaScopeKey('magpie:codex/gpt-6-luna')).toBe('magpie:codex');
+    expect(quotaScopeKey('magpie:claude/claude-haiku-5-5')).toBe('magpie:claude');
+    expect(quotaScopeKey('magpie:group/daily-coding')).toBe('magpie');
+    expect(quotaScopeKey('anthropic:claude-sonnet-5-5')).toBe('anthropic');
+
+    const now = Date.now();
+    const exhausted = { 'magpie:codex': now + 60_000 };
+    expect(isModelExhausted(exhausted, 'magpie:codex/gpt-6-luna', now)).toBe(true);
+    expect(isModelExhausted(exhausted, 'magpie:claude/claude-haiku-5-5', now)).toBe(false);
+    expect(isModelExhausted({ magpie: now + 60_000 }, 'magpie:claude/claude-haiku-5-5', now)).toBe(true);
+  });
+
+  it('fails over within Magpie across healthy vendors and returns null once every vendor is exhausted', () => {
+    const now = Date.now();
+    const providers = [magpieProvider];
+    const codexDown = { 'magpie:codex': now + 60_000 };
+    expect(
+      fallbackForTier(
+        providers,
+        'magpie:codex/gpt-6-luna',
+        (id) => Boolean(codexDown[id as keyof typeof codexDown]),
+        ['magpie'],
+        (ref) => isModelExhausted(codexDown, ref, now),
+      ),
+    ).toBe('magpie:claude/claude-haiku-5-5');
+    expect(pickFallbackModel(providers, codexDown, 'magpie:codex/gpt-6-luna', now)).toBe('magpie:group/daily-coding');
+
+    const routed = routingFor(providers, {
+      scope: 'any',
+      overrides: {},
+      sovereignModel: 'magpie:claude/claude-sonnet-5-5',
+      skipModel: (ref) => isModelExhausted(codexDown, ref, now),
+    });
+    expect(routed.models.some((m) => m.ref === 'magpie:codex/gpt-6-luna')).toBe(false);
+    expect(routed.models.some((m) => m.ref === 'magpie:claude/claude-haiku-5-5')).toBe(true);
+
+    const allDown = { 'magpie:codex': now + 60_000, 'magpie:claude': now + 60_000, magpie: now + 60_000 };
+    expect(
+      fallbackForTier(
+        providers,
+        'magpie:codex/gpt-6-luna',
+        (id) => Boolean(allDown[id as keyof typeof allDown]),
+        ['magpie'],
+        (ref) => isModelExhausted(allDown, ref, now),
+      ),
+    ).toBeNull();
   });
 });

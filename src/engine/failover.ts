@@ -97,14 +97,31 @@ export function quotaResetAt(message: string, now = Date.now()): number | null {
 
 export type ExhaustedMap = Record<string, number>;
 
+/** Quota bucket for a model ref: Magpie sub-vendors (`magpie:codex`, `magpie:claude`, …) fail independently of siblings. */
+export function quotaScopeKey(ref: AIModelId): string | null {
+  if (typeof ref === 'string' && ref.startsWith('magpie:')) {
+    const id = ref.slice('magpie:'.length);
+    const slash = id.indexOf('/');
+    if (slash > 0) {
+      const vendor = id.slice(0, slash);
+      if (vendor && vendor !== 'group') return `magpie:${vendor}`;
+    }
+  }
+  return providerOfRef(ref);
+}
+
 export function isProviderExhausted(exhausted: ExhaustedMap, providerId: string | null, now = Date.now()): boolean {
   return Boolean(providerId && exhausted[providerId] && exhausted[providerId] > now);
 }
 
+export function isModelExhausted(exhausted: ExhaustedMap, ref: AIModelId, now = Date.now()): boolean {
+  return isProviderExhausted(exhausted, providerOfRef(ref), now)
+    || isProviderExhausted(exhausted, quotaScopeKey(ref), now);
+}
+
 /**
- * Pick a replacement model on a different, non-exhausted, connected provider.
- * When preferredOrder is set, providers follow that priority; otherwise hosted
- * providers come first and local Ollama comes last.
+ * Pick a replacement model: when one upstream vendor inside Magpie hits quota (`magpie:codex/*`),
+ * first check healthy non-group peers from other vendors on Magpie before falling back across providers.
  */
 export function pickFallbackModel(
   providers: ProviderState[],
@@ -114,15 +131,27 @@ export function pickFallbackModel(
   preferredOrder?: readonly AIProviderId[],
 ): AIModelId | null {
   const failedProvider = providerOfRef(failedRef);
+  const failedScope = quotaScopeKey(failedRef);
+  if (failedProvider === 'magpie' && failedScope && failedScope !== 'magpie' && !isProviderExhausted(exhausted, 'magpie', now)) {
+    const magpie = providers.find((p) => p.id === 'magpie' && p.connection);
+    const intraPeer = magpie?.models.find(
+      (model) => model.selectable !== false
+        && !model.id.startsWith('group/agenthq-')
+        && quotaScopeKey(model.ref) !== failedScope
+        && !isModelExhausted(exhausted, model.ref, now),
+    );
+    if (intraPeer) return intraPeer.ref;
+  }
   const rankMap = preferredOrder?.length
     ? new Map(normalizeFailoverOrder(preferredOrder).map((id, idx) => [id, idx]))
     : null;
   const candidates = providers
-    .filter((p) => p.connection && p.id !== failedProvider && !isProviderExhausted(exhausted, p.id, now) && p.models.some((model) => model.selectable !== false))
+    .filter((p) => p.connection && p.id !== failedProvider && !isProviderExhausted(exhausted, p.id, now)
+      && p.models.some((model) => model.selectable !== false && !isModelExhausted(exhausted, model.ref, now)))
     .sort((a, b) => (
       rankMap
         ? (rankMap.get(a.id) ?? 999) - (rankMap.get(b.id) ?? 999)
         : Number(a.id === 'ollama') - Number(b.id === 'ollama')
     ));
-  return candidates[0]?.models.find((model) => model.selectable !== false)?.ref ?? null;
+  return candidates[0]?.models.find((model) => model.selectable !== false && !isModelExhausted(exhausted, model.ref, now))?.ref ?? null;
 }

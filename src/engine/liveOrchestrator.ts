@@ -26,7 +26,7 @@ import {
   topoOrder,
   truncate,
 } from './orchestratorParsing';
-import { EXHAUSTED_COOLDOWN_MS, isProviderExhausted, isQuotaError, pickFallbackModel, quotaResetAt } from './failover';
+import { EXHAUSTED_COOLDOWN_MS, isModelExhausted, isProviderExhausted, isQuotaError, pickFallbackModel, quotaResetAt, quotaScopeKey } from './failover';
 import { parallelLimit, planNextWave } from './scheduler';
 import { selectRelevantFiles } from './taskContext';
 import { autoAppliesChanges, autoStartsRuns, blameTasks, checkpointProposals, evidencedQaIssues, finalFileDigest, markConflicts, qaIssueKey, replaceMergedProposals, resolveNonOverlappingConflicts, reworkClosure, runCreatedTests, runModifiedTests, selectAutoApply, selectQaReworkTargets, verificationCouldNotRun } from './approval';
@@ -207,7 +207,8 @@ async function callAgent(
   const conns = useConnectionsStore.getState;
   const reroute = (reason: string): boolean => {
     const order = agentsState().failoverOrder;
-    const fallback = fallbackForTier(conns().providers, model, (id) => isProviderExhausted(conns().exhausted, id), order)
+    const isUnavailableModel = (ref: string) => isModelExhausted(conns().exhausted, ref);
+    const fallback = fallbackForTier(conns().providers, model, (id) => isProviderExhausted(conns().exhausted, id), order, isUnavailableModel)
       ?? pickFallbackModel(conns().providers, conns().exhausted, model, Date.now(), order);
     if (!fallback) return false;
     agentsState().logActivity({
@@ -235,11 +236,14 @@ async function callAgent(
     enforceLimits(guard, agent.id);
     guard.callsByAgent[agent.id] = (guard.callsByAgent[agent.id] ?? 0) + 1;
   }
-  if (isProviderExhausted(conns().exhausted, providerOfRef(model))) {
-    if (!reroute(`${providerOfRef(model)} is out of credit or rate limited`)) {
-      const provider = providerOfRef(model)!;
+  if (isModelExhausted(conns().exhausted, model)) {
+    const scope = quotaScopeKey(model) ?? providerOfRef(model)!;
+    if (!reroute(`${scope} is out of credit or rate limited`)) {
+      const providerId = providerOfRef(model)!;
+      const exhausted = conns().exhausted;
+      const blockingKey = isProviderExhausted(exhausted, providerId) ? providerId : scope;
       const previousLimit = currentMission()?.providerLimit;
-      pauseForQuota(provider, conns().exhausted[provider], previousLimit?.provider === provider && previousLimit.resetKnown);
+      pauseForQuota(blockingKey, exhausted[blockingKey], previousLimit?.provider === blockingKey && previousLimit.resetKnown);
     }
   }
   let result: Awaited<ReturnType<typeof streamChat>>;
@@ -285,10 +289,11 @@ async function callAgent(
         continue;
       }
       const failedProvider = providerOfRef(model);
+      const failedScope = quotaScopeKey(model) ?? failedProvider;
       const parsedReset = quotaResetAt(message);
       const resetAt = parsedReset ?? Date.now() + EXHAUSTED_COOLDOWN_MS;
-      if (failedProvider) conns().markExhausted(failedProvider, resetAt);
-      if (!reroute(`${failedProvider} reported: ${truncate(message, 120)}`)) pauseForQuota(failedProvider ?? model, resetAt, parsedReset !== null);
+      if (failedScope) conns().markExhausted(failedScope, resetAt);
+      if (!reroute(`${failedScope} reported: ${truncate(message, 120)}`)) pauseForQuota(failedScope ?? model, resetAt, parsedReset !== null);
     }
   }
   const { providers, userPricing } = useConnectionsStore.getState();
@@ -430,6 +435,7 @@ function routing() {
     overrides: store.tierModels,
     sovereignModel: resolveAgentModel(store.agents['agent-manager'], store.roleDefaults),
     skip: (id) => isProviderExhausted(exhausted, id),
+    skipModel: (ref) => isModelExhausted(exhausted, ref),
     results: useModelWatchStore.getState().results,
   });
 }
@@ -2428,7 +2434,8 @@ export async function resumeRun() {
     const { providers, exhausted } = useConnectionsStore.getState();
     const blocked = m.providerLimit.provider;
     const available = providers.some((provider) => provider.id !== blocked && provider.connection
-      && !isProviderExhausted(exhausted, provider.id) && provider.models.some((model) => model.selectable !== false));
+      && !isProviderExhausted(exhausted, provider.id)
+      && provider.models.some((model) => model.selectable !== false && !isModelExhausted(exhausted, model.ref) && quotaScopeKey(model.ref) !== blocked));
     if (!available) {
       agentsState().logActivity({ kind: 'run', level: 'warn', runId: m.id, text: m.error ?? 'Provider usage limit has not reset yet.' });
       return;

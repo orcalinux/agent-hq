@@ -1,5 +1,5 @@
 import { providerOfRef, type AIModelId, type AIProviderId, type Complexity, type LevelMode, type ModelScope, type ModelSource, type ProviderState } from '@/types';
-import { normalizeFailoverOrder } from './failover';
+import { normalizeFailoverOrder, quotaScopeKey } from './failover';
 
 export const COMPLEXITIES: Complexity[] = ['simple', 'standard', 'complex'];
 
@@ -467,6 +467,8 @@ export interface RoutingSettings {
   sovereignModel: AIModelId | undefined;
   /** Providers to leave out, such as ones out of credit. */
   skip?: (providerId: string) => boolean;
+  /** Specific model refs to leave out, such as an exhausted gateway sub-vendor. */
+  skipModel?: (ref: AIModelId) => boolean;
   /** Real results per model, which nudge the ranking. */
   results?: ModelResults;
 }
@@ -475,38 +477,63 @@ export interface RoutingSettings {
 export function routingFor(providers: ProviderState[], settings: RoutingSettings): { models: Array<RoutingModel & { provider: string; contextWindow?: number }>; tiers: Record<Complexity, AIModelId>; peers: Record<Complexity, AIModelId[]> } {
   const all = providers
     .filter((p) => p.connection && !settings.skip?.(p.id))
-    .flatMap((p) => p.models.filter((m) => m.selectable !== false && !isManagedGroup(m.ref)).map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM })));
+    .flatMap((p) => p.models
+      .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && !settings.skipModel?.(m.ref))
+      .map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM })));
   const canonical = providers.flatMap((p) => p.models).find((m) => m.ref === settings.sovereignModel)?.canonicalRef ?? settings.sovereignModel;
   const models = scopeModels(all, settings.scope, canonical);
   return { models, ...resolveRouting(models, settings.overrides, settings.results) };
 }
 
 /**
- * When a provider runs out of credit: the best model of the same level on another provider that is
- * still available (an Opus task moves to the strongest complex model elsewhere, a Haiku task to a cheap one).
+ * When a provider or Magpie sub-vendor runs out of credit: pick the best healthy model of the same tier
+ * (trying healthy sibling vendors inside Magpie first when failing within Magpie), then across providers.
  */
 export function fallbackForTier(
   providers: ProviderState[],
   failedRef: AIModelId,
   unavailable: (providerId: string) => boolean,
   preferredOrder?: readonly AIProviderId[],
+  isModelUnavailable?: (ref: AIModelId) => boolean,
 ): AIModelId | null {
   const failedProvider = providerOfRef(failedRef);
+  const failedScope = quotaScopeKey(failedRef);
   const known = providers.flatMap((p) => p.models).find((m) => m.ref === failedRef);
   const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef, price: known?.pricing?.inputPerM });
+
+  let intraMagpieFallback: AIModelId | null = null;
+  if (failedProvider === 'magpie' && failedScope && failedScope !== 'magpie' && !unavailable('magpie')) {
+    const magpie = providers.find((item) => item.id === 'magpie' && item.connection);
+    const peerModels = (magpie?.models ?? [])
+      .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && quotaScopeKey(m.ref) !== failedScope && !isModelUnavailable?.(m.ref))
+      .map((m) => ({ ref: m.ref, name: m.name, provider: magpie!.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM }));
+    if (peerModels.length) {
+      const rankedPeers = rankModels(peerModels);
+      const sameTier = rankedPeers.find((m) => m.tier === tier);
+      if (sameTier) return sameTier.ref;
+      intraMagpieFallback = rankedPeers[0]?.ref ?? null;
+    }
+  }
+
   if (preferredOrder?.length) {
     for (const pid of normalizeFailoverOrder(preferredOrder)) {
       if (pid === failedProvider || unavailable(pid)) continue;
       const p = providers.find((item) => item.id === pid && item.connection);
       if (!p) continue;
       const candidateModels = p.models
-        .filter((m) => m.selectable !== false && !isManagedGroup(m.ref))
+        .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && !isModelUnavailable?.(m.ref))
         .map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM }));
       if (!candidateModels.length) continue;
       const match = rankModels(candidateModels).find((m) => m.tier === tier);
       if (match) return match.ref;
     }
   }
-  const { models, tiers } = routingFor(providers, { scope: 'any', overrides: {}, sovereignModel: undefined, skip: (id) => id === failedProvider || unavailable(id) });
-  return models.length ? tiers[tier] || null : null;
+  const { models, tiers } = routingFor(providers, {
+    scope: 'any',
+    overrides: {},
+    sovereignModel: undefined,
+    skip: (id) => id === failedProvider || unavailable(id),
+    skipModel: isModelUnavailable,
+  });
+  return (models.length ? tiers[tier] || null : null) ?? intraMagpieFallback;
 }
