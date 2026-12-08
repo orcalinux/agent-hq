@@ -11,6 +11,18 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.31.0] — 2026-12-08
+
+### Added
+- **Server-owned background runs (`server/runManager.ts`, `server/headlessRun.ts`, `server/api.ts`, `server/openapi.ts`, `server/mcp.ts`, `src/components/workspace/ServerRunsTab.tsx`)**: Persistent `.agent-hq/runs/<runId>.json` (`0600`) run execution with SSE streaming (`snapshot`/`event`/`done`), startup `interrupted` reconciliation, symlink-confined apply, 72 OpenAPI routes, 17 MCP tools, and the **Background runs** UI tab in `BottomPanel`.
+- **Isolated Git worktree verification & deterministic 3-way merge (`src/engine/threeWayMerge.ts`, `src/engine/approval.ts`, `src/engine/liveOrchestrator.ts`)**: Added `stageWorker` and `verifyWorker` Ask-mode Git worktree isolation (zero main-workspace writes prior to merge), deterministic 3-way line merge across approval modes, and file-ownership-aware `planNextWave`.
+- **Live Magpie pricing & Benchmark Suite v2 (`server/providers.ts`, `server/modelPricingCatalog.ts`, `scripts/benchmark.mjs`, `docs/benchmark.md`, `README.md`)**: Live Magpie `/v1/models` pricing & `reasoning` parsing with published API fallback rate card, `--concurrency`/`--max-tokens`/`--merge` benchmark options, live 7-model / 175-attempt Suite v2 results, and updated `docs/cli-and-api.md`, `docs/man/`, `ROADMAP.md`, `docs/competitive-study.md`, and `site/index.html`.
+
+### Fixed
+- **Intra-Magpie sub-vendor quota isolation & failover (`src/engine/failover.ts`, `src/engine/modelRouting.ts`, `src/engine/liveOrchestrator.ts`, `tests/unit/providerLimit.test.ts`)**: Scoped Magpie quota exhaustion and failover per sub-vendor so rate limits on one upstream model family do not block healthy Magpie routes.
+- **Provider CLI parsing & prompt transport (`server/codexEvents.ts`, `server/providers.ts`)**: Improved Codex CLI event parsing (`content[]`, deltas, `turn.completed`) and switched Gemini CLI prompts to `stdin` via `buildGeminiCliArgs`.
+- **Workspace UI, terminal state & test isolation (`src/components/agents/PanZoom.tsx`, `src/store/useTerminalStore.ts`, `tests/unit/apiContract.test.ts`, `tests/e2e/server-runs.spec.ts`)**: Added `useLayoutEffect` mount auto-fit, `sessionStorage` active terminal tab persistence across reload, isolated `OLLAMA_HOST`/`MAGPIE_GATEWAY` test env defaults, and live `/api/runs*` E2E coverage.
+
 ## [0.30.2] — 2026-12-07
 
 ### Changed
