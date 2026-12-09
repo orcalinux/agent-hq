@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignAgentModels, assignPlanModels, chooseTiers, hireModel, isManagedGroup, magpieGroupsFor, quotaKeyOf, fallbackForTier, learnedBonus, parseComplexity, profileOf, rankModels, resolveRouting, resolveTiers, routeTaskModel, routingFor, scopeModels, suggestTiers, taskComplexity, tierOf, versionOf } from '../../src/engine/modelRouting';
+import { assignAgentModels, assignPlanModels, chooseTiers, hireModel, isManagedGroup, magpieGroupsFor, quotaKeyOf, fallbackForTier, learnedBonus, parseComplexity, profileOf, rankModels, resolveRouting, resolveTiers, ROLE_COMPLEXITY, routeTaskModel, routingFor, scopeModels, suggestRoleDefaults, suggestTiers, taskComplexity, tierOf, vendorOf, versionOf } from '../../src/engine/modelRouting';
 import { diffModels, isCheckDue, snapshotModels } from '../../src/engine/modelWatch';
 import { parsePlan } from '../../src/engine/orchestratorParsing';
 import { DEFAULT_AGENTS } from '../../src/store/defaultState';
@@ -377,5 +377,83 @@ describe('Magpie groups', () => {
     const plan = parsePlan(JSON.stringify({ summary: 's', tasks: [{ id: 't1', title: 'A', agentId: 'agent-backend', model: 'm:1', modelReason: ' long context ' }, { id: 't2', title: 'B', agentId: 'agent-backend', modelReason: 'no model' }] }), DEFAULT_AGENTS);
     expect(plan.tasks[0].modelReason).toBe('long context');
     expect(plan.tasks[1].modelReason).toBeUndefined();
+  });
+});
+
+describe('smart role default suggestions', () => {
+  it('matches each role tier instead of filling every role with the first flagship model', () => {
+    const recs = suggestRoleDefaults([provider('anthropic', 'Anthropic', CLAUDE)]);
+    expect(ROLE_COMPLEXITY.intern).toBe('simple');
+    expect(recs.manager?.ref).toBe('anthropic:cli:claude-opus-5-5');
+    expect(recs.architect?.ref).toBe('anthropic:cli:claude-opus-5-5');
+    expect(recs.qa?.ref).toBe('anthropic:cli:claude-opus-5-5');
+    expect(recs.frontend?.ref).toBe('anthropic:cli:claude-sonnet-5-5');
+    expect(recs.backend?.ref).toBe('anthropic:cli:claude-sonnet-5-5');
+    expect(recs.intern?.ref).toBe('anthropic:cli:claude-haiku-5-5');
+  });
+
+  it('spreads same-tier roles across peers, ignores weak local models when hosted exists, and avoids low quota', () => {
+    const claudeOnlyStandard = provider('anthropic', 'Anthropic', [
+      claude('claude-opus-5-5', 'Claude Opus 5.5'),
+      claude('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+      claude('claude-haiku-5-5', 'Claude Haiku 5.5'),
+    ]);
+    const openaiMulti = provider('openai', 'OpenAI', [
+      { ref: 'openai:cli:gpt-6.1-sol', name: 'GPT-6.1-Sol · Codex CLI' },
+      { ref: 'openai:cli:gpt-6.1-terra', name: 'GPT-6.1 Terra · Codex CLI' },
+      { ref: 'openai:cli:gpt-6-luna', name: 'GPT-6-Luna · Codex CLI' },
+    ]);
+    const localOllama = provider('ollama', 'Ollama (local)', [
+      { ref: 'ollama:qwen2.5-coder:7b', name: 'qwen2.5-coder:7b' },
+    ]);
+    const recs = suggestRoleDefaults([claudeOnlyStandard, openaiMulti, localOllama]);
+    expect(new Set([recs.manager?.ref, recs.architect?.ref])).toEqual(
+      new Set(['anthropic:cli:claude-opus-5-5', 'openai:cli:gpt-6.1-sol']),
+    );
+    expect(new Set([recs.frontend?.ref, recs.backend?.ref])).toEqual(
+      new Set(['anthropic:cli:claude-sonnet-5-5', 'openai:cli:gpt-6.1-terra']),
+    );
+    expect(['anthropic:cli:claude-haiku-5-5', 'openai:cli:gpt-6-luna']).toContain(recs.intern?.ref);
+    expect(recs.intern?.ref.startsWith('ollama:')).toBe(false);
+
+    const lowClaude = suggestRoleDefaults([claudeOnlyStandard, openaiMulti], {
+      low: (ref) => quotaKeyOf(ref) === 'claude',
+    });
+    expect(lowClaude.manager?.ref).toBe('openai:cli:gpt-6.1-sol');
+    expect(lowClaude.intern?.ref).toBe('openai:cli:gpt-6-luna');
+
+    const pinned = suggestRoleDefaults([claudeOnlyStandard, openaiMulti], {
+      overrides: { simple: 'anthropic:cli:claude-haiku-5-5' },
+    });
+    expect(pinned.intern?.ref).toBe('anthropic:cli:claude-haiku-5-5');
+  });
+
+  it('cleanly fills all 6 roles when only a single selectable model is connected', () => {
+    const single = provider('anthropic', 'Anthropic', [{ ref: 'anthropic:mock-model', name: 'Mock Model' }]);
+    const recs = suggestRoleDefaults([single]);
+    expect(Object.keys(recs)).toHaveLength(6);
+    expect(Object.values(recs).every((r) => r?.ref === 'anthropic:mock-model')).toBe(true);
+  });
+
+  it('recognizes modern vendors and uses reasoning, context window, and simple-tier price as tie-breakers', () => {
+    expect(vendorOf({ ref: 'magpie:kimi-code/kimi-for-coding', name: 'Kimi for Coding' })).toBe('Moonshot');
+    expect(vendorOf({ ref: 'openrouter:qwen/qwen-turbo', name: 'Qwen Turbo' })).toBe('Alibaba');
+    expect(tierOf({ ref: 'magpie:kimi-code/kimi-for-coding', name: 'Kimi for Coding' })).toBe('standard');
+    expect(tierOf({ ref: 'openrouter:qwen/qwen-turbo', name: 'Qwen Turbo' })).toBe('simple');
+    expect(tierOf({ ref: 'openai:gpt-4-turbo', name: 'GPT-4 Turbo', price: 10 })).not.toBe('simple');
+
+    const complexRanked = rankModels([
+      { ref: 'openai:custom-a', name: 'Alpha Ultra 1', contextWindow: 128_000, price: 5 },
+      { ref: 'anthropic:custom-b', name: 'Beta Ultra 1', contextWindow: 200_000, capabilities: ['chat', 'reasoning'], price: 5 },
+    ]);
+    expect(complexRanked[0].ref).toBe('anthropic:custom-b');
+    expect(complexRanked[0].why).toContain('reasoning');
+    expect(complexRanked[0].why).toContain('200k context');
+
+    const simpleRanked = rankModels([
+      { ref: 'openai:mini-a', name: 'Alpha Mini 2', price: 0.4 },
+      { ref: 'google:mini-b', name: 'Beta Flash 2', price: 0.1 },
+    ]);
+    expect(simpleRanked[0].ref).toBe('google:mini-b');
   });
 });

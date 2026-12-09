@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Compass, Crown, Palette, Plug, Server, ShieldCheck, Sprout, Wand2, type LucideIcon } from 'lucide-react';
+import { Compass, Crown, Palette, Plug, Server, ShieldCheck, SlidersHorizontal, Sprout, Wand2, type LucideIcon } from 'lucide-react';
 import { useConnectionsStore, pricingFor } from '@/store/useConnectionsStore';
-import { useAgentStore } from '@/store/useAgentStore';
+import { resolveAgentModel, useAgentStore } from '@/store/useAgentStore';
+import { useModelWatchStore } from '@/store/useModelWatchStore';
+import { isLowQuota, useMagpieStore } from '@/store/useMagpieStore';
+import { isModelExhausted, isProviderExhausted } from '@/engine/failover';
+import { COMPLEXITY_LABEL, ROLE_COMPLEXITY, suggestRoleDefaults } from '@/engine/modelRouting';
 import { streamChat } from '@/api/client';
 import { CONNECTION_METHOD_LABEL, type AgentRole, type AIProviderId, type ModelInfo, type ProviderState } from '@/types';
 import { Badge, Button, EmptyState, Input, StatusDot, Tabs, Truncate } from '@/components/ui/primitives';
@@ -213,10 +217,54 @@ function RoleProgress({ done, total }: { done: number; total: number }) {
 export function RoleDefaults() {
   const roleDefaults = useAgentStore((s) => s.roleDefaults);
   const setRoleDefault = useAgentStore((s) => s.setRoleDefault);
+  const modelScope = useAgentStore((s) => s.modelScope);
+  const tierModels = useAgentStore((s) => s.tierModels);
+  const complexityRouting = useAgentStore((s) => s.complexityRouting);
+  const sovereignModel = useAgentStore((s) => resolveAgentModel(s.agents['agent-manager'], s.roleDefaults));
+  const requestSettingsSection = useAgentStore((s) => s.requestSettingsSection);
+  const setActiveView = useAgentStore((s) => s.setActiveView);
   const providers = useConnectionsStore((s) => s.providers);
-  const firstModel = providers.filter((p) => p.connection).flatMap((p) => p.models.filter((model) => model.selectable !== false))[0];
+  const exhausted = useConnectionsStore((s) => s.exhausted);
+  const results = useModelWatchStore((s) => s.results);
+  const quotas = useMagpieStore((s) => s.quotas);
+
+  const recommendations = useMemo(() => {
+    const low = (ref: string) => {
+      void quotas;
+      return isLowQuota(ref);
+    };
+    const active = suggestRoleDefaults(providers, {
+      scope: modelScope,
+      overrides: tierModels,
+      sovereignModel,
+      results,
+      skip: (id) => isProviderExhausted(exhausted, id),
+      skipModel: (ref) => isModelExhausted(exhausted, ref),
+      low,
+    });
+    if (Object.keys(active).length > 0) return active;
+    return suggestRoleDefaults(providers, {
+      scope: modelScope,
+      overrides: tierModels,
+      sovereignModel,
+      results,
+    });
+  }, [providers, modelScope, tierModels, sovereignModel, results, exhausted, quotas]);
+
   const empty = ROLES.filter((r) => !roleDefaults[r.role]);
   const done = ROLES.length - empty.length;
+  const recommendedList = Object.values(recommendations);
+  const hasRecommended = recommendedList.length > 0;
+  const uniqueEmptyRefs = new Set(empty.map((r) => recommendations[r.role]?.ref).filter(Boolean));
+  const differsFromRecommended = hasRecommended && ROLES.some((r) => recommendations[r.role]?.ref && roleDefaults[r.role] !== recommendations[r.role]!.ref);
+
+  const applyRecommended = (targets: typeof ROLES) => {
+    for (const r of targets) {
+      const ref = recommendations[r.role]?.ref;
+      if (ref) setRoleDefault(r.role, ref);
+    }
+  };
+
   return (
     <section className="space-y-2">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
@@ -225,24 +273,36 @@ export function RoleDefaults() {
           <p className="text-[12px] text-fg-muted">
             {empty.length === 0
               ? 'Every role has a model. Start a task from Workspace, or change any role below.'
-              : firstModel
-                ? <>Fill the {empty.length} empty {empty.length === 1 ? 'role' : 'roles'} with <span className="font-mono text-fg">{firstModel.name}</span>, then change any of them.</>
+              : hasRecommended
+                ? uniqueEmptyRefs.size === 1
+                  ? <>Fill the {empty.length} empty {empty.length === 1 ? 'role' : 'roles'} with <span className="font-mono text-fg">{recommendedList[0]!.name}</span>, then change any of them.</>
+                  : 'Auto-fill matches each role tier by model strength, reasoning & context: Complex for Orchestrator/Architect/QA, Standard for Frontend/Backend, Simple for Juniors.'
                 : 'Connect a provider first, then its models appear here.'}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           <RoleProgress done={done} total={ROLES.length} />
-          {empty.length > 0 && firstModel ? (
-            <Button size="sm" variant="primary" icon={Wand2} onClick={() => empty.forEach((r) => setRoleDefault(r.role, firstModel.ref))}>Fill empty roles</Button>
+          {empty.length > 0 && hasRecommended ? (
+            <Button size="sm" variant="primary" icon={Wand2} onClick={() => applyRecommended(empty)}>Fill empty roles</Button>
+          ) : null}
+          {empty.length === 0 && hasRecommended ? (
+            differsFromRecommended
+              ? <Button size="sm" variant="secondary" icon={Wand2} onClick={() => applyRecommended(ROLES)}>Smart-fill roles</Button>
+              : <Badge tone="success">Tier-matched</Badge>
           ) : null}
         </div>
       </div>
-      <div className="@container overflow-x-auto rounded-xl border border-line bg-surface shadow-card">
+      <div
+        className="@container overflow-x-auto rounded-xl border border-line bg-surface shadow-card focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        tabIndex={0}
+        role="region"
+        aria-label="Role default models"
+      >
         <table className="w-full text-left text-[12.5px]">
           <thead className="border-b border-line bg-surface-2 text-[11.5px] uppercase tracking-wide text-fg-subtle">
             <tr>
               {([['Role', ''], ['Agent', 'hidden @2xl:table-cell'], ['Status', ''], ['Default model', '']] as const).map(([h, column]) => (
-                <th key={h} className={cn('px-3 py-1.5 font-medium', column)}>{h}</th>
+                <th key={h} scope="col" className={cn('px-3 py-1.5 font-medium', column)}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -250,6 +310,8 @@ export function RoleDefaults() {
             {ROLES.map((r) => {
               const assigned = Boolean(roleDefaults[r.role]);
               const Icon = r.icon;
+              const rec = recommendations[r.role];
+              const tier = ROLE_COMPLEXITY[r.role];
               return (
                 <tr key={r.role} className="border-b border-line last:border-b-0 hover:bg-surface-2/50">
                   <td className="ahq-flex-cell px-3 py-2">
@@ -258,7 +320,16 @@ export function RoleDefaults() {
                         <Icon className="h-3.5 w-3.5" />
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate font-medium">{r.label}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium">{r.label}</span>
+                          <Badge
+                            tone={tier === 'complex' ? 'accent' : tier === 'standard' ? 'neutral' : 'success'}
+                            className="shrink-0"
+                            title={rec ? `Recommended: ${rec.name} (${rec.why})` : `${COMPLEXITY_LABEL[tier]} complexity tier`}
+                          >
+                            {COMPLEXITY_LABEL[tier]}
+                          </Badge>
+                        </div>
                         <div className="truncate text-[11.5px] text-fg-subtle">{r.help}</div>
                       </div>
                     </div>
@@ -279,7 +350,24 @@ export function RoleDefaults() {
           </tbody>
         </table>
       </div>
-      <p className="text-[11.5px] text-fg-subtle">Agents without their own model use their role's default. If a provider runs out of credit during a run, affected agents are rerouted to another connected provider and the switch is logged.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/60 px-3.5 py-2.5 text-[11.5px] text-fg-muted">
+        <p className="min-w-0 flex-1 leading-relaxed">
+          {complexityRouting
+            ? <>During Plan/Build runs, <span className="font-medium text-fg">Sovereign</span> rates each task (Simple / Standard / Complex) and dynamically routes it to the best connected model for that tier so simple work doesn&apos;t burn flagship models. Role defaults above set the baseline for Sovereign, QA review, N+1 mentoring, and direct chat. If a provider runs out of credit, affected agents fail over automatically.</>
+            : <>Complexity routing is off, so agents use their role default above unless Sovereign picks another model for a task. If a provider runs out of credit during a run, affected agents are rerouted to another connected provider and the switch is logged.</>}
+        </p>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={SlidersHorizontal}
+          onClick={() => {
+            requestSettingsSection('models');
+            setActiveView('settings');
+          }}
+        >
+          Routing rules
+        </Button>
+      </div>
     </section>
   );
 }

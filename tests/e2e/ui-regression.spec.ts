@@ -410,3 +410,52 @@ test('workspace opens Chat-first, opens right code/diff workbench on demand, and
   await expect(page.locator('#orchestrator-input')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('smart role fill assigns models by complexity tier and links to Routing rules', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page);
+  await page.route('**/api/connections', (route) => route.fulfill({
+    json: {
+      providers: [
+        {
+          id: 'anthropic',
+          name: 'Anthropic',
+          methods: ['api_key'],
+          envVars: [],
+          envKeyPresent: false,
+          docsUrl: 'https://example.invalid',
+          notes: '',
+          connection: { method: 'api_key', connectedAt: new Date().toISOString(), maskedKey: 'sk-t••••test' },
+          models: [
+            { ref: 'anthropic:cli:claude-opus-5-5', providerId: 'anthropic', id: 'cli:claude-opus-5-5', name: 'Claude Opus 5.5', via: 'cli', capabilities: ['chat', 'reasoning'], contextWindow: 1_000_000 },
+            { ref: 'anthropic:cli:claude-sonnet-5-5', providerId: 'anthropic', id: 'cli:claude-sonnet-5-5', name: 'Claude Sonnet 5.5', via: 'cli', capabilities: ['chat'], contextWindow: 1_000_000 },
+            { ref: 'anthropic:cli:claude-haiku-5-5', providerId: 'anthropic', id: 'cli:claude-haiku-5-5', name: 'Claude Haiku 5.5', via: 'cli', capabilities: ['chat'], contextWindow: 1_000_000 },
+          ],
+        },
+      ],
+    },
+  }));
+  await page.goto('/');
+  await go(page, 'Connections');
+  await page.getByRole('tab', { name: 'Role defaults' }).click();
+  await page.getByRole('button', { name: 'Fill empty roles' }).click();
+
+  await expect(page.getByRole('button', { name: 'Default model for Orchestrator (Sovereign)', exact: true })).toContainText('Claude Opus 5.5');
+  await expect(page.getByRole('button', { name: 'Default model for Architect (Aegis)', exact: true })).toContainText('Claude Opus 5.5');
+  await expect(page.getByRole('button', { name: 'Default model for QA and security (Sentinel)', exact: true })).toContainText('Claude Opus 5.5');
+  await expect(page.getByRole('button', { name: 'Default model for Frontend (Pulse)', exact: true })).toContainText('Claude Sonnet 5.5');
+  await expect(page.getByRole('button', { name: 'Default model for Backend (Titan)', exact: true })).toContainText('Claude Sonnet 5.5');
+  await expect(page.getByRole('button', { name: 'Default model for Junior agents (Nova, Byte)', exact: true })).toContainText('Claude Haiku 5.5');
+  await expect(page.getByText('Tier-matched', { exact: true })).toBeVisible();
+
+  await pick(page, 'Default model for Junior agents (Nova, Byte)', 'Claude Opus 5.5');
+  const smartFill = page.getByRole('button', { name: 'Smart-fill roles', exact: true });
+  await expect(smartFill).toBeVisible();
+  await smartFill.click();
+  await expect(page.getByRole('button', { name: 'Default model for Junior agents (Nova, Byte)', exact: true })).toContainText('Claude Haiku 5.5');
+  await expect(page.getByText('Tier-matched', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Routing rules', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Models and routing' })).toBeVisible();
+  expect(errors).toEqual([]);
+});

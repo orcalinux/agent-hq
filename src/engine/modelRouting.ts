@@ -1,4 +1,4 @@
-import { providerOfRef, type AIModelId, type AIProviderId, type Complexity, type LevelMode, type ModelScope, type ModelSource, type ProviderState } from '@/types';
+import { providerOfRef, type AgentRole, type AIModelId, type AIProviderId, type Complexity, type LevelMode, type ModelScope, type ModelSource, type ProviderState } from '@/types';
 import { normalizeFailoverOrder, quotaScopeKey } from './failover';
 
 export const COMPLEXITIES: Complexity[] = ['simple', 'standard', 'complex'];
@@ -20,6 +20,10 @@ export interface RoutingModel {
   name: string;
   /** Input price in USD per million tokens, when the provider says. Bigger models cost more. */
   price?: number;
+  /** Output price in USD per million tokens, when the provider says. */
+  outputPrice?: number;
+  capabilities?: string[];
+  contextWindow?: number;
 }
 
 /** Size class of a model inside its own family line-up. Every provider is scored on the same scale. */
@@ -53,17 +57,25 @@ export function vendorOf(model: RoutingModel): string {
   if (/\bgpt|codex|\bo[1-9]\b/.test(t)) return 'OpenAI';
   if (/gemini/.test(t)) return 'Google';
   if (/deepseek/.test(t)) return 'DeepSeek';
+  if (/kimi|moonshot/.test(t)) return 'Moonshot';
+  if (/qwen/.test(t)) return 'Alibaba';
+  if (/\bglm\b|zhipu/.test(t)) return 'Zhipu';
+  if (/mistral|codestral|devstral|mixtral/.test(t)) return 'Mistral';
+  if (/grok/.test(t)) return 'xAI';
+  if (/llama/.test(t)) return 'Meta';
+  if (/minimax/.test(t)) return 'MiniMax';
   return providerOfRef(model.ref) ?? 'other';
 }
 
 function sizeClass(model: RoutingModel): SizeClass {
   const t = cleanLabel(model);
-  if (/\bnano\b|\bmini\b|flash-?lite|\blite\b|\bsmall\b|haiku|\bflash\b|\bluna\b/.test(t)) return 'small';
-  if (/opus|fable|\bultra\b|\blarge\b|\bmax\b|\bpro\b|\bo[1-9]\b|\bastra\b|\bsol\b|\breasoner\b|\br1\b/.test(t)) return 'large';
-  if (/sonnet|\bmedium\b|gemini|\bterra\b|deepseek[- ]?(?:chat|coder|v\d+)/.test(t)) return 'mid';
+  if (/\bnano\b|\bmini\b|flash-?lite|\blite\b|\bsmall\b|haiku|\bflash\b|\bluna\b|qwen[- ]?[\d.]*[- ]?turbo|\bair\b|\bfast\b|\binstant\b|\bspark\b|\bscout\b/.test(t)) return 'small';
+  if (/opus|fable|\bultra\b|\blarge\b|\bmax\b|\bpro\b|\bo[1-9]\b|\bastra\b|\bsol\b|\breasoner\b|\br1\b|\bthinking\b/.test(t)) return 'large';
+  if (/sonnet|\bmedium\b|gemini|\bterra\b|deepseek[- ]?(?:chat|coder|v\d+)|kimi[- ]?for[- ]?coding|kimi[- ]?k\d+|codestral|devstral|grok[- ]?code|\bmaverick\b|qwen[- ]?[\d.]*[- ]?(?:coder|plus)/.test(t)) return 'mid';
   if (/\bcodex\b/.test(model.name.split(' · ')[0].toLowerCase())) return 'large';
   if (model.price !== undefined) return model.price >= 3 ? 'large' : model.price >= 0.8 ? 'mid' : 'small';
   if (/^gpt[- ]?\d+(\.\d+)?o?$/.test(model.name.split(' · ')[0].trim().toLowerCase())) return 'large';
+  if (model.capabilities?.includes('reasoning')) return 'large';
   return 'unknown';
 }
 
@@ -153,9 +165,27 @@ export interface RankedModel extends RoutingModel {
   why: string;
 }
 
-/** Stronger first, then newer, then flat-rate over per-token; ties keep the providers' order. */
+function hasReasoning(m: RoutingModel): boolean {
+  return Boolean(m.capabilities?.includes('reasoning'));
+}
+
+/** Stronger first, then newer, then flat-rate over per-token, then reasoning/context/price fit. */
 function byStrength(a: RankedModel, b: RankedModel): number {
-  return b.score - a.score || compareVersions(versionOf(b.ref, b.name), versionOf(a.ref, a.name)) || Number(flatRate(b.ref)) - Number(flatRate(a.ref));
+  const primary = b.score - a.score || compareVersions(versionOf(b.ref, b.name), versionOf(a.ref, a.name)) || Number(flatRate(b.ref)) - Number(flatRate(a.ref));
+  if (primary) return primary;
+  if (a.tier === 'complex' && b.tier === 'complex') {
+    const reasoningDiff = Number(hasReasoning(b)) - Number(hasReasoning(a));
+    if (reasoningDiff) return reasoningDiff;
+    return (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+  }
+  if (a.tier === 'simple' && b.tier === 'simple') {
+    if (a.price !== undefined && b.price !== undefined && a.price !== b.price) return a.price - b.price;
+    return (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+  }
+  const ctxDiff = (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+  if (ctxDiff) return ctxDiff;
+  if (a.price !== undefined && b.price !== undefined && a.price !== b.price) return a.price - b.price;
+  return 0;
 }
 
 /**
@@ -191,6 +221,8 @@ export function rankModels<T extends RoutingModel & { provider?: string; context
     const size = providerOfRef(m.ref) === 'ollama' ? null : sizeClass(m);
     const parts = [
       size ? `${CLASS_LABEL[size]}${m.price !== undefined && size !== 'unknown' && !/opus|fable|sonnet|haiku|luna|sol\b|terra|astra|reasoner|r1|deepseek/i.test(text(m)) ? ` (${PRICE_LABEL})` : ''}` : 'Local model, free but weaker',
+      hasReasoning(m) ? 'reasoning' : '',
+      m.contextWindow && m.contextWindow >= 128_000 ? `${Math.round(m.contextWindow / 1000)}k context` : '',
       index === 0 ? `newest ${vendor === 'local' ? 'local' : vendor} at this size` : `${index} newer version${index === 1 ? '' : 's'} exist (−${agePenalty})`,
       learned ? `${learned > 0 ? '+' : ''}${learned} from ${res!.passed + res!.failed} real tasks` : '',
       dup ? 'also offered directly, used as backup' : '',
@@ -479,10 +511,102 @@ export function routingFor(providers: ProviderState[], settings: RoutingSettings
     .filter((p) => p.connection && !settings.skip?.(p.id))
     .flatMap((p) => p.models
       .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && !settings.skipModel?.(m.ref))
-      .map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM })));
+      .map((m) => ({
+        ref: m.ref,
+        name: m.name,
+        provider: p.name,
+        contextWindow: m.contextWindow,
+        price: m.pricing?.inputPerM,
+        outputPrice: m.pricing?.outputPerM,
+        capabilities: m.capabilities,
+      })));
   const canonical = providers.flatMap((p) => p.models).find((m) => m.ref === settings.sovereignModel)?.canonicalRef ?? settings.sovereignModel;
   const models = scopeModels(all, settings.scope, canonical);
   return { models, ...resolveRouting(models, settings.overrides, settings.results) };
+}
+
+/**
+ * Target complexity tier for each team role:
+ * Sovereign/Architect/QA carry planning, architecture and gatekeeping risk;
+ * Frontend/Backend handle standard feature implementation;
+ * Junior roles handle well-scoped small tasks under senior review.
+ */
+export const ROLE_COMPLEXITY: Record<AgentRole, Complexity> = {
+  manager: 'complex',
+  architect: 'complex',
+  qa: 'complex',
+  frontend: 'standard',
+  backend: 'standard',
+  intern: 'simple',
+};
+
+export const ROLE_ORDER: AgentRole[] = ['manager', 'architect', 'qa', 'frontend', 'backend', 'intern'];
+
+export interface RoleRecommendation {
+  role: AgentRole;
+  tier: Complexity;
+  ref: AIModelId;
+  name: string;
+  provider?: string;
+  why: string;
+}
+
+export interface RoleSuggestionOptions {
+  scope?: ModelScope;
+  overrides?: Partial<Record<Complexity, AIModelId>>;
+  sovereignModel?: AIModelId;
+  results?: ModelResults;
+  skip?: (providerId: string) => boolean;
+  skipModel?: (ref: AIModelId) => boolean;
+  low?: (ref: AIModelId) => boolean;
+}
+
+/**
+ * Recommends a smart default model per team role by matching each role's tier
+ * against live ranked models, spreading same-tier roles across healthy peer vendors.
+ */
+export function suggestRoleDefaults(providers: ProviderState[], options: RoleSuggestionOptions = {}): Partial<Record<AgentRole, RoleRecommendation>> {
+  const { models, tiers, peers } = routingFor(providers, {
+    scope: options.scope ?? 'any',
+    overrides: options.overrides ?? {},
+    sovereignModel: options.sovereignModel,
+    skip: options.skip,
+    skipModel: options.skipModel,
+    results: options.results,
+  });
+  if (!models.length) return {};
+  const rankedByRef = new Map(rankModels(models, options.results).map((m) => [m.ref, m]));
+  const byRef = new Map(models.map((m) => [m.ref, m]));
+  const poolFor = (tier: Complexity): AIModelId[] => {
+    const all = peers[tier].length ? peers[tier] : [tiers[tier]].filter(Boolean);
+    if (!options.low || !all.length) return all;
+    const roomy = all.filter((r) => !options.low!(r));
+    return roomy.length ? roomy : all;
+  };
+  const pools: Record<Complexity, AIModelId[]> = {
+    simple: poolFor('simple'),
+    standard: poolFor('standard'),
+    complex: poolFor('complex'),
+  };
+  const turn: Record<Complexity, number> = { simple: 0, standard: 0, complex: 0 };
+  const out: Partial<Record<AgentRole, RoleRecommendation>> = {};
+  for (const role of ROLE_ORDER) {
+    const tier = ROLE_COMPLEXITY[role];
+    const pool = pools[tier];
+    const ref = pool.length ? pool[turn[tier]++ % pool.length] : '';
+    if (!ref) continue;
+    const ranked = rankedByRef.get(ref);
+    const model = byRef.get(ref);
+    out[role] = {
+      role,
+      tier,
+      ref,
+      name: ranked?.name ?? model?.name ?? ref,
+      provider: ranked?.provider ?? model?.provider,
+      why: ranked?.why ?? '',
+    };
+  }
+  return out;
 }
 
 /**
@@ -499,14 +623,22 @@ export function fallbackForTier(
   const failedProvider = providerOfRef(failedRef);
   const failedScope = quotaScopeKey(failedRef);
   const known = providers.flatMap((p) => p.models).find((m) => m.ref === failedRef);
-  const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef, price: known?.pricing?.inputPerM });
+  const tier = tierOf({ ref: known?.canonicalRef ?? failedRef, name: known?.name ?? failedRef, price: known?.pricing?.inputPerM, capabilities: known?.capabilities });
 
   let intraMagpieFallback: AIModelId | null = null;
   if (failedProvider === 'magpie' && failedScope && failedScope !== 'magpie' && !unavailable('magpie')) {
     const magpie = providers.find((item) => item.id === 'magpie' && item.connection);
     const peerModels = (magpie?.models ?? [])
       .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && quotaScopeKey(m.ref) !== failedScope && !isModelUnavailable?.(m.ref))
-      .map((m) => ({ ref: m.ref, name: m.name, provider: magpie!.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM }));
+      .map((m) => ({
+        ref: m.ref,
+        name: m.name,
+        provider: magpie!.name,
+        contextWindow: m.contextWindow,
+        price: m.pricing?.inputPerM,
+        outputPrice: m.pricing?.outputPerM,
+        capabilities: m.capabilities,
+      }));
     if (peerModels.length) {
       const rankedPeers = rankModels(peerModels);
       const sameTier = rankedPeers.find((m) => m.tier === tier);
@@ -522,7 +654,15 @@ export function fallbackForTier(
       if (!p) continue;
       const candidateModels = p.models
         .filter((m) => m.selectable !== false && !isManagedGroup(m.ref) && !isModelUnavailable?.(m.ref))
-        .map((m) => ({ ref: m.ref, name: m.name, provider: p.name, contextWindow: m.contextWindow, price: m.pricing?.inputPerM }));
+        .map((m) => ({
+          ref: m.ref,
+          name: m.name,
+          provider: p.name,
+          contextWindow: m.contextWindow,
+          price: m.pricing?.inputPerM,
+          outputPrice: m.pricing?.outputPerM,
+          capabilities: m.capabilities,
+        }));
       if (!candidateModels.length) continue;
       const match = rankModels(candidateModels).find((m) => m.tier === tier);
       if (match) return match.ref;

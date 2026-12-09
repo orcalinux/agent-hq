@@ -468,7 +468,7 @@ function modelCatalog(): string {
   const ranked = rankModels(models, useModelWatchStore.getState().results).filter((m) => !m.duplicateOf);
   const list =
     `Available models across ${providerCount} connected provider${providerCount === 1 ? '' : 's'}, strongest first (ref | name | provider | level | strength 0-100, same scale for every vendor, adjusted by real results):\n` +
-    ranked.map((m) => `- ${m.ref} | ${m.name} | ${m.provider} | ${m.tier} | ${m.score}${m.contextWindow ? ` | ${Math.round(m.contextWindow / 1000)}k context` : ''}`).join('\n');
+    ranked.map((m) => `- ${m.ref} | ${m.name} | ${m.provider} | ${m.tier} | ${m.score}${m.capabilities?.includes('reasoning') ? ' | reasoning' : ''}${m.contextWindow ? ` | ${Math.round(m.contextWindow / 1000)}k context` : ''}${m.price !== undefined ? ` | $${m.price}/M in` : ''}`).join('\n');
   const store = agentsState();
   const policy = routingPolicy(models);
   const name = (ref: string) => models.find((m) => m.ref === ref)?.name ?? store.agents[ref]?.name ?? ref;
