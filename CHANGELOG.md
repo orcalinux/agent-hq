@@ -11,6 +11,13 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.31.1] — 2026-12-09
+
+### Improved
+- **Smart role-aware model auto-fill (`suggestRoleDefaults`, `ROLE_COMPLEXITY` in `src/engine/modelRouting.ts`; `RoleDefaults` in `src/components/connections/ModelsPanel.tsx`)**: Matches each team role to its complexity tier (`Complex` for Orchestrator, Architect & QA; `Standard` for Frontend & Backend; `Simple` for Junior agents), spreads same-tier roles across healthy peer vendors while avoiding exhausted or low-quota subscriptions, adds a one-click **Smart-fill roles** action for already-populated teams, inline role tier badges, keyboard-accessible table semantics, and a runtime routing summary with a **Routing rules** shortcut to `Settings → Models and routing`.
+- **Modern multi-signal model ranking (`src/engine/modelRouting.ts`, `src/engine/liveOrchestrator.ts`)**: Adds vendor and family recognition for Moonshot (Kimi), Alibaba (Qwen), Zhipu (GLM), Mistral (Codestral/Devstral), xAI (Grok), Meta (Llama), and MiniMax; uses `reasoning` capabilities, `contextWindow`, and `simple`-tier pricing as tie-breakers; and includes `reasoning` and `$in/M` price metadata in Sovereign's planning catalog (`modelCatalog`).
+- **Tests**: Added unit coverage in `tests/unit/modelRouting.test.ts` and multi-tier Playwright E2E coverage in `tests/e2e/ui-regression.spec.ts`.
+
 ## [0.31.0] — 2026-12-08
 
 ### Added
