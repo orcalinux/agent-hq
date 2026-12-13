@@ -11,6 +11,13 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.32.2] — 2026-12-13
+
+### Fixed
+- **Markdown table edge-to-edge alignment & scrollbar gutter (`src/components/workspace/Markdown.tsx`, `src/styles/globals.css`)**: Removed `scrollbar-gutter: stable` from `.ahq-scroll` and added `.ahq-scroll-x` (`overflow-x: auto; overflow-y: hidden`) for Markdown table wrappers so headers, borders, alternating rows (`nth-child(even)`), and row hover backgrounds stretch flush to the right border with zero phantom scrollbar gap.
+- **Separated bordered tables, tabular numbers & ordered list `start` offsets (`src/styles/globals.css`, `src/components/workspace/Markdown.tsx`)**: Switched `.prose-chat table` to `border-collapse: separate; border-spacing: 0` with `tabular-nums`, and preserved explicit non-1 `<ol start={...}>` numbering on rendered Markdown lists.
+- **Expanded Markdown table & list E2E regression assertions (`tests/e2e/ui-regression.spec.ts`)**: Verified `overflowY === 'hidden'`, right-edge table/header/cell alignment (`<= 1.5px` tolerance), multi-row tables, and `<ol start="3">` rendering in both composer Preview and sent chat bubbles.
+
 ## [0.32.1] — 2026-12-13
 
 ### Fixed
