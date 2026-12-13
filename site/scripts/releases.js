@@ -1,10 +1,14 @@
 const PATTERNS = {
   deb: /-linux-amd64\.deb$/i,
+  'deb-arm64': /-linux-arm64\.deb$/i,
   rpm: /-linux-x86_64\.rpm$/i,
+  'rpm-arm64': /-linux-aarch64\.rpm$/i,
   appimage: /-linux-x86_64\.AppImage$/i,
+  'appimage-arm64': /-linux-arm64\.AppImage$/i,
   'mac-arm': /-mac-arm64\.dmg$/i,
   'mac-intel': /-mac-x64\.dmg$/i,
   windows: /-win-x64\.exe$/i,
+  'windows-arm64': /-win-arm64\.exe$/i,
 };
 
 function safeAssetUrl(value) {

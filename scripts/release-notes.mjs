@@ -15,4 +15,4 @@ if (start < 0) {
 let end = lines.findIndex((l, i) => i > start && (/^##\s/.test(l) || /^\[[^\]]+\]:\s/.test(l)));
 if (end < 0) end = lines.length;
 const body = lines.slice(start + 1, end).join('\n').trim();
-console.log(`${body}\n\n**Install:** AppImage, \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora/RHEL), Windows and macOS below. Installed apps update themselves.`);
+console.log(`${body}\n\n**Install:** Linux (\`x64\` & \`ARM64\`: AppImage, \`.deb\`, \`.rpm\`), Windows (\`x64\` & \`ARM64\`), and macOS (\`arm64\` & \`x64\`) installers below. Installed apps update themselves.`);

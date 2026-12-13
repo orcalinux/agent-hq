@@ -4,11 +4,15 @@ const releaseApi = 'https://api.github.com/repos/orcalinux/agent-hq/releases/lat
 const releaseBase = 'https://github.com/orcalinux/agent-hq/releases/download/v1.2.3/';
 const names = [
   'Agent-HQ-1.2.3-linux-amd64.deb',
+  'Agent-HQ-1.2.3-linux-arm64.deb',
   'Agent-HQ-1.2.3-linux-x86_64.rpm',
+  'Agent-HQ-1.2.3-linux-aarch64.rpm',
   'Agent-HQ-1.2.3-linux-x86_64.AppImage',
+  'Agent-HQ-1.2.3-linux-arm64.AppImage',
   'Agent-HQ-1.2.3-mac-arm64.dmg',
   'Agent-HQ-1.2.3-mac-x64.dmg',
   'Agent-HQ-1.2.3-win-x64.exe',
+  'Agent-HQ-1.2.3-win-arm64.exe',
   'SHA256SUMS.txt',
 ];
 
@@ -155,7 +159,18 @@ test('mobile navigation closes on selection, outside click, and Escape', async (
 test('release metadata resolves every architecture to its correct asset', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('[data-release-label]')).toHaveText('Latest release / v1.2.3');
-  const keys = ['deb', 'rpm', 'appimage', 'mac-arm', 'mac-intel', 'windows'];
+  const keys = [
+    'deb',
+    'deb-arm64',
+    'rpm',
+    'rpm-arm64',
+    'appimage',
+    'appimage-arm64',
+    'mac-arm',
+    'mac-intel',
+    'windows',
+    'windows-arm64',
+  ];
   for (const [index, key] of keys.entries()) {
     await expect(page.locator(`[data-asset="${key}"]`)).toHaveAttribute('href', releaseBase + names[index]);
   }

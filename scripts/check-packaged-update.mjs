@@ -7,7 +7,8 @@ import { expect } from '@playwright/test';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const executablePath = process.env.AGENT_HQ_PACKAGED_EXECUTABLE || path.join(root, 'release/linux-unpacked/agent-hq');
+const defaultUnpackedDir = process.arch === 'arm64' ? 'release/linux-arm64-unpacked/agent-hq' : 'release/linux-unpacked/agent-hq';
+const executablePath = process.env.AGENT_HQ_PACKAGED_EXECUTABLE || path.join(root, defaultUnpackedDir);
 const appImage = process.env.APPIMAGE || path.join(root, `release/Agent-HQ-${version}-linux-${process.arch === 'x64' ? 'x86_64' : process.arch}.AppImage`);
 if (!fs.existsSync(executablePath)) throw new Error('Build an installer first, or set AGENT_HQ_PACKAGED_EXECUTABLE to its packaged executable.');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-packaged-update-'));

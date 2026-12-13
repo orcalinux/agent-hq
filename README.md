@@ -401,20 +401,23 @@ See [docs/cli-and-api.md](docs/cli-and-api.md) and [docs/man/](docs/man/) for co
 
 Download the installer for your system from [Releases](https://github.com/orcalinux/agent-hq/releases), then:
 
-| System | File | Install |
-| --- | --- | --- |
-| Debian, Ubuntu, Mint, Pop!_OS | `.deb` | `sudo apt install ./Agent-HQ-*.deb` |
-| Fedora, RHEL, Rocky, Alma, openSUSE | `.rpm` | `sudo dnf install ./Agent-HQ-*.rpm` (`sudo zypper install` on openSUSE) |
-| Any Linux | `.AppImage` | `chmod +x Agent-HQ-*.AppImage` and run it |
-| Windows | `.exe` | Run the installer |
-| macOS | `.dmg` | Drag Agent HQ to Applications |
+| System | Architecture | File | Install |
+| --- | --- | --- | --- |
+| Debian, Ubuntu, Mint, Pop!\_OS | `x64` / `ARM64` | `.deb` | `sudo apt install ./Agent-HQ-*.deb` |
+| Fedora, RHEL, Rocky, Alma, openSUSE | `x64` / `ARM64` | `.rpm` | `sudo dnf install ./Agent-HQ-*.rpm` (`sudo zypper install` on openSUSE) |
+| Any Linux | `x64` / `ARM64` | `.AppImage` | `chmod +x Agent-HQ-*.AppImage` and run it |
+| Windows | `x64` / `ARM64` | `.exe` | Run the installer |
+| macOS | `Apple silicon (arm64)` / `Intel (x64)` | `.dmg` | Drag Agent HQ to Applications |
 
 The `.deb` and `.rpm` packages pull in their dependencies, add Agent HQ to the application menu and register `agenthq://` links. Or run it from source:
 
 ```bash
-npm run desktop        # build and open the desktop app
-npm run desktop:dev    # the desktop app on the Vite dev server, with hot reload
-npm run dist:desktop   # build installers for this system into release/
+npm run desktop               # build and open the desktop app
+npm run desktop:dev           # the desktop app on the Vite dev server, with hot reload
+npm run dist:desktop          # build installers for this host architecture into release/
+npm run dist:linux:arm64      # cross-build Linux ARM64 installers with native pty prebuilds
+npm run dist:linux:all        # build both Linux x64 and ARM64 installers
+npm run test:install:arm64 -- release/Agent-HQ-*-linux-arm64.deb  # verify ARM64 install in QEMU
 ```
 
 <p align="center"><img src="docs/screenshots/desktop.png" alt="Agent HQ desktop app on Linux answering a question through the Magpie gateway" width="900" /><br /><sub>The desktop app on Linux: Sovereign answers through a Magpie routed Claude model.</sub></p>

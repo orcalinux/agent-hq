@@ -17,10 +17,19 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: --linux
+            arch: x64
+            target: --linux --x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            target: --linux --arm64
           - os: windows-latest
-            target: --win
+            arch: x64
+            target: --win --x64
+          - os: windows-11-arm
+            arch: arm64
+            target: --win --arm64
           - os: macos-latest
+            arch: universal
             target: --mac
     runs-on: ${{ matrix.os }}
     steps:
@@ -41,12 +50,15 @@ jobs:
         run: npx electron-builder ${{ matrix.target }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Disambiguate Windows update manifest per architecture
+        if: runner.os == 'Windows'
+        run: node -e "require('node:fs').renameSync('release/latest.yml', 'release/latest-win-${{ matrix.arch }}.yml')"
       - name: Verify Linux package contents
         if: runner.os == 'Linux'
         run: node scripts/verify-linux-package.mjs release/*.deb release/*.rpm
       - uses: actions/upload-artifact@v7
         with:
-          name: installers-${{ matrix.os }}
+          name: installers-${{ matrix.os }}-${{ matrix.arch }}
           path: |
             release/*.AppImage
             release/*.deb
@@ -69,6 +81,10 @@ jobs:
           pattern: installers-*
           path: release-assets
           merge-multiple: true
+      - name: Merge Windows x64 and ARM64 update manifests
+        run: |
+          node scripts/merge-update-yml.mjs release-assets/latest.yml release-assets/latest-win-x64.yml release-assets/latest-win-arm64.yml
+          rm -f release-assets/latest-win-x64.yml release-assets/latest-win-arm64.yml
       - name: Check the tag matches package.json
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - name: Verify all platforms and update files are present
@@ -76,17 +92,22 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           for FILE in \
             "Agent-HQ-${VERSION}-linux-amd64.deb" \
+            "Agent-HQ-${VERSION}-linux-arm64.deb" \
             "Agent-HQ-${VERSION}-linux-x86_64.AppImage" \
+            "Agent-HQ-${VERSION}-linux-arm64.AppImage" \
             "Agent-HQ-${VERSION}-linux-x86_64.rpm" \
+            "Agent-HQ-${VERSION}-linux-aarch64.rpm" \
             "Agent-HQ-${VERSION}-win-x64.exe" \
             "Agent-HQ-${VERSION}-win-x64.exe.blockmap" \
+            "Agent-HQ-${VERSION}-win-arm64.exe" \
+            "Agent-HQ-${VERSION}-win-arm64.exe.blockmap" \
             "Agent-HQ-${VERSION}-mac-arm64.dmg" \
             "Agent-HQ-${VERSION}-mac-arm64.zip" \
             "Agent-HQ-${VERSION}-mac-arm64.zip.blockmap" \
             "Agent-HQ-${VERSION}-mac-x64.dmg" \
             "Agent-HQ-${VERSION}-mac-x64.zip" \
             "Agent-HQ-${VERSION}-mac-x64.zip.blockmap" \
-            latest-linux.yml latest-mac.yml latest.yml; do
+            latest-linux.yml latest-linux-arm64.yml latest-mac.yml latest.yml; do
             test -s "release-assets/${FILE}" || { echo "Missing release asset: ${FILE}"; exit 1; }
           done
       - name: Generate release notes and installer checksums

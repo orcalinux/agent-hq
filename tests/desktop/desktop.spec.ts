@@ -120,7 +120,15 @@ test('settings and unfinished work survive a changed port and returning to an ol
 });
 
 test('a provider limit pauses the run and survives reload without retrying the provider', async () => {
-  const { app, page, errors } = await launch({ AGENT_HQ_USER_DATA: path.join(base, 'quota-user-data') });
+  const quotaWorkspace = path.join(base, 'quota-workspace');
+  fs.mkdirSync(path.join(quotaWorkspace, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(quotaWorkspace, 'package.json'), JSON.stringify({ name: 'demo-app', version: '1.0.0' }, null, 2));
+  fs.writeFileSync(path.join(quotaWorkspace, 'src', 'index.ts'), 'export const hello = () => "hi";\n');
+  const { app, page, errors } = await launch({
+    AGENT_HQ_USER_DATA: path.join(base, 'quota-user-data'),
+    AGENT_HQ_WORKSPACE: quotaWorkspace,
+    AGENT_HQ_CONFIG_DIR: path.join(base, 'quota-config'),
+  });
   let calls = 0;
   await page.route('**/api/chat', async (route) => {
     calls++;

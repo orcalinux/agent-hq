@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -26,11 +26,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - name: Run unit tests with coverage (Linux)
-        if: runner.os == 'Linux'
+      - name: Run unit tests with coverage (ubuntu-latest)
+        if: matrix.os == 'ubuntu-latest'
         run: npm run test:coverage
       - name: Publish coverage summary
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
         run: |
           node -e '
             const fs = require("fs");
@@ -46,12 +46,12 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
           '
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
         with:
           name: unit-coverage
           path: coverage/
-      - name: Run unit tests (Windows & macOS)
-        if: runner.os != 'Linux'
+      - name: Run unit tests (ARM64, Windows & macOS)
+        if: matrix.os != 'ubuntu-latest'
         run: npm test
 
   security-and-bench:

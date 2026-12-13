@@ -1194,11 +1194,34 @@
     margin: 10px 0 18px;
   }
 
+  .platform-arch-rows {
+    display: grid;
+    gap: 10px;
+    margin-top: auto;
+  }
+
+  .platform-arch-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .platform-arch-label {
+    min-inline-size: 46px;
+    font: 600 var(--text-xs) var(--mono);
+    color: var(--fg-subtle);
+  }
+
   .platform-links {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
     margin-top: auto;
+  }
+
+  .platform-arch-rows .platform-links {
+    margin-top: 0;
   }
 
   .platform-links a {
