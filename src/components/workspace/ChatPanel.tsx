@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, FileDiff, Paperclip, Sparkles, Square, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, FileDiff, ImagePlus, Paperclip, Sparkles, Square, Trash2, WifiOff, X } from 'lucide-react';
 import { useAgentStore, resolveAgentModel } from '@/store/useAgentStore';
 import { useConnectionsStore, isModelAvailable } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
-import { approveAndRun, cancelQuotaAutoResume, enableQuotaAutoResumeForCurrentMission, resumeRun, routePlanModels, sendToOrchestrator, stopChat, stopRun, updatePlan } from '@/engine/liveOrchestrator';
+import { approveAndRun, cancelPendingChatRetry, checkNetworkNow, resumeRun, routePlanModels, sendToOrchestrator, stopChat, stopRun, updatePlan } from '@/engine/liveOrchestrator';
 import { stripThinking } from '@/engine/orchestratorParsing';
-import type { Complexity, CustomChatCommand, ManagerChatMessage, ModelSource, OrchestratorMode, OrchestratorPlan, PlanTask, TeamStrategy } from '@/types';
+import type { ChatImageAttachment, Complexity, CustomChatCommand, ManagerChatMessage, ModelSource, OrchestratorMode, OrchestratorPlan, PlanTask, TeamStrategy } from '@/types';
 import { Badge, Button, EmptyState, IconButton, Input, ProgressBar, Select, Tabs } from '@/components/ui/primitives';
 import { ModelSelect, fmtTokens, modelLabel } from '@/components/ui/helpers';
 import { ApprovalModeSelect } from '@/components/shell/ApprovalMode';
 import { useRouting } from '@/components/models/useRouting';
 import { COMPLEXITIES, COMPLEXITY_LABEL, SOURCE_HINT, SOURCE_LABEL, isGroupRef, taskComplexity } from '@/engine/modelRouting';
 import { cn } from '@/utils/cn';
+import { formatImageSize, prepareImageAttachments } from '@/utils/imageAttachments';
 import { openWorkspaceBottomTab } from '@/utils/terminalActions';
 import { Markdown } from './Markdown';
 import { ChatInput } from './ChatInput';
+import { RunRecoveryBanner } from './RunRecoveryBanner';
 import { parseChatCommand } from '@/engine/chatCommands';
 
 const STARTER_PROMPTS = [
@@ -220,7 +222,15 @@ function PlanCard({ message, projectFiles }: { message: ManagerChatMessage; proj
   );
 }
 
-function Message({ message, projectFiles }: { message: ManagerChatMessage; projectFiles: Set<string> }) {
+function Message({
+  message,
+  projectFiles,
+  onInspectImage,
+}: {
+  message: ManagerChatMessage;
+  projectFiles: Set<string>;
+  onInspectImage?: (img: ChatImageAttachment) => void;
+}) {
   const providers = useConnectionsStore((s) => s.providers);
   const openFile = useWorkspaceStore((s) => s.openFile);
   if (message.sender === 'system') {
@@ -233,7 +243,30 @@ function Message({ message, projectFiles }: { message: ManagerChatMessage; proje
     return (
       <div className="flex justify-end">
         <div className="max-w-[88%] rounded-2xl rounded-br-md border border-accent/20 bg-accent-soft px-3.5 py-2 text-[13px] shadow-card">
-          <p className="whitespace-pre-wrap break-words">{message.text}</p>
+          {message.attachedImages?.length ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {message.attachedImages.map((img) =>
+                img.data ? (
+                  <button
+                    key={img.id}
+                    type="button"
+                    onClick={() => onInspectImage?.(img)}
+                    title={`Inspect ${img.name} (${formatImageSize(img.sizeBytes)})`}
+                    className="group relative overflow-hidden rounded-lg border border-accent/30 bg-surface"
+                  >
+                    <img
+                      src={`data:${img.mimeType};base64,${img.data}`}
+                      alt={img.name}
+                      className="h-20 w-24 object-cover transition-transform group-hover:scale-105"
+                    />
+                  </button>
+                ) : (
+                  <Badge key={img.id}>{img.name} · {formatImageSize(img.sizeBytes)}</Badge>
+                ),
+              )}
+            </div>
+          ) : null}
+          {message.text ? <Markdown text={message.text} projectFiles={projectFiles} onOpenFile={(p) => void openFile(p)} className="prose-chat-user" /> : null}
           {message.sideQuestion || message.attachedFiles?.length ? (
             <div className="mt-1 flex flex-wrap gap-1">
               {message.sideQuestion ? <Badge>side question</Badge> : null}
@@ -267,6 +300,12 @@ function Message({ message, projectFiles }: { message: ManagerChatMessage; proje
       </div>
       {showText && text ? <Markdown text={text} projectFiles={projectFiles} onOpenFile={(p) => void openFile(p)} /> : null}
       {message.streaming && !text ? <p className="text-[12.5px] text-fg-subtle">Thinking…</p> : null}
+      {message.pendingRetry ? (
+        <p className="flex items-start gap-1.5 text-[12px] text-warning" role="status">
+          <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          Waiting for internet connection — will retry automatically when online.
+        </p>
+      ) : null}
       {message.planError ? <p className="text-[12px] text-warning">{message.planError}</p> : null}
       {message.error ? <p className="flex items-start gap-1.5 text-[12.5px] text-danger" role="alert"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{message.error}</p> : null}
       {message.plan ? <PlanCard message={message} projectFiles={projectFiles} /> : null}
@@ -349,7 +388,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const clearChat = useAgentStore((s) => s.clearChat);
   const mission = useAgentStore((s) => s.activeMission);
   const liveRunning = useAgentStore((s) => s.isLiveRunning);
-  const quotaAutoResumeAt = useAgentStore((s) => s.quotaAutoResumeAt);
+  const pendingChatRetry = useAgentStore((s) => s.pendingChatRetry);
   const customCommands = useAgentStore((s) => s.customCommands);
   const setView = useAgentStore((s) => s.setActiveView);
   const providers = useConnectionsStore((s) => s.providers);
@@ -361,7 +400,13 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const setDraft = useAgentStore((s) => s.setChatDraft);
   const attachments = useAgentStore((s) => s.chatAttachments);
   const setAttachments = useAgentStore((s) => s.setChatAttachments);
-  const [nowTick, setNowTick] = useState(() => Date.now());
+  const chatImages = useAgentStore((s) => s.chatImages);
+  const setChatImages = useAgentStore((s) => s.setChatImages);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [draggingImages, setDraggingImages] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<ChatImageAttachment | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const lightboxRef = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -382,13 +427,6 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const done = live ? live.tasks.filter((t) => t.status === 'completed').length : 0;
 
   useEffect(() => {
-    if (!quotaAutoResumeAt || liveRunning || live?.status !== 'paused') return;
-    setNowTick(Date.now());
-    const id = setInterval(() => setNowTick(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [quotaAutoResumeAt, liveRunning, live?.status]);
-
-  useEffect(() => {
     const el = listRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [messages]);
@@ -403,14 +441,47 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
     return () => observer.disconnect();
   }, []);
 
+  const openLightbox = (img: ChatImageAttachment) => {
+    setLightboxImage(img);
+    requestAnimationFrame(() => lightboxRef.current?.showModal());
+  };
+
+  const closeLightbox = () => {
+    lightboxRef.current?.close();
+    setLightboxImage(null);
+  };
+
+  const addImageFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setImageError(null);
+    const currentCount = useAgentStore.getState().chatImages.length;
+    const { added, errors } = await prepareImageAttachments(files, currentCount);
+    if (added.length) {
+      setChatImages((prev) => [...prev, ...added]);
+    }
+    if (errors.length) {
+      setImageError(errors[0]);
+    }
+  };
+
+  const rawTrimmed = draft.trim();
+  const hasComposerContent = Boolean(rawTrimmed || chatImages.length > 0);
+  const requiresModel = rawTrimmed ? draftNeedsModel(rawTrimmed, customCommands) : true;
+  const canSend = hasComposerContent && (!requiresModel || modelOk);
+
   const send = () => {
-    const text = draft.trim();
-    if (!text || (draftNeedsModel(text, customCommands) && (streaming || !modelOk))) return;
+    const raw = draft.trim();
+    const images = chatImages;
+    if (!raw && !images.length) return;
+    const text = raw || (images.length === 1 ? 'Analyze the attached image.' : 'Analyze the attached images.');
+    if ((raw ? draftNeedsModel(raw, customCommands) : true) && (streaming || !modelOk)) return;
     setDraft('');
     const files = attachments;
     setAttachments([]);
+    setChatImages([]);
+    setImageError(null);
     stick.current = true;
-    void sendToOrchestrator(text, files);
+    void sendToOrchestrator(text, files, { images });
   };
 
   const inspectProposal = (p: (typeof proposals)[number]) => {
@@ -479,22 +550,10 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               <span className="shrink-0 text-fg-muted">{done}/{live.tasks.length} · {live.status}</span>
             </div>
             <ProgressBar value={live.tasks.length ? (done / live.tasks.length) * 100 : 0} />
-            {live.providerLimit && live.error ? <p role="status" className="text-[12px] text-warning">{live.error}</p> : null}
-            {!liveRunning && live.status === 'paused' && live.providerLimit && quotaAutoResumeAt ? (
-              <p className="text-[11.5px] text-fg-muted">
-                Auto-resuming in {Math.max(0, Math.ceil((quotaAutoResumeAt - nowTick) / 1000))}s ({new Date(quotaAutoResumeAt).toLocaleTimeString()})
-              </p>
-            ) : null}
+            <RunRecoveryBanner mission={live} />
             <div className="flex flex-wrap gap-2">
               {liveRunning ? <Button size="sm" variant="danger" icon={Square} onClick={stopRun}>Stop run</Button> : null}
               {!liveRunning && (live.status === 'cancelled' || live.status === 'failed' || live.status === 'paused') ? <Button size="sm" onClick={() => void resumeRun()}>Resume run</Button> : null}
-              {!liveRunning && live.status === 'paused' && live.providerLimit ? (
-                quotaAutoResumeAt ? (
-                  <Button size="sm" variant="ghost" onClick={cancelQuotaAutoResume}>Cancel auto-resume</Button>
-                ) : (
-                  <Button size="sm" variant="ghost" onClick={() => enableQuotaAutoResumeForCurrentMission()}>Auto-resume at reset</Button>
-                )
-              ) : null}
               <Button size="sm" variant="ghost" onClick={() => setView('tasks')}>Open tasks</Button>
             </div>
           </div>
@@ -535,7 +594,7 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               ) : null}
             </div>
           ) : null}
-          {messages.map((m) => <Message key={m.id} message={m} projectFiles={projectFiles} />)}
+          {messages.map((m) => <Message key={m.id} message={m} projectFiles={projectFiles} onInspectImage={openLightbox} />)}
         </div>
       </div>
       {isMain && uniqueProposalFiles.length > 0 ? (
@@ -580,6 +639,23 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               <Button size="sm" onClick={() => setView('connections')}>Connections</Button>
             </div>
           ) : null}
+          {pendingChatRetry ? (
+            <div data-testid="chat-offline-retry" className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-warning/35 bg-warning-soft px-2.5 py-1.5 text-[12px] text-warning" role="status">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1">Connection lost — waiting for internet to resend your message…</span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button size="sm" onClick={() => void checkNetworkNow()}>Check now</Button>
+                <Button size="sm" variant="ghost" onClick={() => cancelPendingChatRetry()}>Cancel</Button>
+              </div>
+            </div>
+          ) : null}
+          {imageError ? (
+            <div className="mb-1.5 flex items-center gap-2 rounded-md border border-danger/30 bg-danger-soft px-2 py-1 text-[11.5px] text-danger" role="alert">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{imageError}</span>
+              <button type="button" aria-label="Dismiss image error" onClick={() => setImageError(null)} className="shrink-0"><X className="h-3 w-3" /></button>
+            </div>
+          ) : null}
           {attachments.length ? (
             <div className="mb-1.5 flex flex-wrap gap-1">
               {attachments.map((a) => (
@@ -590,26 +666,127 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
               ))}
             </div>
           ) : null}
-          <div className={cn('overflow-hidden shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft', isMain ? 'rounded-2xl border border-line-strong/80 bg-surface' : 'rounded-xl border border-line bg-surface-2')}>
+          {chatImages.length ? (
+            <div data-testid="composer-image-strip" className="mb-2 flex flex-wrap gap-2">
+              {chatImages.map((img) => (
+                <div key={img.id} className="group relative flex items-center gap-2 rounded-xl border border-line bg-surface p-1 pr-6 shadow-card">
+                  <button
+                    type="button"
+                    onClick={() => openLightbox(img)}
+                    title={`Preview ${img.name}`}
+                    className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-2"
+                  >
+                    <img src={`data:${img.mimeType};base64,${img.data}`} alt={img.name} className="h-full w-full object-cover" />
+                  </button>
+                  <div className="min-w-0 max-w-[140px]">
+                    <div className="truncate text-[11.5px] font-medium text-fg">{img.name}</div>
+                    <div className="text-[10.5px] text-fg-subtle">{formatImageSize(img.sizeBytes)}</div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove image ${img.name}`}
+                    onClick={() => setChatImages((x) => x.filter((item) => item.id !== img.id))}
+                    className="absolute right-1.5 top-1.5 rounded-full p-0.5 text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div
+            onDragOver={(e) => {
+              const hasImg = Array.from(e.dataTransfer.items ?? []).some((item) => item.type.startsWith('image/'))
+                || Array.from(e.dataTransfer.files ?? []).some((file) => file.type.startsWith('image/'));
+              if (hasImg) {
+                e.preventDefault();
+                setDraggingImages(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingImages(false);
+            }}
+            onDrop={(e) => {
+              setDraggingImages(false);
+              const files = Array.from(e.dataTransfer.files ?? []).filter((f) => f.type.startsWith('image/'));
+              if (files.length) {
+                e.preventDefault();
+                void addImageFiles(files);
+              }
+            }}
+            className={cn(
+              'overflow-hidden shadow-card transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent-soft',
+              isMain ? 'rounded-2xl border border-line-strong/80 bg-surface' : 'rounded-xl border border-line bg-surface-2',
+              draggingImages && 'border-accent ring-2 ring-accent/40',
+            )}
+          >
             <ChatInput
               value={draft}
               onChange={setDraft}
               onSend={send}
+              onPasteImages={(files) => void addImageFiles(files)}
+              projectFiles={projectFiles}
+              onOpenFile={(p) => void openFile(p)}
               placeholder={mode === 'ask' ? 'Ask about the project…' : 'Describe what to build or change…'}
               compact={!isMain}
             />
             <div className={cn('flex items-center justify-between gap-2', isMain ? 'px-2.5 pb-2 pt-0.5' : 'px-1.5 pb-1.5')}>
-              <AttachPicker onPick={(p) => setAttachments((x) => (x.includes(p) ? x : [...x, p]))} />
+              <div className="flex items-center gap-0.5">
+                <AttachPicker onPick={(p) => setAttachments((x) => (x.includes(p) ? x : [...x, p]))} />
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  className="hidden"
+                  aria-label="Upload image files"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    void addImageFiles(files);
+                  }}
+                />
+                <IconButton icon={ImagePlus} label="Attach an image" onClick={() => imageInputRef.current?.click()} />
+              </div>
               <div className="flex min-w-0 items-center gap-2">
                 <span className="min-w-0 truncate text-[11px] text-fg-subtle" title={hint}>{hint?.split('.')[0]}</span>
                 {streaming ? (
                   <Button size="sm" variant="danger" icon={Square} onClick={stopChat}>Stop</Button>
                 ) : (
-                  <Button size="sm" variant="primary" icon={ArrowUp} disabled={!draft.trim() || (draftNeedsModel(draft, customCommands) && !modelOk)} onClick={send}>Send</Button>
+                  <Button size="sm" variant="primary" icon={ArrowUp} disabled={!canSend} onClick={send}>Send</Button>
                 )}
               </div>
             </div>
           </div>
+          <dialog
+            ref={lightboxRef}
+            aria-label={lightboxImage?.name ?? 'Image preview'}
+            onClose={() => setLightboxImage(null)}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeLightbox();
+            }}
+            className="m-auto max-h-[90vh] max-w-[90vw] rounded-2xl border border-line-strong bg-surface p-3 text-fg shadow-pop backdrop:bg-black/70"
+          >
+            {lightboxImage ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-4 border-b border-line pb-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold">{lightboxImage.name}</div>
+                    <div className="text-[11px] text-fg-subtle">
+                      {lightboxImage.mimeType} · {formatImageSize(lightboxImage.sizeBytes)}
+                      {lightboxImage.width && lightboxImage.height ? ` · ${lightboxImage.width}×${lightboxImage.height}` : ''}
+                    </div>
+                  </div>
+                  <Button size="sm" onClick={closeLightbox}>Close</Button>
+                </div>
+                <img
+                  src={`data:${lightboxImage.mimeType};base64,${lightboxImage.data}`}
+                  alt={lightboxImage.name}
+                  className="max-h-[75vh] max-w-[82vw] rounded-lg object-contain"
+                />
+              </div>
+            ) : null}
+          </dialog>
         </div>
       </div>
     </div>

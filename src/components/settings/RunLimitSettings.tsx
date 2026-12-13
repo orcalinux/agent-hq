@@ -75,13 +75,15 @@ export function RunLimitSettings() {
   const setRunLimits = useAgentStore((s) => s.setRunLimits);
   const budgetPolicy = useAgentStore((s) => s.budgetPolicy);
   const setBudgetPolicy = useAgentStore((s) => s.setBudgetPolicy);
+  const autoResumeOnReconnect = useAgentStore((s) => s.autoResumeOnReconnect);
+  const setAutoResumeOnReconnect = useAgentStore((s) => s.setAutoResumeOnReconnect);
   const runHistory = useAgentStore((s) => s.runHistory);
   const monthly = useMemo(() => computeMonthlyUsage(runHistory), [runHistory]);
 
   return (
     <>
       <p className="text-[12.5px] text-fg-muted">
-        A safety brake for each run. At 80% of a limit you get a warning in Activity; at 100% the run stops, unfinished tasks go back to pending, and you can raise the limit and Resume. Leave a field empty for no limit.
+        A safety brake for each run. At 80% of a limit you get a warning in Activity; at 100% the run pauses with a saved recovery checkpoint (keeping all completed tasks and files), unfinished tasks return to pending, and you can raise the limit and Resume. Leave a field empty for no limit.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {ROWS.map((row) => (
@@ -130,12 +132,25 @@ export function RunLimitSettings() {
             <span className="block text-[11.5px] text-fg-muted">Wait until the provider reset window arrives, then automatically resume unfinished tasks.</span>
           </span>
         </label>
+        <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] text-fg">
+          <input
+            type="checkbox"
+            checked={autoResumeOnReconnect}
+            onChange={(e) => setAutoResumeOnReconnect(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+          />
+          <span>
+            Auto-resume paused runs and chat when internet reconnects
+            <span className="block text-[11.5px] text-fg-muted">Pause cleanly with a saved recovery checkpoint if connectivity drops, monitor until internet returns, and automatically continue without losing progress.</span>
+          </span>
+        </label>
       </div>
       <Button
         size="sm"
         onClick={() => {
           setRunLimits(DEFAULT_RUN_LIMITS);
           setBudgetPolicy(DEFAULT_BUDGET_POLICY);
+          setAutoResumeOnReconnect(true);
         }}
       >
         Restore defaults

@@ -43,6 +43,22 @@ const JSON_OBJECT = { type: 'object', additionalProperties: true };
 const ROUTE_SPECS: RouteSpec[] = [
   // Health & Schema
   { method: 'GET', path: '/api/health', tag: 'Health', summary: 'Check server liveness and active workspace root' },
+  {
+    method: 'POST',
+    path: '/api/network/probe',
+    tag: 'Health',
+    summary: 'Probe network connectivity to an approved AI provider or WAN origin',
+    requestBody: {
+      required: false,
+      properties: {
+        providerId: {
+          type: 'string',
+          enum: ['anthropic', 'openai', 'google', 'deepseek', 'openrouter', 'ollama', 'magpie'],
+          description: 'Optional provider ID whose endpoint should be probed',
+        },
+      },
+    },
+  },
   { method: 'GET', path: '/api/openapi.json', tag: 'Health', summary: 'Retrieve OpenAPI 3.1.0 specification for all API endpoints' },
 
   // Background Runs
@@ -183,6 +199,19 @@ const ROUTE_SPECS: RouteSpec[] = [
             properties: {
               role: { type: 'string', enum: ['user', 'assistant'] },
               content: { type: 'string' },
+              images: {
+                type: 'array',
+                description: 'Optional image attachments for multimodal vision models',
+                items: {
+                  type: 'object',
+                  required: ['mimeType', 'data'],
+                  properties: {
+                    mimeType: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] },
+                    data: { type: 'string', description: 'Base64-encoded image bytes without a data URL prefix' },
+                    name: { type: 'string' },
+                  },
+                },
+              },
             },
           },
         },

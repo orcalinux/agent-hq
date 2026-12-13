@@ -22,9 +22,18 @@ export interface ModelInfo {
   pricing?: ModelPricing;
 }
 
+export type ChatImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+
+export interface ChatImage {
+  mimeType: ChatImageMime;
+  data: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  images?: ChatImage[];
 }
 
 export interface ChatUsage {
@@ -767,24 +776,121 @@ export function buildGeminiCliArgs(alias?: string): string[] {
   return args;
 }
 
+export function buildAnthropicMessages(messages: ChatMessage[]) {
+  return messages.map((m) => {
+    if (!m.images?.length) return { role: m.role, content: m.content };
+    const blocks: Array<Record<string, unknown>> = m.images.map((img) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: img.mimeType, data: img.data },
+    }));
+    if (m.content) blocks.push({ type: 'text', text: m.content });
+    return { role: m.role, content: blocks };
+  });
+}
+
+export function buildOpenAIMessages(system: string | undefined, messages: ChatMessage[]) {
+  const out: Array<Record<string, unknown>> = [];
+  if (system) out.push({ role: 'system', content: system });
+  for (const m of messages) {
+    if (!m.images?.length) {
+      out.push({ role: m.role, content: m.content });
+      continue;
+    }
+    const parts: Array<Record<string, unknown>> = [];
+    if (m.content) parts.push({ type: 'text', text: m.content });
+    for (const img of m.images) {
+      parts.push({ type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.data}` } });
+    }
+    out.push({ role: m.role, content: parts });
+  }
+  return out;
+}
+
+export function buildGeminiContents(messages: ChatMessage[]) {
+  return messages.map((m) => {
+    const parts: Array<Record<string, unknown>> = [];
+    if (m.content || !m.images?.length) parts.push({ text: m.content });
+    for (const img of m.images ?? []) {
+      parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+    }
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
+}
+
+export function buildOllamaMessages(system: string | undefined, messages: ChatMessage[]) {
+  const out: Array<Record<string, unknown>> = [];
+  if (system) out.push({ role: 'system', content: system });
+  for (const m of messages) {
+    out.push({
+      role: m.role,
+      content: m.content,
+      ...(m.images?.length ? { images: m.images.map((img) => img.data) } : {}),
+    });
+  }
+  return out;
+}
+
+export function buildClaudeCliStreamInput(prompt: string, images: ChatImage[]): string {
+  const content: Array<Record<string, unknown>> = images.map((img) => ({
+    type: 'image',
+    source: { type: 'base64', media_type: img.mimeType, data: img.data },
+  }));
+  content.push({ type: 'text', text: prompt });
+  return JSON.stringify({ type: 'user', message: { role: 'user', content } });
+}
+
+export interface ClaudeCliParsedResult {
+  result?: string;
+  is_error?: boolean;
+  modelUsage?: unknown;
+  usage?: ClaudeCliUsage;
+  type?: string;
+}
+
+export function parseClaudeCliOutput(stdout: string): ClaudeCliParsedResult | undefined {
+  const lines = stdout.trim().split('\n').filter(Boolean);
+  let lastParsed: ClaudeCliParsedResult | undefined;
+  let lastResult: ClaudeCliParsedResult | undefined;
+  for (const line of lines) {
+    try {
+      const obj = JSON.parse(line) as ClaudeCliParsedResult;
+      if (obj && typeof obj === 'object') {
+        lastParsed = obj;
+        if (obj.type === 'result' || typeof obj.result === 'string' || typeof obj.is_error === 'boolean') {
+          lastResult = obj;
+        }
+      }
+    } catch {
+      /* ignore non-JSON debug lines */
+    }
+  }
+  return lastResult ?? lastParsed;
+}
+
+function imageExt(mime: ChatImageMime): string {
+  if (mime === 'image/jpeg') return 'jpg';
+  if (mime === 'image/webp') return 'webp';
+  if (mime === 'image/gif') return 'gif';
+  return 'png';
+}
+
 async function chatViaCli(req: ChatRequest): Promise<ChatResult> {
   const start = Date.now();
   const { connection, model } = req;
   const binary = providerCliPath(connection.providerId);
   if (!binary) throw new Error('The provider CLI is not installed or not on PATH.');
   const alias = model.replace(/^cli:/, '');
+  const allImages = req.messages.flatMap((m) => m.images ?? []);
   const prompt = flattenForCli(req.system, req.messages);
 
   if (connection.providerId === 'anthropic') {
-    const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config'];
+    const args = allImages.length
+      ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--tools', '', '--strict-mcp-config', '--no-session-persistence']
+      : ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config'];
     if (alias && alias !== 'default') args.push('--model', alias);
-    const out = await runCliStreaming(binary, args, prompt, req.cwd, req.signal);
-    let parsed: { result?: string; is_error?: boolean; modelUsage?: unknown; usage?: ClaudeCliUsage } | undefined;
-    try {
-      parsed = JSON.parse(out.stdout.trim().split('\n').filter(Boolean).pop() || '');
-    } catch {
-      parsed = undefined;
-    }
+    const stdinPayload = allImages.length ? buildClaudeCliStreamInput(prompt, allImages) : prompt;
+    const out = await runCliStreaming(binary, args, stdinPayload, req.cwd, req.signal);
+    const parsed = parseClaudeCliOutput(out.stdout);
     if (out.code !== 0 || !parsed || parsed.is_error) {
       throw new Error(parsed?.result || out.stderr.trim().slice(0, 400) || `claude exited with code ${out.code}`);
     }
@@ -801,20 +907,41 @@ async function chatViaCli(req: ChatRequest): Promise<ChatResult> {
   if (connection.providerId === 'openai') {
     const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only'];
     if (alias && alias !== 'default') args.push('-m', alias);
-    args.push('-');
-    const out = await runCliStreaming(binary, args, prompt, req.cwd, req.signal);
-    const parsed = parseCodexEvents(out.stdout);
-    if (out.code !== 0 || parsed.error) throw new Error(parsed.error || out.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 400) || `codex exited with code ${out.code}`);
-    if (!parsed.text) throw new Error('Codex returned no final message.');
-    req.onDelta(parsed.text);
-    return {
-      text: parsed.text,
-      usage: parsed.usage,
-      latencyMs: Date.now() - start,
-    };
+    let tmpDir: string | undefined;
+    try {
+      if (allImages.length) {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-img-'));
+        try {
+          fs.chmodSync(tmpDir, 0o700);
+        } catch {
+          /* ignore chmod failure on unsupported filesystems */
+        }
+        allImages.forEach((img, index) => {
+          const filePath = path.join(tmpDir!, `img-${index}.${imageExt(img.mimeType)}`);
+          fs.writeFileSync(filePath, Buffer.from(img.data, 'base64'), { mode: 0o600 });
+          args.push('-i', filePath);
+        });
+      }
+      args.push('-');
+      const out = await runCliStreaming(binary, args, prompt, req.cwd, req.signal);
+      const parsed = parseCodexEvents(out.stdout);
+      if (out.code !== 0 || parsed.error) throw new Error(parsed.error || out.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 400) || `codex exited with code ${out.code}`);
+      if (!parsed.text) throw new Error('Codex returned no final message.');
+      req.onDelta(parsed.text);
+      return {
+        text: parsed.text,
+        usage: parsed.usage,
+        latencyMs: Date.now() - start,
+      };
+    } finally {
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 
   if (connection.providerId === 'google') {
+    if (allImages.length) {
+      throw new Error('Google Gemini CLI does not support image attachments in non-interactive prompt mode. Use Google Gemini API, Magpie, Claude CLI, or Codex CLI to analyze images.');
+    }
     const out = await runCliStreaming(binary, buildGeminiCliArgs(alias), prompt, req.cwd, req.signal);
     if (out.code !== 0) throw new Error(out.stderr.trim().slice(0, 400) || `gemini exited with code ${out.code}`);
     req.onDelta(out.stdout);
@@ -844,7 +971,7 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
       const body = await streamingPost(
         'https://api.anthropic.com/v1/messages',
         { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-        { model, system, messages, max_tokens: req.maxTokens ?? 8192, stream: true },
+        { model, system, messages: buildAnthropicMessages(messages), max_tokens: req.maxTokens ?? 8192, stream: true },
         signal
       );
       for await (const data of readSseData(body)) {
@@ -886,7 +1013,7 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
           stream: true,
           stream_options: { include_usage: true },
           ...(isDeepSeek && req.maxTokens ? { max_tokens: req.maxTokens } : {}),
-          messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages],
+          messages: buildOpenAIMessages(system, messages),
         },
         signal,
         (res) => {
@@ -920,7 +1047,7 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
         { 'x-goog-api-key': key },
         {
           ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-          contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+          contents: buildGeminiContents(messages),
         },
         signal
       );
@@ -945,7 +1072,7 @@ export async function chat(req: ChatRequest): Promise<ChatResult> {
       const body = await streamingPost(
         `${base}/api/chat`,
         {},
-        { model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages] },
+        { model, stream: true, messages: buildOllamaMessages(system, messages) },
         signal
       );
       for await (const line of readLines(body)) {

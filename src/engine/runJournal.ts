@@ -8,7 +8,7 @@ import type { MissionState } from '@/types';
 function isRestorableLiveMission(mission: MissionState | null | undefined): mission is MissionState {
   if (!mission || mission.source !== 'live' || !Array.isArray(mission.tasks)) return false;
   return mission.status === 'running'
-    || (mission.status === 'paused' && !!mission.providerLimit)
+    || (mission.status === 'paused' && Boolean(mission.providerLimit || mission.networkOutage || mission.runLimitPause))
     || (mission.status === 'cancelled' && mission.interrupted === true);
 }
 
@@ -36,18 +36,57 @@ export async function restoreFromJournal(): Promise<boolean> {
 }
 
 let stopJournalFn: (() => void) | null = null;
+let flushPendingFn: (() => Promise<void>) | null = null;
 
-/** Mirrors the live run into the server's journal (throttled) and clears it when the run is dismissed. */
+/** Flushes any buffered run journal write immediately to disk so pause/outage checkpoints are never lost in a debounce window. */
+export async function flushRunJournalNow(): Promise<void> {
+  if (flushPendingFn) {
+    await flushPendingFn();
+    return;
+  }
+  const mission = useAgentStore.getState().activeMission;
+  if (isRestorableLiveMission(mission)) {
+    try {
+      await runJournalApi.save(mission);
+    } catch {
+      // Ignore offline/test flush errors; localStorage store still preserves state.
+    }
+  }
+}
+
+/** Mirrors the live run into the server's journal (throttled, immediate on pause) and clears it when the run is dismissed. */
 export function startRunJournal(): () => void {
   if (stopJournalFn) return stopJournalFn;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pendingMission: MissionState | null = null;
   let pendingRoot = useWorkspaceStore.getState().root;
   let last: MissionState | null = useAgentStore.getState().activeMission;
-  let writeChain: Promise<unknown> = Promise.resolve();
+  const queue: Array<() => Promise<unknown>> = [];
+  let activeDrain: Promise<void> | null = null;
+
+  const drain = () => {
+    if (activeDrain) return activeDrain;
+    activeDrain = (async () => {
+      try {
+        while (queue.length) {
+          const next = queue.shift()!;
+          try {
+            await next();
+          } catch {
+            // Ignore best-effort journal write failures.
+          }
+        }
+      } finally {
+        activeDrain = null;
+        if (queue.length) drain();
+      }
+    })();
+    return activeDrain;
+  };
 
   const enqueue = (op: () => Promise<unknown>) => {
-    writeChain = writeChain.catch(() => undefined).then(() => op()).catch(() => undefined);
+    queue.push(op);
+    void drain();
   };
 
   const flushPending = () => {
@@ -63,6 +102,11 @@ export function startRunJournal(): () => void {
       if (useWorkspaceStore.getState().root !== expectedRoot) return Promise.resolve();
       return runJournalApi.save(missionToSave);
     });
+  };
+
+  flushPendingFn = () => {
+    flushPending();
+    return activeDrain ?? Promise.resolve();
   };
 
   const unsubAgent = useAgentStore.subscribe((state) => {
@@ -88,6 +132,10 @@ export function startRunJournal(): () => void {
     if (!isRestorableLiveMission(mission)) return;
     pendingMission = mission;
     pendingRoot = useWorkspaceStore.getState().root;
+    if (mission.status === 'paused' && prev?.status !== 'paused') {
+      flushPending();
+      return;
+    }
     timer = setTimeout(flushPending, 800);
   });
 
@@ -103,6 +151,7 @@ export function startRunJournal(): () => void {
       timer = undefined;
     }
     pendingMission = null;
+    flushPendingFn = null;
     unsubAgent();
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', onPageHide);

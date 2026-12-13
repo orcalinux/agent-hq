@@ -274,6 +274,50 @@ export type MissionStatus =
   | 'failed'
   | 'cancelled';
 
+export interface NetworkOutageState {
+  provider: string;
+  lastError: string;
+  since: number;
+  lastCheckedAt?: number;
+  nextCheckAt?: number;
+  checks: number;
+}
+
+export interface RunLimitPauseState {
+  reason: string;
+  pausedAt: number;
+}
+
+export type ContinuityPauseReason = 'network' | 'quota' | 'run_limit' | 'interrupted';
+
+export interface ContinuityTaskSummary {
+  id: string;
+  title: string;
+  agentId: string;
+  agentName: string;
+  stage: SOPStage;
+  summary?: string;
+  files?: string[];
+  dependsOn?: string[];
+  error?: string;
+}
+
+export interface MissionContinuitySnapshot {
+  version: 1;
+  reason: ContinuityPauseReason;
+  detail: string;
+  pausedAt: number;
+  stage: SOPStage;
+  totalTasks: number;
+  completedTasks: ContinuityTaskSummary[];
+  pendingTasks: ContinuityTaskSummary[];
+  blockedTasks: ContinuityTaskSummary[];
+  touchedFiles: Array<{ path: string; status: ProposedFileChange['status'] }>;
+  verification?: { command: string; exitCode: number | null; passed: boolean };
+  usage?: { costUSD: number; tokens: number };
+  nextAction: string;
+}
+
 export interface MissionState {
   id: string;
   /** Set when the app stopped while this run was going; cleared when it resumes. */
@@ -284,11 +328,16 @@ export interface MissionState {
   prompt: string;
   /** Files the user attached to the request; every task receives their current contents. */
   contextFiles?: string[];
+  /** Images the user attached to the request; tasks and QA receive them alongside text. */
+  contextImages?: ChatImageAttachment[];
   currentStage: SOPStage;
   stageIndex: number;
   status: MissionStatus;
   error?: string;
   providerLimit?: { provider: string; resetAt: number; resetKnown: boolean };
+  networkOutage?: NetworkOutageState;
+  runLimitPause?: RunLimitPauseState;
+  continuity?: MissionContinuitySnapshot;
   proposedChanges?: ProposedFileChange[];
   verification?: VerificationResult;
   passingCandidate?: {
@@ -385,6 +434,19 @@ export interface ChatUsage {
   cacheWrite1hTokens?: number;
 }
 
+export type ChatImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+
+export interface ChatImageAttachment {
+  id: string;
+  name: string;
+  mimeType: ChatImageMime;
+  /** Base64 bytes without data URL prefix (empty string when omitted from localStorage snapshots). */
+  data: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+}
+
 export interface ManagerChatMessage {
   id: string;
   sender: 'user' | 'manager' | 'system';
@@ -393,10 +455,12 @@ export interface ManagerChatMessage {
   mode?: OrchestratorMode;
   model?: string;
   streaming?: boolean;
+  pendingRetry?: boolean;
   error?: string;
   usage?: ChatUsage;
   latencyMs?: number;
   attachedFiles?: string[];
+  attachedImages?: ChatImageAttachment[];
   plan?: OrchestratorPlan;
   planError?: string;
   sideQuestion?: boolean;

@@ -33,20 +33,38 @@ export function normalizeRetryPolicy(input: unknown): RetryPolicy {
   return { maxRetries, baseDelayMs, maxDelayMs };
 }
 
+const NETWORK_OUTAGE_PATTERNS = [
+  /^Could not reach /i,
+  /Cannot reach the Agent HQ server/i,
+  /\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|ERR_CONNECTION_RESET|ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET)\b/i,
+  /\b(fetch failed|failed to fetch|load failed|networkerror|network error|network connection|socket hang up|getaddrinfo|could not resolve host|temporary failure in name resolution|no such host|dial tcp|offline|internet disconnected|connection reset|connection refused|unable to connect|tls handshake timeout)\b/i,
+  /\b(timed out|timeout|deadline exceeded)\b/i,
+];
+
 const TRANSIENT_PATTERNS = [
   /^HTTP (500|502|503|504)\b/,
-  /^Could not reach /,
-  /ECONNRESET|ETIMEDOUT|EPIPE|socket hang up/i,
-  /network (error|connection)/i,
-  /timed out|timeout/i,
   /temporarily unavailable/i,
   /\bterminated\b/i,
 ];
 
+/** True when a failure indicates lost internet/DNS/socket reachability rather than a server 5xx or client error. */
+export function isNetworkOutageError(message: string): boolean {
+  if (!message || isQuotaError(message)) return false;
+  return NETWORK_OUTAGE_PATTERNS.some((pattern) => pattern.test(message));
+}
+
 /** True for failures that usually go away on their own: server errors and dropped connections. */
 export function isTransientError(message: string): boolean {
   if (isQuotaError(message)) return false;
-  return TRANSIENT_PATTERNS.some((pattern) => pattern.test(message));
+  return isNetworkOutageError(message) || TRANSIENT_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+export const NETWORK_PROBE_SCHEDULE_MS = [4_000, 6_000, 10_000, 15_000, 20_000, 30_000] as const;
+
+/** Adaptive connectivity polling interval (starts at 4s, backs off cleanly to 30s). `attempt` starts at 1. */
+export function networkProbeDelayMs(attempt: number): number {
+  const index = Math.min(Math.max(0, Math.floor(attempt) - 1), NETWORK_PROBE_SCHEDULE_MS.length - 1);
+  return NETWORK_PROBE_SCHEDULE_MS[index];
 }
 
 /** Exponential backoff with up to 25% jitter. `attempt` starts at 1 for the first retry. */

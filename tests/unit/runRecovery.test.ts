@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DESKTOP_INTERRUPTED, INTERRUPTED_MESSAGE, reconcileInterrupted, shouldAutoResume } from '@/engine/runRecovery';
+import {
+  buildContinuitySnapshot,
+  DESKTOP_INTERRUPTED,
+  formatContinuityBrief,
+  INTERRUPTED_MESSAGE,
+  reconcileInterrupted,
+  resetInFlightTasks,
+  shouldAutoResume,
+  STOPPED_BEFORE_COMPLETION,
+} from '@/engine/runRecovery';
 import { useAgentStore } from '@/store/useAgentStore';
 import type { MissionState } from '@/types';
 
@@ -48,5 +57,35 @@ describe('interrupted runs', () => {
     expect(shouldAutoResume(saved, 'full', true)).toBe(false);
     expect(shouldAutoResume({ ...saved, interrupted: undefined }, 'full', false)).toBe(false);
     expect(shouldAutoResume(null, 'full', false)).toBe(false);
+  });
+
+  it('builds a continuity snapshot and formatted brief preserving finished outputs and files', () => {
+    const mission = {
+      ...running(),
+      proposedChanges: [
+        { id: 'c1', path: 'src/done.ts', content: 'export const x = 1;', taskId: 'done', agentId: 'agent-frontend', status: 'pending' },
+      ],
+      verification: { command: 'npm test', exitCode: 0, output: 'ok', durationMs: 120, ranAt: 5 },
+    } as MissionState;
+    const saved = reconcileInterrupted(mission);
+    expect(saved.continuity).toMatchObject({
+      reason: 'interrupted',
+      totalTasks: 4,
+    });
+    expect(saved.continuity?.completedTasks.map((t) => t.id)).toEqual(['done']);
+    expect(saved.continuity?.pendingTasks.map((t) => t.id)).toEqual(['mid', 'rev', 'todo']);
+
+    const netSnap = buildContinuitySnapshot(
+      { ...mission, tasks: resetInFlightTasks([...mission.tasks, { ...task('aborted', 'pending'), error: STOPPED_BEFORE_COMPLETION } as never]) },
+      { reason: 'network', detail: 'ENOTFOUND api.anthropic.com', agents: { 'agent-frontend': { name: 'Pulse' } }, usage: { costUSD: 0.12, tokens: 1200 } },
+    );
+    expect(netSnap.touchedFiles).toEqual([{ path: 'src/done.ts', status: 'pending' }]);
+    expect(netSnap.pendingTasks.find((t) => t.id === 'aborted')?.error).toBeUndefined();
+
+    const brief = formatContinuityBrief(mission, netSnap);
+    expect(brief).toContain('## Active Run Recovery Context');
+    expect(brief).toContain('Network outage');
+    expect(brief).toContain('src/done.ts (pending)');
+    expect(brief).toContain('Auto-resumes when internet connectivity returns');
   });
 });

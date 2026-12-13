@@ -229,7 +229,17 @@ export interface StartServerRunRequest {
   timeoutMs?: number;
 }
 
+export interface NetworkProbeResult {
+  ok: boolean;
+  online: boolean;
+  checked: string[];
+  latencyMs: number;
+  error?: string;
+}
+
 export const api = {
+  probeNetwork: (providerId?: string, signal?: AbortSignal) =>
+    call<NetworkProbeResult>('POST', '/api/network/probe', providerId ? { providerId } : {}, signal),
   connections: () => call<ConnectionsResponse>('GET', '/api/connections'),
   detect: () => call<DetectResponse>('GET', '/api/connections/detect'),
   agentUpdates: () => call<import('@/types/agentUpdates').AgentCliUpdates>('GET', '/api/agents/updates'),
@@ -377,10 +387,16 @@ export interface ExecuteResult {
 
 // ------------------------------------------------------------------ chat streaming
 
+export interface ChatImagePayload {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  data: string;
+  name?: string;
+}
+
 export interface ChatStreamRequest {
   model: string;
   system?: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }>;
   maxTokens?: number;
   signal?: AbortSignal;
   onDelta?: (text: string) => void;

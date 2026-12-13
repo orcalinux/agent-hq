@@ -14,7 +14,7 @@ import {
 } from './config';
 import { ALLOWED_COMMANDS, executionTimeoutMs, isLoopbackRequest, parseAllowedCommand, resolveInside } from './security';
 import { executableEnv, projectCommand, resolveSpawnTarget } from './execution';
-import { endpointFromHost, providerFetch, validateEndpoint } from './network';
+import { endpointFromHost, probeProviderConnectivity, providerFetch, validateEndpoint } from './network';
 import { TerminalError, closeTerminal, createTerminal, listTerminals, resizeTerminal, streamTerminal, writeTerminal } from './pty';
 import {
   chat,
@@ -79,7 +79,12 @@ import {
   systemFontsInstallTargetLabel,
 } from './fonts';
 
-const MAX_BODY = 8 * 1024 * 1024;
+const MAX_BODY = 16 * 1024 * 1024;
+const ALLOWED_CHAT_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const MAX_IMAGES_PER_MESSAGE = 6;
+const MAX_IMAGES_PER_CHAT = 12;
+const MAX_IMAGE_BASE64_CHARS = 7 * 1024 * 1024;
+const BASE64_RE = /^[A-Za-z0-9+/=\r\n]+$/;
 
 const PROJECT_MARKERS = ['.git', 'package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', 'requirements.txt', 'composer.json', 'Gemfile', 'CMakeLists.txt', 'Makefile'];
 
@@ -235,6 +240,22 @@ type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<
 const routes: Record<string, Handler> = {
   'GET /api/health': async (_req, res) => {
     send(res, 200, { ok: true, workspace: getWorkspaceRoot(), time: Date.now() });
+  },
+
+  'POST /api/network/probe': async (req, res) => {
+    const body = await readJson(req);
+    let providerId: ProviderId | undefined;
+    if (body.providerId !== undefined && body.providerId !== null && body.providerId !== '') {
+      if (!isProviderId(body.providerId)) throw new HttpError(400, 'Unknown providerId.');
+      providerId = body.providerId;
+    }
+    const result = await probeProviderConnectivity({
+      providerId,
+      connections: loadConfig().connections,
+      magpieUrl: magpieEndpoint(),
+      ollamaUrl: endpointFromHost(process.env.OLLAMA_HOST, 'http://127.0.0.1:11434'),
+    });
+    send(res, 200, { ok: true, ...result });
   },
 
   'GET /api/openapi.json': async (_req, res) => {
@@ -712,10 +733,46 @@ const routes: Record<string, Handler> = {
     const ref = String(body.model || '');
     const messages = Array.isArray(body.messages) ? (body.messages as ChatMessage[]) : [];
     if (!messages.length) throw new HttpError(400, 'No messages.');
+    let totalImages = 0;
+    const sanitizedMessages: ChatMessage[] = [];
     for (const m of messages) {
       if (!m || typeof m !== 'object' || Array.isArray(m) || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') {
         throw new HttpError(400, 'Invalid message.');
       }
+      let cleanImages: ChatMessage['images'];
+      if (m.images !== undefined) {
+        if (!Array.isArray(m.images) || m.images.length > MAX_IMAGES_PER_MESSAGE) {
+          throw new HttpError(400, 'Invalid image attachment.');
+        }
+        totalImages += m.images.length;
+        if (totalImages > MAX_IMAGES_PER_CHAT) {
+          throw new HttpError(400, 'Invalid image attachment.');
+        }
+        cleanImages = m.images.map((img) => {
+          if (!img || typeof img !== 'object' || Array.isArray(img)) throw new HttpError(400, 'Invalid image attachment.');
+          const mimeType = typeof img.mimeType === 'string' ? img.mimeType : '';
+          const rawData = typeof img.data === 'string' ? img.data.replace(/\s+/g, '') : '';
+          if (
+            !ALLOWED_CHAT_IMAGE_MIMES.has(mimeType)
+            || !rawData
+            || rawData.length > MAX_IMAGE_BASE64_CHARS
+            || !BASE64_RE.test(rawData)
+          ) {
+            throw new HttpError(400, 'Invalid image attachment.');
+          }
+          const cleanName = typeof img.name === 'string' ? img.name.slice(0, 120) : undefined;
+          return {
+            mimeType: mimeType as NonNullable<ChatMessage['images']>[number]['mimeType'],
+            data: rawData,
+            ...(cleanName ? { name: cleanName } : {}),
+          };
+        });
+      }
+      sanitizedMessages.push({
+        role: m.role,
+        content: m.content,
+        ...(cleanImages?.length ? { images: cleanImages } : {}),
+      });
     }
     const { conn, model } = resolveModelRef(ref);
     const cwd = getWorkspaceRoot();
@@ -736,7 +793,7 @@ const routes: Record<string, Handler> = {
         connection: conn,
         model,
         system: typeof body.system === 'string' ? body.system : undefined,
-        messages,
+        messages: sanitizedMessages,
         maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
         cwd,
         signal: controller.signal,

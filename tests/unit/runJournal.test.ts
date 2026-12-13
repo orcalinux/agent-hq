@@ -68,6 +68,62 @@ describe('restoring from the journal', () => {
     };
     expect(restorableFromJournal(paused)).toEqual(paused);
     expect(restorableFromJournal({ ...paused, providerLimit: undefined })).toBeNull();
+    const networkPaused = {
+      ...base,
+      status: 'paused',
+      networkOutage: { provider: 'openai', lastError: 'Failed to fetch', since: Date.now(), checks: 1 },
+      tasks: [{ id: 't1', status: 'pending', progress: 0 }, base.tasks[1]],
+    };
+    expect(restorableFromJournal(networkPaused)).toEqual(networkPaused);
+
+    const limitPaused = {
+      ...base,
+      status: 'paused',
+      runLimitPause: { reason: '2,200 of the 2,000 token limit', pausedAt: Date.now() },
+      tasks: [{ id: 't1', status: 'pending', progress: 0 }, base.tasks[1]],
+    };
+    expect(restorableFromJournal(limitPaused)).toEqual(limitPaused);
+  });
+
+  it('flushes immediately when a live mission transitions to paused without waiting for debounce', async () => {
+    const prevMission = useAgentStore.getState().activeMission;
+    const prevRoot = useWorkspaceStore.getState().root;
+    const saveSpy = vi.spyOn(runJournalApi, 'save').mockResolvedValue({ ok: true });
+    vi.useFakeTimers();
+    let stop: (() => void) | null = null;
+    try {
+      useWorkspaceStore.setState({ root: '/work/journal-pause-flush' });
+      useAgentStore.setState({ activeMission: null });
+      stop = startRunJournal();
+
+      const liveMission = {
+        id: 'run-net',
+        title: 'Network pause test',
+        source: 'live',
+        status: 'running',
+        tasks: [{ id: 't1', status: 'in_progress', progress: 10 }],
+      } as never;
+      useAgentStore.setState({ activeMission: liveMission });
+      expect(saveSpy).not.toHaveBeenCalled();
+
+      useAgentStore.setState({
+        activeMission: {
+          ...liveMission,
+          status: 'paused',
+          networkOutage: { provider: 'anthropic', lastError: 'ENOTFOUND', since: Date.now(), checks: 0 },
+          tasks: [{ id: 't1', status: 'pending', progress: 0 }],
+        } as never,
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      stop?.();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      useAgentStore.setState({ activeMission: prevMission });
+      useWorkspaceStore.setState({ root: prevRoot });
+    }
   });
 });
 

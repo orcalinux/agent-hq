@@ -1,14 +1,16 @@
-import { api, streamChat } from '@/api/client';
+import { api, streamChat, type ChatImagePayload } from '@/api/client';
 import { canonicalizeAgentModels, resolveAgentModel, useAgentStore } from '@/store/useAgentStore';
 import { listAvailableModels, pricingFor, useConnectionsStore } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import {
   calculateTokenCostUSD,
   type AgentProfile,
+  type ChatImageAttachment,
   type ChatUsage,
   type KanbanTaskCard,
   type ManagerChatMessage,
   type MissionState,
+  type NetworkOutageState,
   type OrchestratorPlan,
   type ProposedAgent,
   type ProposedFileChange,
@@ -38,9 +40,24 @@ import { juniorsOf, pickModel, suggestMentor } from './team';
 import { COMPLEXITIES, COMPLEXITY_HINT, assignAgentModels, assignPlanModels, fallbackForTier, hireModel, isGroupRef, rankModels, routingFor, taskComplexity, type RoutingPolicy } from './modelRouting';
 import { BALANCES, activeMagpieGroups, isLowQuota, useMagpieStore } from '@/store/useMagpieStore';
 import { useModelWatchStore } from '@/store/useModelWatchStore';
-import { DESKTOP_INTERRUPTED, shouldAutoResume } from './runRecovery';
+import {
+  buildContinuitySnapshot,
+  DESKTOP_INTERRUPTED,
+  formatContinuityBrief,
+  resetInFlightTasks,
+  shouldAutoResume,
+  STOPPED_BEFORE_COMPLETION,
+} from './runRecovery';
+import { flushRunJournalNow } from './runJournal';
 import { interpretChatCommand, expandTaskMentions, parseChatCommand } from './chatCommands';
-import { abortableSleep, isTransientError, normalizeMaxRetries, retryDelayMs } from './retry';
+import {
+  abortableSleep,
+  isNetworkOutageError,
+  isTransientError,
+  networkProbeDelayMs,
+  normalizeMaxRetries,
+  retryDelayMs,
+} from './retry';
 import type { ViewMode } from '@/types';
 import { checkLimits, describeLimit, WARN_RATIO, type LimitKind, type LimitReading } from './runLimits';
 import { checkBudgetPolicy, computeMonthlyUsage, DEFAULT_BUDGET_POLICY, describeBudget, monthKeyOf } from './budgets';
@@ -82,6 +99,7 @@ interface RunGuard {
   warnedBudgets: Set<string>;
   stopReason: string | null;
   providerLimit?: MissionState['providerLimit'];
+  networkOutage?: NetworkOutageState;
   timers: Array<ReturnType<typeof setTimeout>>;
 }
 
@@ -176,7 +194,7 @@ function enforceLimits(guard: RunGuard, agentId?: string, opts?: { skipCalls?: b
 function stopForLimit(guard: RunGuard, reason: string) {
   if (guard.stopReason) return;
   guard.stopReason = reason;
-  agentsState().logActivity({ kind: 'run', level: 'error', runId: currentMission()?.id, text: `Run stopped: ${reason}. Raise the limit in Settings → Run limits, then Resume.` });
+  agentsState().logActivity({ kind: 'run', level: 'warn', runId: currentMission()?.id, text: `Run paused by limit: ${reason}. Finished work and recovery checkpoint are saved. Raise the limit in Settings → Run limits, then Resume.` });
   runController?.abort();
 }
 
@@ -195,9 +213,14 @@ interface CallResult {
   model: string;
 }
 
+function toChatImages(attachments?: ChatImageAttachment[]): ChatImagePayload[] | undefined {
+  const valid = (attachments ?? []).filter((img) => Boolean(img.data));
+  return valid.length ? valid.map((img) => ({ mimeType: img.mimeType, data: img.data, name: img.name })) : undefined;
+}
+
 async function callAgent(
   agent: AgentProfile,
-  args: { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string }>; signal: AbortSignal; onDelta?: (full: string) => void; note: string; countInRun?: boolean; modelOverride?: string; toolNotice?: string }
+  args: { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }>; signal: AbortSignal; onDelta?: (full: string) => void; note: string; countInRun?: boolean; modelOverride?: string; toolNotice?: string }
 ): Promise<CallResult> {
   const { roleDefaults } = agentsState();
   let model = args.modelOverride || resolveAgentModel(agent, roleDefaults);
@@ -231,6 +254,20 @@ async function callAgent(
       throw Object.assign(new Error(message), { name: 'AbortError' });
     }
     throw new Error(message);
+  };
+  const pauseForNetwork = (provider: string, lastError: string): never => {
+    const message = `Connection lost while reaching ${provider}: ${lastError}`;
+    if (guard) {
+      guard.networkOutage ??= {
+        provider,
+        lastError: truncate(lastError, 240),
+        since: Date.now(),
+        checks: 0,
+      };
+      runController?.abort();
+      throw Object.assign(new Error(message), { name: 'AbortError' });
+    }
+    throw Object.assign(new Error(lastError), { networkOutage: true, provider });
   };
   if (guard) {
     enforceLimits(guard, agent.id);
@@ -274,8 +311,18 @@ async function callAgent(
       const message = (err as Error).message ?? '';
       if (isAbort(err)) throw err;
       if (!isQuotaError(message)) {
+        const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const networkFailure = isNetworkOutageError(message) || offlineNow;
+        if (offlineNow && guard) {
+          pauseForNetwork(providerOfRef(model) ?? model, message || 'Browser reported offline state.');
+        }
         const maxRetries = normalizeMaxRetries(agentsState().maxTransientRetries);
-        if (!isTransientError(message) || transientRetries >= maxRetries) throw err;
+        if (!isTransientError(message) || transientRetries >= maxRetries) {
+          if (networkFailure) {
+            pauseForNetwork(providerOfRef(model) ?? model, message);
+          }
+          throw err;
+        }
         transientRetries += 1;
         const delay = retryDelayMs(transientRetries);
         agentsState().logActivity({
@@ -350,6 +397,17 @@ function projectContext(): string {
   const files = ws.tree.filter((e) => e.type === 'file').map((e) => e.path);
   const shown = files.slice(0, 250);
   return `Workspace: ${ws.name} (${ws.root})\nFiles (${files.length}${files.length > shown.length ? `, first ${shown.length} shown` : ''}):\n${shown.join('\n')}`;
+}
+
+function activeContinuityContext(mission: MissionState | null | undefined, forWorker = false): string {
+  if (!mission || mission.source !== 'live') return '';
+  if (forWorker) {
+    if (!mission.continuity) return '';
+    return `\n\n${formatContinuityBrief(mission, mission.continuity, 1_800)}`;
+  }
+  const hasPausedState = Boolean(mission.continuity || mission.status === 'paused' || mission.interrupted);
+  if (!hasPausedState) return '';
+  return `\n\n${formatContinuityBrief(mission, mission.continuity, 2_000)}`;
 }
 
 async function attachmentContext(paths: string[] | undefined): Promise<string> {
@@ -512,6 +570,7 @@ ${teamRule}`;
 // ------------------------------------------------------------------ chat
 
 export function stopChat() {
+  cancelPendingChatRetry();
   chatController?.abort();
 }
 
@@ -534,18 +593,20 @@ async function runSideChat(args: {
   prompt: string;
   userText: string;
   attachments: string[];
+  images?: ChatImageAttachment[];
   sideQuestion: boolean;
   speakerId?: string;
   speakerName?: string;
 }) {
   const store = agentsState();
-  const { agent, prompt, userText, attachments, sideQuestion } = args;
+  const { agent, prompt, userText, attachments, images, sideQuestion } = args;
   store.appendChatMessage({
     sender: 'user',
     text: userText,
     mode: 'ask',
     sideQuestion,
     attachedFiles: attachments.length ? attachments : undefined,
+    attachedImages: images?.length ? images : undefined,
   });
   const model = resolveAgentModel(agent, store.roleDefaults);
   const replyId = store.appendChatMessage({
@@ -571,7 +632,8 @@ async function runSideChat(args: {
   const roleLabel = agent.id === 'agent-manager'
     ? ASK_INSTRUCTIONS
     : `Mode: ASK (specialist consultation as ${agent.name}, ${agent.title}). Answer directly from your expertise and inspect project files with project-call if needed. Do not claim to have edited files.`;
-  const system = `${agent.systemPrompt}${specialtyNote}${focusNote}${lessons}${progress}\n\n${roleLabel}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${projectContext()}`;
+  const continuity = activeContinuityContext(currentMission(), false);
+  const system = `${agent.systemPrompt}${specialtyNote}${focusNote}${lessons}${progress}${continuity}\n\n${roleLabel}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${projectContext()}`;
   const update = throttle((full) => {
     const t = stripThinking(full).trimStart();
     if (!t.startsWith('```project-call') && !'```project-call'.startsWith(t)) {
@@ -580,7 +642,10 @@ async function runSideChat(args: {
   }, 120);
 
   try {
-    const sideMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [{ role: 'user', content }];
+    const sideImages = toChatImages(images);
+    const sideMessages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }> = [
+      { role: 'user', content, ...(sideImages ? { images: sideImages } : {}) },
+    ];
     const note = sideQuestion ? 'Side question (/btw)' : `Consult @${agent.name}`;
     let result = await callAgent(agent, {
       system,
@@ -631,11 +696,15 @@ async function runSideChat(args: {
 export async function sendToOrchestrator(
   text: string,
   attachments: string[] = [],
-  options?: { skipCommands?: boolean; suppressUserEcho?: boolean },
+  options?: { skipCommands?: boolean; suppressUserEcho?: boolean; images?: ChatImageAttachment[]; reuseReplyId?: string },
 ) {
   const store = agentsState();
+  if (!options?.reuseReplyId) {
+    cancelPendingChatRetry({ silent: true });
+  }
   const mode = store.orchestratorMode;
   const sovereign = store.agents['agent-manager'];
+  const images = options?.images ?? [];
   if (!sovereign) return;
   const command = options?.skipCommands ? null : parseChatCommand(text, store.customCommands);
   if (command) {
@@ -655,7 +724,13 @@ export async function sendToOrchestrator(
     });
     const handledBySideChat = result.actions.some((a) => a.type === 'btw' || a.type === 'consult');
     if (command.name !== 'clear' && command.name !== 'new' && !handledBySideChat) {
-      store.appendChatMessage({ sender: 'user', text, mode, attachedFiles: attachments.length ? attachments : undefined });
+      store.appendChatMessage({
+        sender: 'user',
+        text,
+        mode,
+        attachedFiles: attachments.length ? attachments : undefined,
+        attachedImages: images.length ? images : undefined,
+      });
     }
     for (const action of result.actions) {
       if (action.type === 'mode') store.setOrchestratorMode(action.mode);
@@ -718,9 +793,9 @@ export async function sendToOrchestrator(
         }
         if (store.orchestratorMode === 'ask') store.setOrchestratorMode('plan');
         const nextPrompt = buildContinuePrompt(goal, action.prompt);
-        return sendToOrchestrator(nextPrompt, attachments, { skipCommands: true, suppressUserEcho: true });
+        return sendToOrchestrator(nextPrompt, attachments, { skipCommands: true, suppressUserEcho: true, images });
       } else if (action.type === 'btw') {
-        await runSideChat({ agent: sovereign, prompt: action.prompt, userText: text, attachments, sideQuestion: true });
+        await runSideChat({ agent: sovereign, prompt: action.prompt, userText: text, attachments, images, sideQuestion: true });
         return;
       } else if (action.type === 'consult') {
         const specialist = store.agents[action.agentId];
@@ -730,6 +805,7 @@ export async function sendToOrchestrator(
             prompt: action.prompt,
             userText: text,
             attachments,
+            images,
             sideQuestion: false,
             speakerId: specialist.id,
             speakerName: specialist.name,
@@ -740,7 +816,7 @@ export async function sendToOrchestrator(
     }
     const message = result.error ?? result.reply;
     if (message) agentsState().appendChatMessage({ sender: 'system', text: message });
-    if (result.prompt) return sendToOrchestrator(result.prompt, attachments, { skipCommands: true, suppressUserEcho: true });
+    if (result.prompt) return sendToOrchestrator(result.prompt, attachments, { skipCommands: true, suppressUserEcho: true, images });
     return;
   }
   const remember = options?.skipCommands ? null : parseRemember(text, store.agents);
@@ -761,24 +837,57 @@ export async function sendToOrchestrator(
     return;
   }
 
-  const sourceMessages = options?.suppressUserEcho && store.managerChatMessages.at(-1)?.sender === 'user'
-    ? store.managerChatMessages.slice(0, -1)
-    : store.managerChatMessages;
-  const history = sourceMessages
-    .filter((m) => (m.sender === 'user' || m.sender === 'manager') && !m.error && !m.streaming && m.text && !m.sideQuestion)
-    .slice(-16)
-    .map((m) => ({
+  const sourceMessages = options?.reuseReplyId
+    ? (() => {
+        const idx = store.managerChatMessages.findIndex((m) => m.id === options.reuseReplyId);
+        if (idx < 0) return store.managerChatMessages;
+        const before = store.managerChatMessages.slice(0, idx);
+        const after = store.managerChatMessages.slice(idx + 1);
+        const trimmedBefore = options.suppressUserEcho && before.at(-1)?.sender === 'user' ? before.slice(0, -1) : before;
+        return [...trimmedBefore, ...after];
+      })()
+    : options?.suppressUserEcho && store.managerChatMessages.at(-1)?.sender === 'user'
+      ? store.managerChatMessages.slice(0, -1)
+      : store.managerChatMessages;
+  const recentRaw = sourceMessages
+    .filter((m) => (m.sender === 'user' || m.sender === 'manager') && !m.error && !m.streaming && !m.pendingRetry && m.text && !m.sideQuestion)
+    .slice(-16);
+  const recentImageMsgIds = new Set(
+    recentRaw
+      .filter((m) => m.sender === 'user' && m.attachedImages?.some((img) => Boolean(img.data)))
+      .slice(-2)
+      .map((m) => m.id),
+  );
+  const history = recentRaw.map((m) => {
+    const msgImages = m.sender === 'user' && recentImageMsgIds.has(m.id) ? toChatImages(m.attachedImages) : undefined;
+    return {
       role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
       content: m.plan
         ? `[Proposed plan] ${m.plan.summary}`
         : m.sender === 'manager' && m.speakerName && m.speakerId && m.speakerId !== 'agent-manager'
           ? `[${m.speakerName}]: ${m.text}`
           : m.text,
-    }));
+      ...(msgImages ? { images: msgImages } : {}),
+    };
+  });
 
-  if (!options?.suppressUserEcho) store.appendChatMessage({ sender: 'user', text, mode, attachedFiles: attachments.length ? attachments : undefined });
+  if (!options?.suppressUserEcho) {
+    store.appendChatMessage({
+      sender: 'user',
+      text,
+      mode,
+      attachedFiles: attachments.length ? attachments : undefined,
+      attachedImages: images.length ? images : undefined,
+    });
+  }
   const model = resolveAgentModel(sovereign, store.roleDefaults);
-  const replyId = store.appendChatMessage({ sender: 'manager', text: '', mode, model, streaming: true });
+  let replyId: string;
+  if (options?.reuseReplyId && store.managerChatMessages.some((m) => m.id === options.reuseReplyId)) {
+    replyId = options.reuseReplyId;
+    store.updateChatMessage(replyId, { text: '', mode, model, streaming: true, pendingRetry: false, error: undefined });
+  } else {
+    replyId = store.appendChatMessage({ sender: 'manager', text: '', mode, model, streaming: true });
+  }
 
   chatController?.abort();
   const controller = new AbortController();
@@ -787,7 +896,8 @@ export async function sendToOrchestrator(
   if (mode !== 'ask' && useMagpieStore.getState().enabled) await useMagpieStore.getState().loadQuotas(true);
   const content = `${expandTaskMentions(text, mentionableTasks())}${await attachmentContext(attachments)}`;
   const [lessons, progress] = await Promise.all([memoryBrief(sovereign.id, text), progressBrief()]);
-  const system = `${sovereign.systemPrompt}${lessons}${progress}\n\n${mode === 'ask' ? ASK_INSTRUCTIONS : planInstructions(store.teamStrategy, store.complexityRouting)}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${mode === 'ask' ? '' : modelCatalog() + '\n\n'}${projectContext()}`;
+  const continuity = activeContinuityContext(currentMission(), false);
+  const system = `${sovereign.systemPrompt}${lessons}${progress}${continuity}\n\n${mode === 'ask' ? ASK_INSTRUCTIONS : planInstructions(store.teamStrategy, store.complexityRouting)}\n\nTeam roster (id | name | title):\n${rosterDescription()}\n\n${mode === 'ask' ? '' : modelCatalog() + '\n\n'}${projectContext()}`;
   const update = throttle((full) => {
     const t = stripThinking(full).trimStart();
     if (!t.startsWith('```project-call') && !'```project-call'.startsWith(t)) {
@@ -796,7 +906,11 @@ export async function sendToOrchestrator(
   }, 120);
 
   try {
-    const planMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [...history, { role: 'user', content }];
+    const currentImages = toChatImages(images);
+    const planMessages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }> = [
+      ...history,
+      { role: 'user', content, ...(currentImages ? { images: currentImages } : {}) },
+    ];
     const toolNotice = mode === 'ask' ? undefined : PROJECT_TOOL_INSTRUCTIONS;
     let result = await callAgent(sovereign, {
       system,
@@ -856,9 +970,40 @@ export async function sendToOrchestrator(
     }
   } catch (err) {
     update.flush();
+    const message = (err as Error)?.message ?? '';
+    const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const isOutage = !isAbort(err)
+      && (Boolean((err as { networkOutage?: boolean })?.networkOutage) || isNetworkOutageError(message) || offlineNow);
+    if (isOutage && agentsState().autoResumeOnReconnect !== false) {
+      const provider = (err as { provider?: string })?.provider || providerOfRef(model) || model || 'provider';
+      agentsState().setPendingChatRetry({
+        text,
+        attachments,
+        images,
+        replyId,
+        provider,
+        since: Date.now(),
+        lastError: message || 'Network connection lost.',
+      });
+      agentsState().updateChatMessage(replyId, (m) => ({
+        streaming: false,
+        pendingRetry: true,
+        error: undefined,
+        text: m.text,
+      }));
+      agentsState().logActivity({
+        kind: 'info',
+        level: 'warn',
+        text: `Sovereign lost connection to ${provider} — saved request and watching for internet to auto-retry.`,
+        model,
+      });
+      scheduleNetworkAutoResume('chat', provider);
+      return;
+    }
     agentsState().updateChatMessage(replyId, (m) => ({
       streaming: false,
-      error: isAbort(err) ? 'Stopped.' : (err as Error).message,
+      pendingRetry: false,
+      error: isAbort(err) ? 'Stopped.' : message,
       text: m.text,
     }));
   } finally {
@@ -938,7 +1083,7 @@ function materializeNewAgents(plan: OrchestratorPlan): OrchestratorPlan {
   return { ...plan, newAgents: [], tasks: plan.tasks.map((t) => (idFor.has(t.agentId) ? { ...t, agentId: idFor.get(t.agentId)! } : t)) };
 }
 
-function buildMission(plan: OrchestratorPlan, request: string, contextFiles?: string[]): MissionState {
+function buildMission(plan: OrchestratorPlan, request: string, contextFiles?: string[], contextImages?: ChatImageAttachment[]): MissionState {
   const now = Date.now();
   const id = `run-${now.toString(36)}`;
   const agents = agentsState().agents;
@@ -987,6 +1132,7 @@ function buildMission(plan: OrchestratorPlan, request: string, contextFiles?: st
     title: plan.summary ? truncate(plan.summary.split(/(?<=\.)\s/)[0], 120) : truncate(request, 120),
     prompt: request,
     contextFiles: contextFiles?.length ? contextFiles : undefined,
+    contextImages: contextImages?.length ? contextImages : undefined,
     currentStage: 'briefing',
     stageIndex: 0,
     status: 'running',
@@ -1028,7 +1174,7 @@ export async function approveAndRun(messageId: string) {
   const request = requestMessage?.text ?? msg.plan.summary;
   recordDecisions(msg.plan);
   const plan = materializeNewAgents(msg.plan);
-  const mission = buildMission(plan, request, requestMessage?.attachedFiles);
+  const mission = buildMission(plan, request, requestMessage?.attachedFiles, requestMessage?.attachedImages);
   store.updateChatMessage(messageId, { plan: { ...plan, status: 'executed', runId: mission.id } });
   store.setOrchestratorMode('build');
   store.startLiveMission(mission);
@@ -1115,15 +1261,19 @@ When you change an existing file, start from its current contents (provided belo
 
   const hasPriorChange = (currentMission()?.proposedChanges ?? []).some((c) => c.taskId === task.id && (c.status === 'pending' || c.status === 'applied'));
   const fileContext = await taskFileContext(task, mission);
+  const continuityContext = activeContinuityContext(currentMission(), true);
   const user = `Overall request:\n${mission.prompt}\n\nYour task: ${task.title}\n${task.description}${
     task.qaFeedback ? `\n\nQA feedback to address (this task was rejected):\n${task.qaFeedback}${hasPriorChange ? '\n\nIf you inspect the current files and confirm your previous changes already satisfy every point above with zero code edits needed, start your reply with ALREADY_SATISFIED: followed by a brief proof instead of emitting redundant or empty file blocks.' : ''}` : ''
-  }${depOutputs ? `\n\nResults from tasks you depend on:\n${depOutputs}` : ''}${fileContext}\n\n${projectContext()}`;
+  }${depOutputs ? `\n\nResults from tasks you depend on:\n${depOutputs}` : ''}${continuityContext}${fileContext}\n\n${projectContext()}`;
 
   const update = throttle((full) => agentsState().updateTask(task.id, { output: full, progress: Math.min(90, 10 + Math.floor(full.length / 80)) }), 250);
   try {
     const tools = await desktopTools(mission.id);
     const toolNotice = PROJECT_TOOL_INSTRUCTIONS + (tools.length ? computerInstructions(tools, task.computerLog) : '');
-    const messages: Array<{ role: 'user' | 'assistant'; content: string }> = [{ role: 'user', content: user }];
+    const taskImages = toChatImages(mission.contextImages);
+    const messages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }> = [
+      { role: 'user', content: user, ...(taskImages ? { images: taskImages } : {}) },
+    ];
     const ask = (note: string) => callAgent(agent, { system, messages, signal, onDelta: update, note, countInRun: true, modelOverride: task.model, toolNotice });
     let result = await ask(`Task: ${task.title}`);
     let tokens = usageTokens(result.usage);
@@ -1351,10 +1501,11 @@ When you change an existing file, start from its current contents (provided belo
     update.flush();
     const durationMs = Date.now() - started;
     const aborted = isAbort(err);
+    const pausing = Boolean(runGuard?.providerLimit || runGuard?.networkOutage || runGuard?.stopReason);
     const desktopInterrupted = !!taskById(task.id)?.computerActions;
     agentsState().updateTask(task.id, {
       status: aborted && !desktopInterrupted ? 'pending' : 'failed',
-      error: desktopInterrupted ? DESKTOP_INTERRUPTED : aborted ? 'Stopped before completion.' : (err as Error).message,
+      error: desktopInterrupted ? DESKTOP_INTERRUPTED : aborted ? (pausing ? undefined : STOPPED_BEFORE_COMPLETION) : (err as Error).message,
       computerNeedsReview: desktopInterrupted || undefined,
       progress: 0,
       durationMs,
@@ -1370,7 +1521,7 @@ When you change an existing file, start from its current contents (provided belo
       durationMs,
       tokens: 0,
       timestamp: Date.now(),
-      error: (err as Error).message,
+      error: pausing ? undefined : (err as Error).message,
     });
     agentsState().logActivity({
       kind: 'step_failed',
@@ -1378,7 +1529,9 @@ When you change an existing file, start from its current contents (provided belo
       runId: mission.id,
       agentId: agent.id,
       taskId: task.id,
-      text: aborted ? `${agent.name} stopped "${task.title}"` : `${agent.name} failed "${task.title}": ${(err as Error).message}`,
+      text: aborted
+        ? (pausing ? `${agent.name} paused "${task.title}" (saved for resume)` : `${agent.name} stopped "${task.title}"`)
+        : `${agent.name} failed "${task.title}": ${(err as Error).message}`,
     });
     if (!aborted && !isQuotaError((err as Error).message)) recordModelResult(task.model || resolveAgentModel(agent, agentsState().roleDefaults), false);
     if (aborted) throw err;
@@ -1825,9 +1978,12 @@ async function runQa(signal: AbortSignal): Promise<'approved' | 'rejected' | 're
   const ownTestsNote = (ownTests.length
     ? `\n\nTests created by the team during this run (not part of the original project, so the user's rule about existing tests does not protect them): ${ownTests.join(', ')}. Hold them to the requirements like any other new code. If one pins behaviour the requirements contradict, report it as a defect in that test file; the team can correct it.`
     : '') + modTestNote;
-  const qaMessages: Array<{ role: 'user' | 'assistant'; content: string }> = [{
+  const qaImages = toChatImages(currentMission()?.contextImages);
+  const qaContinuity = activeContinuityContext(currentMission(), true);
+  const qaMessages: Array<{ role: 'user' | 'assistant'; content: string; images?: ChatImagePayload[] }> = [{
     role: 'user',
-    content: `Request:\n${mission.prompt}${await attachmentContext(mission.contextFiles)}\n\nDeliverables (task reports; code quoted in them may be superseded by later rework, so judge code only from the final file contents or project-call):\n${deliverables}${verificationNote}${verified ? '\nThe verification above was run by Agent HQ on the final files; you do not need to run it yourself.' : ''}${finalFiles}${ownTestsNote}\n\n${projectContext()}\n\nCompare each requested behavior with the current code, including entry points and shared files. Read the attached requirements and any file clipped or absent above using project-call BEFORE giving your JSON verdict — never reject because source or a file was omitted from the prompt. Audit entry-point boundary/error-handling consistency across sibling handlers, data/storage scope invariants in touched and untouched modules, and worst-case complexity against stated bounds. Before reporting a defect, check that the cited code path is the one the failing input actually reaches in the final files. Passing tests cover only their assertions; concrete unmet requirements still need repair.`,
+    content: `Request:\n${mission.prompt}${await attachmentContext(mission.contextFiles)}\n\nDeliverables (task reports; code quoted in them may be superseded by later rework, so judge code only from the final file contents or project-call):\n${deliverables}${verificationNote}${verified ? '\nThe verification above was run by Agent HQ on the final files; you do not need to run it yourself.' : ''}${finalFiles}${ownTestsNote}${qaContinuity}\n\n${projectContext()}\n\nCompare each requested behavior with the current code, including entry points and shared files. Read the attached requirements and any file clipped or absent above using project-call BEFORE giving your JSON verdict — never reject because source or a file was omitted from the prompt. Audit entry-point boundary/error-handling consistency across sibling handlers, data/storage scope invariants in touched and untouched modules, and worst-case complexity against stated bounds. Before reporting a defect, check that the cited code path is the one the failing input actually reaches in the final files. Passing tests cover only their assertions; concrete unmet requirements still need repair.`,
+    ...(qaImages ? { images: qaImages } : {}),
   }];
   const [qaLessons, qaProgress] = await Promise.all([memoryBrief(qa.id, mission.prompt), progressBrief()]);
   const review = async () => callAgent(qa, {
@@ -1969,7 +2125,14 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
   const mission = currentMission();
   if (!mission) return;
   const now = Date.now();
-  store.updateMission({ status, error, completedAt: status === 'paused' ? undefined : now });
+  store.updateMission({
+    status,
+    error,
+    completedAt: status === 'paused' ? undefined : now,
+    ...(status === 'completed'
+      ? { continuity: undefined, networkOutage: undefined, runLimitPause: undefined, providerLimit: undefined }
+      : {}),
+  });
   store.setLiveRunning(false);
   for (const a of Object.values(store.agents)) {
     if (['thinking', 'coding', 'reviewing', 'waiting'].includes(a.status)) store.setAgentStatus(a.id, 'idle');
@@ -2057,7 +2220,9 @@ function finalize(status: MissionState['status'], error?: string, autoApplied?: 
         nextHandoff:
           status === 'completed'
             ? 'Review/apply remaining changes if needed and continue next checklist item.'
-            : error || 'Resume paused/interrupted tasks or adjust plan.',
+            : m.continuity
+              ? formatContinuityBrief(m, m.continuity, 1_500)
+              : error || 'Resume paused/interrupted tasks or adjust plan.',
         runId: m.id,
         source: 'auto',
       })
@@ -2072,6 +2237,7 @@ export async function executeRun() {
   const runRoot = useWorkspaceStore.getState().root;
   servedByTask.clear();
   cancelQuotaAutoResume();
+  cancelNetworkAutoResume();
   runController?.abort();
   const controller = new AbortController();
   runController = controller;
@@ -2082,7 +2248,7 @@ export async function executeRun() {
   runTotals.costUSD = previous?.costUSD ?? 0;
   runTotals.unpricedTokens = previous?.unpricedTokens ?? 0;
   store.setLiveRunning(true);
-  store.updateMission({ status: 'running', error: undefined, interrupted: undefined, qaCertificate: undefined });
+  store.updateMission({ status: 'running', error: undefined, interrupted: undefined, qaCertificate: undefined, networkOutage: undefined, runLimitPause: undefined });
   const prevStartedPrevMonth = previous && monthKeyOf(previous.startedAt) !== monthKeyOf(Date.now());
   const prevAgentSpend = Object.fromEntries(Object.entries(previous?.agentSpend ?? {}).map(([id, s]) => [id, { costUSD: s.costUSD, tokens: s.tokens }]));
   const guard: RunGuard = {
@@ -2187,31 +2353,83 @@ export async function executeRun() {
       : undefined;
     finalize('completed', undefined, autoApplied);
   } catch (err) {
-    if (guard.providerLimit) {
+    const current = currentMission();
+    const totalTokens = runTotals.promptTokens + runTotals.completionTokens + runTotals.otherTokens;
+    const usage = { costUSD: runTotals.costUSD, tokens: totalTokens };
+    if (guard.networkOutage && current) {
+      const outage = guard.networkOutage;
+      const resetTasks = resetInFlightTasks(current.tasks);
+      const continuity = buildContinuitySnapshot(
+        { ...current, tasks: resetTasks },
+        { reason: 'network', detail: outage.lastError, agents: store.agents, usage, pausedAt: outage.since },
+      );
+      store.updateMission({
+        networkOutage: outage,
+        providerLimit: undefined,
+        runLimitPause: undefined,
+        tasks: resetTasks,
+        continuity,
+      });
+      finalize(
+        'paused',
+        `Connection lost while reaching ${outage.provider} (${truncate(outage.lastError, 140)}). Finished work and recovery checkpoint are saved — waiting for internet to auto-resume.`,
+      );
+      void flushRunJournalNow();
+      if (agentsState().autoResumeOnReconnect !== false) {
+        scheduleNetworkAutoResume('run', outage.provider);
+      }
+    } else if (guard.providerLimit && current) {
       const limit = guard.providerLimit;
+      const until = new Date(limit.resetAt).toLocaleString();
+      const quotaMessage = `${limit.provider} usage limit reached. ${limit.resetKnown ? `Resets ${until}` : `Reset time unknown; try again after ${until}`}. Finished work is kept. Resume after reset or connect another provider.`;
+      const resetTasks = resetInFlightTasks(current.tasks);
+      const continuity = buildContinuitySnapshot(
+        { ...current, tasks: resetTasks },
+        { reason: 'quota', detail: quotaMessage, agents: store.agents, usage },
+      );
       store.updateMission({
         providerLimit: limit,
-        tasks: currentMission()!.tasks.map((task) => {
-          if (task.status !== 'in_progress' && task.status !== 'review') return task;
-          return task.computerActions
-            ? { ...task, status: 'failed', progress: 0, error: DESKTOP_INTERRUPTED, computerNeedsReview: true }
-            : { ...task, status: 'pending', progress: 0, error: undefined };
-        }),
+        networkOutage: undefined,
+        runLimitPause: undefined,
+        tasks: resetTasks,
+        continuity,
       });
-      const until = new Date(limit.resetAt).toLocaleString();
-      finalize('paused', `${limit.provider} usage limit reached. ${limit.resetKnown ? `Resets ${until}` : `Reset time unknown; try again after ${until}`}. Finished work is kept. Resume after reset or connect another provider.`);
+      finalize('paused', quotaMessage);
+      void flushRunJournalNow();
       if ((agentsState().budgetPolicy ?? DEFAULT_BUDGET_POLICY).autoResumeOnQuotaReset) {
         scheduleQuotaAutoResume(limit.resetAt);
       }
-    } else if (guard.stopReason) finalize('failed', `Stopped by run limit: ${guard.stopReason}. Raise the limit in Settings → Run limits, then Resume.`);
-    else if (isAbort(err)) finalize('cancelled', 'Stopped by user.');
-    else finalize('failed', (err as Error).message);
+    } else if (guard.stopReason && current) {
+      const resetTasks = resetInFlightTasks(current.tasks);
+      const runLimitPause = { reason: guard.stopReason, pausedAt: Date.now() };
+      const limitMessage = `Paused by run limit: ${guard.stopReason}. Finished work and recovery checkpoint are saved. Raise the limit in Settings → Run limits, then Resume.`;
+      const continuity = buildContinuitySnapshot(
+        { ...current, tasks: resetTasks },
+        { reason: 'run_limit', detail: guard.stopReason, agents: store.agents, usage, pausedAt: runLimitPause.pausedAt },
+      );
+      store.updateMission({
+        runLimitPause,
+        networkOutage: undefined,
+        providerLimit: undefined,
+        tasks: resetTasks,
+        continuity,
+      });
+      finalize('paused', limitMessage);
+      void flushRunJournalNow();
+    } else if (isAbort(err)) {
+      finalize('cancelled', 'Stopped by user.');
+    } else {
+      finalize('failed', (err as Error).message);
+    }
   } finally {
     guard.timers.forEach(clearTimeout);
     if (runGuard === guard) runGuard = null;
     if (runController === controller) runController = null;
-    if (!guard.providerLimit) {
-      store.updateMission({ providerLimit: undefined });
+    const pausedCleanly = Boolean(guard.providerLimit || guard.networkOutage || guard.stopReason);
+    if (!guard.providerLimit) store.updateMission({ providerLimit: undefined });
+    if (!guard.networkOutage) store.updateMission({ networkOutage: undefined });
+    if (!guard.stopReason) store.updateMission({ runLimitPause: undefined });
+    if (!pausedCleanly) {
       void learnFromRun(mission.id, runRoot);
     }
   }
@@ -2322,8 +2540,294 @@ export function enableQuotaAutoResumeForCurrentMission(): boolean {
   return true;
 }
 
+const KNOWN_PROVIDER_IDS = new Set(['anthropic', 'openai', 'google', 'deepseek', 'openrouter', 'ollama', 'magpie']);
+
+function resolveProbeProviderId(provider: string | undefined): string | undefined {
+  if (!provider) return undefined;
+  const fromRef = providerOfRef(provider);
+  if (fromRef) return fromRef;
+  return KNOWN_PROVIDER_IDS.has(provider) ? provider : undefined;
+}
+
+let networkWatchTimer: ReturnType<typeof setTimeout> | null = null;
+let networkWatchUnsubRoot: (() => void) | null = null;
+let networkWatchOnlineHandler: (() => void) | null = null;
+let networkWatchAbort: AbortController | null = null;
+let networkWatchInFlight = false;
+let networkWatchToken = 0;
+let activeNetworkProbeTrigger: ((force?: boolean) => Promise<boolean>) | null = null;
+
+export function cancelNetworkAutoResume() {
+  networkWatchToken += 1;
+  networkWatchInFlight = false;
+  activeNetworkProbeTrigger = null;
+  if (networkWatchTimer) {
+    clearTimeout(networkWatchTimer);
+    networkWatchTimer = null;
+  }
+  if (networkWatchAbort) {
+    networkWatchAbort.abort();
+    networkWatchAbort = null;
+  }
+  if (networkWatchOnlineHandler && typeof window !== 'undefined') {
+    window.removeEventListener('online', networkWatchOnlineHandler);
+    networkWatchOnlineHandler = null;
+  }
+  if (networkWatchUnsubRoot) {
+    networkWatchUnsubRoot();
+    networkWatchUnsubRoot = null;
+  }
+  agentsState().setNetworkWatch?.(null);
+  const current = currentMission();
+  if (current?.networkOutage?.nextCheckAt !== undefined) {
+    agentsState().updateMission({ networkOutage: { ...current.networkOutage, nextCheckAt: undefined } });
+  }
+}
+
+export function cancelPendingChatRetry(opts?: { silent?: boolean }) {
+  const store = agentsState();
+  const pending = store.pendingChatRetry;
+  if (store.networkWatch?.target === 'chat') {
+    cancelNetworkAutoResume();
+  }
+  if (!pending) return;
+  store.setPendingChatRetry?.(null);
+  store.updateChatMessage(pending.replyId, (m) => ({
+    streaming: false,
+    pendingRetry: false,
+    ...(opts?.silent ? {} : { error: 'Cancelled while waiting for connection.' }),
+    text: m.text,
+  }));
+}
+
+function handleNetworkRestored(target: 'run' | 'chat') {
+  if (target === 'run') {
+    const current = currentMission();
+    if (!current || agentsState().isLiveRunning || current.status !== 'paused') return;
+    agentsState().updateMission({ networkOutage: undefined });
+    agentsState().logActivity({
+      kind: 'run',
+      level: 'success',
+      runId: current.id,
+      text: 'Internet connection restored — automatically resuming run from saved checkpoint.',
+    });
+    agentsState().appendChatMessage({
+      sender: 'system',
+      text: 'Internet connection restored — automatically resuming the paused run from the saved checkpoint.',
+    });
+    void resumeRun();
+    return;
+  }
+  const pending = agentsState().pendingChatRetry;
+  if (!pending) return;
+  agentsState().setPendingChatRetry?.(null);
+  agentsState().logActivity({
+    kind: 'info',
+    level: 'success',
+    text: 'Internet connection restored — automatically retrying Sovereign request.',
+  });
+  void sendToOrchestrator(pending.text, pending.attachments, {
+    images: pending.images,
+    suppressUserEcho: true,
+    reuseReplyId: pending.replyId,
+  });
+}
+
+export function scheduleNetworkAutoResume(
+  target: 'run' | 'chat',
+  provider: string,
+  opts?: { immediate?: boolean },
+) {
+  cancelNetworkAutoResume();
+  const myToken = networkWatchToken;
+  const mission = currentMission();
+  const expectedMissionId = target === 'run' ? mission?.id : undefined;
+  const expectedRoot = useWorkspaceStore.getState().root;
+  const probeProviderId = resolveProbeProviderId(provider);
+  const initialDelay = opts?.immediate ? 0 : networkProbeDelayMs(1);
+  const initialNextCheckAt = Date.now() + initialDelay;
+  const existingChecks = target === 'run' ? mission?.networkOutage?.checks ?? 0 : 0;
+
+  agentsState().setNetworkWatch?.({
+    active: true,
+    provider,
+    target,
+    checks: existingChecks,
+    nextCheckAt: initialNextCheckAt,
+    lastError: target === 'run' ? mission?.networkOutage?.lastError : agentsState().pendingChatRetry?.lastError,
+  });
+  if (target === 'run' && mission?.networkOutage) {
+    agentsState().updateMission({ networkOutage: { ...mission.networkOutage, nextCheckAt: initialNextCheckAt } });
+  }
+  agentsState().logActivity({
+    kind: 'run',
+    level: 'info',
+    runId: expectedMissionId,
+    text: `Watching connectivity (${probeProviderId ?? 'internet'}) — will automatically ${target === 'run' ? 'resume run' : 'retry message'} when online.`,
+  });
+
+  networkWatchUnsubRoot = useWorkspaceStore.subscribe((s) => {
+    if (s.root !== expectedRoot) cancelNetworkAutoResume();
+  });
+
+  const targetStillValid = (): boolean => {
+    if (networkWatchToken !== myToken) return false;
+    if (useWorkspaceStore.getState().root !== expectedRoot) return false;
+    if (target === 'run') {
+      const current = currentMission();
+      if (!current || agentsState().isLiveRunning || current.status !== 'paused' || !current.networkOutage) return false;
+      if (expectedMissionId && current.id !== expectedMissionId) return false;
+      return true;
+    }
+    return Boolean(agentsState().pendingChatRetry);
+  };
+
+  const probeOnce = async (force = false): Promise<boolean> => {
+    if (!targetStillValid()) {
+      cancelNetworkAutoResume();
+      return false;
+    }
+    if (networkWatchInFlight) return false;
+    if (networkWatchTimer) {
+      clearTimeout(networkWatchTimer);
+      networkWatchTimer = null;
+    }
+
+    const prevChecks = agentsState().networkWatch?.checks ?? (target === 'run' ? currentMission()?.networkOutage?.checks ?? 0 : 0);
+    const checks = prevChecks + 1;
+    const checkedAt = Date.now();
+
+    let online = false;
+    let lastError = 'Still offline.';
+    if (!force && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      lastError = 'Browser reports offline.';
+    } else {
+      networkWatchInFlight = true;
+      const probeCtrl = new AbortController();
+      networkWatchAbort = probeCtrl;
+      try {
+        const res = await api.probeNetwork?.(probeProviderId, probeCtrl.signal);
+        if (res?.online) online = true;
+        else if (res?.error) lastError = res.error;
+      } catch (err) {
+        if (isAbort(err) || networkWatchToken !== myToken) return false;
+        lastError = (err as Error)?.message || 'Network probe failed.';
+      } finally {
+        if (networkWatchToken === myToken) {
+          networkWatchInFlight = false;
+          networkWatchAbort = null;
+        }
+      }
+    }
+
+    if (!targetStillValid()) {
+      cancelNetworkAutoResume();
+      return false;
+    }
+
+    if (online) {
+      cancelNetworkAutoResume();
+      handleNetworkRestored(target);
+      return true;
+    }
+
+    const delay = networkProbeDelayMs(checks + 1);
+    const nextCheckAt = Date.now() + delay;
+    agentsState().setNetworkWatch?.({
+      active: true,
+      provider,
+      target,
+      checks,
+      lastCheckedAt: checkedAt,
+      nextCheckAt,
+      lastError,
+    });
+    const current = currentMission();
+    if (target === 'run' && current?.networkOutage) {
+      agentsState().updateMission({
+        networkOutage: {
+          ...current.networkOutage,
+          checks,
+          lastCheckedAt: checkedAt,
+          nextCheckAt,
+          lastError,
+        },
+      });
+    }
+    networkWatchTimer = setTimeout(() => void probeOnce(false), delay);
+    return false;
+  };
+
+  activeNetworkProbeTrigger = probeOnce;
+  if (typeof window !== 'undefined') {
+    networkWatchOnlineHandler = () => {
+      if (networkWatchToken !== myToken) return;
+      void probeOnce(true);
+    };
+    window.addEventListener('online', networkWatchOnlineHandler);
+  }
+  networkWatchTimer = setTimeout(() => void probeOnce(false), initialDelay);
+}
+
+export function enableNetworkAutoResumeForCurrentMission(): boolean {
+  const m = currentMission();
+  if (!m?.networkOutage || m.status !== 'paused') return false;
+  scheduleNetworkAutoResume('run', m.networkOutage.provider, { immediate: true });
+  return true;
+}
+
+export async function checkNetworkNow(): Promise<boolean> {
+  if (activeNetworkProbeTrigger) {
+    return activeNetworkProbeTrigger(true);
+  }
+  const store = agentsState();
+  const pending = store.pendingChatRetry;
+  if (pending) {
+    try {
+      const res = await api.probeNetwork?.(resolveProbeProviderId(pending.provider));
+      if (res?.online) {
+        handleNetworkRestored('chat');
+        return true;
+      }
+    } catch {
+      // Remain in waiting state.
+    }
+    return false;
+  }
+  const m = currentMission();
+  if (m?.status === 'paused' && m.networkOutage && !store.isLiveRunning) {
+    const checkedAt = Date.now();
+    try {
+      const res = await api.probeNetwork?.(resolveProbeProviderId(m.networkOutage.provider));
+      if (res?.online) {
+        handleNetworkRestored('run');
+        return true;
+      }
+      store.updateMission({
+        networkOutage: {
+          ...m.networkOutage,
+          checks: m.networkOutage.checks + 1,
+          lastCheckedAt: checkedAt,
+          lastError: res?.error || 'Still offline.',
+        },
+      });
+    } catch (err) {
+      store.updateMission({
+        networkOutage: {
+          ...m.networkOutage,
+          checks: m.networkOutage.checks + 1,
+          lastCheckedAt: checkedAt,
+          lastError: (err as Error)?.message || 'Network probe failed.',
+        },
+      });
+    }
+  }
+  return false;
+}
+
 export function stopRun() {
   cancelQuotaAutoResume();
+  cancelNetworkAutoResume();
   const m = currentMission();
   if (m && !agentsState().isLiveRunning) takeJournal(m.id);
   runController?.abort();
@@ -2417,10 +2921,23 @@ async function runWorkTasks(signal: AbortSignal) {
   }
 }
 
-/** Called once at startup: in Full access an interrupted run continues by itself, within the run limits. */
+/** Called once at startup: restores auto-resume watchers (network outage or quota reset) or auto-resumes in Full access. */
 export async function resumeInterruptedRun() {
   const store = agentsState();
   const m = currentMission();
+  if (m?.status === 'paused' && m.networkOutage && !store.isLiveRunning) {
+    if (store.autoResumeOnReconnect !== false) {
+      store.logActivity({ kind: 'run', level: 'info', runId: m.id, text: 'Restored offline-paused run — watching for internet to auto-resume.' });
+      scheduleNetworkAutoResume('run', m.networkOutage.provider, { immediate: true });
+    }
+    return;
+  }
+  if (m?.status === 'paused' && m.providerLimit && !store.isLiveRunning) {
+    if ((store.budgetPolicy ?? DEFAULT_BUDGET_POLICY).autoResumeOnQuotaReset) {
+      scheduleQuotaAutoResume(m.providerLimit.resetAt);
+    }
+    return;
+  }
   if (!shouldAutoResume(m, store.approvalMode, store.isLiveRunning)) return;
   store.logActivity({ kind: 'run', level: 'info', runId: m!.id, text: 'Full access: resuming the run that was interrupted when Agent HQ closed' });
   await resumeRun();
@@ -2428,6 +2945,7 @@ export async function resumeInterruptedRun() {
 
 export async function resumeRun() {
   cancelQuotaAutoResume();
+  cancelNetworkAutoResume();
   const m = currentMission();
   if (!m || agentsState().isLiveRunning) return;
   if (m.providerLimit && isProviderExhausted(useConnectionsStore.getState().exhausted, m.providerLimit.provider)) {
@@ -2445,6 +2963,7 @@ export async function resumeRun() {
     agentsState().logActivity({ kind: 'run', level: 'warn', runId: m.id, text: 'Inspect the desktop app, then Retry the interrupted desktop task before resuming. Its actions may already have taken effect.' });
     return;
   }
+  agentsState().updateMission({ networkOutage: undefined, runLimitPause: undefined });
   for (const t of m.tasks) {
     if (t.status === 'failed' || t.status === 'cancelled' || t.status === 'in_progress' || t.status === 'review') {
       agentsState().updateTask(t.id, { status: 'pending', error: undefined });

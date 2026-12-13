@@ -15,6 +15,7 @@ import type {
   AIProviderId,
   ModelInfo,
   AutonomyLevel,
+  ChatImageAttachment,
   ChatUsage,
   CustomChatCommand,
   EmailNotificationConfig,
@@ -114,6 +115,26 @@ export interface AgentStoreState {
   budgetPolicy: BudgetPolicy;
   /** Epoch timestamp when a paused quota-limited run is scheduled to auto-resume. */
   quotaAutoResumeAt: number | null;
+  /** Automatically pause on connectivity outages and auto-resume when online again. */
+  autoResumeOnReconnect: boolean;
+  networkWatch: {
+    active: boolean;
+    provider: string;
+    target: 'run' | 'chat';
+    checks: number;
+    lastCheckedAt?: number;
+    nextCheckAt?: number;
+    lastError?: string;
+  } | null;
+  pendingChatRetry: {
+    text: string;
+    attachments: string[];
+    images: ChatImageAttachment[];
+    replyId: string;
+    provider: string;
+    since: number;
+    lastError: string;
+  } | null;
   modelScope: ModelScope;
   /** False until the user picks a scope; 0.10.0 saved 'sovereign' as the default for everyone. */
   modelScopeChosen: boolean;
@@ -130,6 +151,7 @@ export interface AgentStoreState {
   managerChatMessages: ManagerChatMessage[];
   chatDraft: string;
   chatAttachments: string[];
+  chatImages: ChatImageAttachment[];
   settingsSectionRequested: string | null;
   customCommands: CustomChatCommand[];
   installedPacks: InstalledPackRecord[];
@@ -175,6 +197,9 @@ export interface AgentStoreState {
   setRunLimits: (patch: Partial<RunLimits>) => void;
   setBudgetPolicy: (patch: Partial<BudgetPolicy>) => void;
   setQuotaAutoResumeAt: (at: number | null) => void;
+  setAutoResumeOnReconnect: (on: boolean) => void;
+  setNetworkWatch: (watch: AgentStoreState['networkWatch']) => void;
+  setPendingChatRetry: (pending: AgentStoreState['pendingChatRetry']) => void;
   setModelScope: (scope: ModelScope) => void;
   setComplexityRouting: (on: boolean) => void;
   /** Pin a model for a complexity, or pass '' to go back to the automatic (newest) choice. */
@@ -209,6 +234,7 @@ export interface AgentStoreState {
   clearChat: () => void;
   setChatDraft: (draft: string) => void;
   setChatAttachments: (files: string[] | ((prev: string[]) => string[])) => void;
+  setChatImages: (images: ChatImageAttachment[] | ((prev: ChatImageAttachment[]) => ChatImageAttachment[])) => void;
   requestSettingsSection: (sectionId: string | null) => void;
   upsertCustomCommand: (input: { id?: string; name: string; description?: string; template: string; mode?: OrchestratorMode; sourcePackId?: string }) =>
     | { ok: true; command: CustomChatCommand }
@@ -298,6 +324,9 @@ export const useAgentStore = create<AgentStoreState>()(
         runLimits: DEFAULT_RUN_LIMITS,
         budgetPolicy: DEFAULT_BUDGET_POLICY,
         quotaAutoResumeAt: null,
+        autoResumeOnReconnect: true,
+        networkWatch: null,
+        pendingChatRetry: null,
         modelScope: 'any',
         modelScopeChosen: false,
         complexityRouting: true,
@@ -311,6 +340,7 @@ export const useAgentStore = create<AgentStoreState>()(
         managerChatMessages: DEFAULT_MANAGER_CHAT_MESSAGES,
         chatDraft: '',
         chatAttachments: [],
+        chatImages: [],
         settingsSectionRequested: null,
         customCommands: [],
         installedPacks: [],
@@ -367,6 +397,9 @@ export const useAgentStore = create<AgentStoreState>()(
         setRunLimits: (patch) => set((s) => ({ runLimits: normalizeLimits({ ...s.runLimits, ...patch }) })),
         setBudgetPolicy: (patch) => set((s) => ({ budgetPolicy: normalizeBudgetPolicy({ ...s.budgetPolicy, ...patch }) })),
         setQuotaAutoResumeAt: (quotaAutoResumeAt) => set({ quotaAutoResumeAt }),
+        setAutoResumeOnReconnect: (autoResumeOnReconnect) => set({ autoResumeOnReconnect }),
+        setNetworkWatch: (networkWatch) => set({ networkWatch }),
+        setPendingChatRetry: (pendingChatRetry) => set({ pendingChatRetry }),
         setModelScope: (scope) => set({ modelScope: scope, modelScopeChosen: true }),
         setComplexityRouting: (on) => set({ complexityRouting: on }),
         setTierModel: (tier, model) =>
@@ -560,6 +593,10 @@ export const useAgentStore = create<AgentStoreState>()(
         setChatAttachments: (files) =>
           set((s) => ({
             chatAttachments: typeof files === 'function' ? files(s.chatAttachments) : files,
+          })),
+        setChatImages: (images) =>
+          set((s) => ({
+            chatImages: typeof images === 'function' ? images(s.chatImages) : images,
           })),
         requestSettingsSection: (settingsSectionRequested) => set({ settingsSectionRequested }),
         upsertCustomCommand: (input) => {
@@ -1069,6 +1106,7 @@ export const useAgentStore = create<AgentStoreState>()(
         maxParallel: s.maxParallel,
         runLimits: s.runLimits,
         budgetPolicy: s.budgetPolicy,
+        autoResumeOnReconnect: s.autoResumeOnReconnect,
         modelScope: s.modelScope,
         modelScopeChosen: s.modelScopeChosen,
         complexityRouting: s.complexityRouting,
@@ -1079,7 +1117,18 @@ export const useAgentStore = create<AgentStoreState>()(
         maxTransientRetries: s.maxTransientRetries,
         approvalMode: s.approvalMode,
         learningMode: s.learningMode,
-        managerChatMessages: s.managerChatMessages.slice(-100).map((m) => (m.streaming ? { ...m, streaming: false, error: m.error ?? 'Interrupted' } : m)),
+        managerChatMessages: s.managerChatMessages.slice(-100).map((m) => {
+          const base = m.streaming
+            ? { ...m, streaming: false, pendingRetry: undefined, error: m.error ?? 'Interrupted' }
+            : m.pendingRetry
+              ? { ...m, pendingRetry: undefined }
+              : m;
+          if (!base.attachedImages?.length) return base;
+          return {
+            ...base,
+            attachedImages: base.attachedImages.map((img) => (img.data.length > 24_000 ? { ...img, data: '' } : img)),
+          };
+        }),
         customCommands: s.customCommands,
         installedPacks: s.installedPacks,
         installedGoalBlueprints: s.installedGoalBlueprints,
@@ -1092,7 +1141,14 @@ export const useAgentStore = create<AgentStoreState>()(
         runHistory: s.runHistory,
         activity: s.activity.slice(-200),
         terminalLogs: s.terminalLogs.filter((l) => !l.text.startsWith('[sim]')).slice(-200),
-        activeMission: s.activeMission?.source === 'live' ? reconcileInterrupted(s.activeMission) : null,
+        activeMission: s.activeMission?.source === 'live'
+          ? (() => {
+              const rec = reconcileInterrupted(s.activeMission);
+              return rec.contextImages?.length
+                ? { ...rec, contextImages: rec.contextImages.map((img) => (img.data.length > 24_000 ? { ...img, data: '' } : img)) }
+                : rec;
+            })()
+          : null,
       }),
       migrate: (persisted) => {
         if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) {
@@ -1110,6 +1166,7 @@ export const useAgentStore = create<AgentStoreState>()(
         const fixed = {
           runLimits: normalizeLimits(state.runLimits),
           budgetPolicy: normalizeBudgetPolicy(state.budgetPolicy),
+          autoResumeOnReconnect: state.autoResumeOnReconnect !== false,
           customCommands: normalizeCustomCommands(state.customCommands),
           failoverOrder: normalizeFailoverOrder(state.failoverOrder),
           maxTransientRetries: normalizeMaxRetries(state.maxTransientRetries),

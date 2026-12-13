@@ -391,7 +391,7 @@ agent-hq /path/to/repo --view tasks
 # Unix man pages (installed under /usr/share/man by .deb/.rpm packages, or read via --man):
 man agent-hq              # CLI options, run, MCP, deep links, chat commands, allowlisted execution
 man 5 agent-hq-config     # config.json, secret.key, worktrees, runs, lessons.json, progress ledger, packs
-man 7 agent-hq-api        # Complete 72-route HTTP/SSE API reference, OpenAPI, 17 MCP tools & examples
+man 7 agent-hq-api        # Complete 73-route HTTP/SSE API reference, OpenAPI, 17 MCP tools & examples
 agent-hq --man api        # Works on Linux, macOS, Windows, or via `npm start -- --man api`
 ```
 
@@ -520,7 +520,7 @@ Paradev (`2.0.11`) launched to `#/sign-in` on Linux but remained gated behind in
 ## Architecture and security
 
 - `src/` React 19, Zustand, Tailwind 4. `src/engine/liveOrchestrator.ts` plans and drives interactive multi-agent canvas missions (`src/engine/threeWayMerge.ts` handles deterministic 3-way conflict resolution).
-- `server/` 72-route HTTP/SSE API served as Vite middleware in development, and by `server/standalone.ts` (a small Node HTTP server that also serves the built UI) in `npm start` and the desktop app: provider connections, chat streaming, detached server-owned background runs (`server/runManager.ts` + `server/headlessRun.ts` persisted under `.agent-hq/runs/`), MCP stdio (`server/mcp.ts`, 17 tools), isolated Git worktrees (`server/taskWorkspaces.ts`), project filesystem, git and the restricted command runner. Server code does not hot-reload; restart `npm run dev` after changing it.
+- `server/` 73-route HTTP/SSE API served as Vite middleware in development, and by `server/standalone.ts` (a small Node HTTP server that also serves the built UI) in `npm start` and the desktop app: provider connections, chat streaming, detached server-owned background runs (`server/runManager.ts` + `server/headlessRun.ts` persisted under `.agent-hq/runs/`), MCP stdio (`server/mcp.ts`, 17 tools), isolated Git worktrees (`server/taskWorkspaces.ts`), project filesystem, git and the restricted command runner. Server code does not hot-reload; restart `npm run dev` after changing it.
 - `electron/` the desktop shell. The page runs sandboxed with context isolation and no Node access; it only gets a small preload bridge (status, notifications, commands). Navigation away from the app opens in your browser instead, permissions other than notifications are refused, and the built UI is served with a strict Content Security Policy.
 - Agents run only inside the opened project folder. File access resolves symlinks, so a link inside the project cannot reach files outside it.
 - The integrated terminal is a real shell for *you*; it is only reachable from this machine and is never available to agents. Agents and the **Agent commands** tab run allow-listed programs without a shell. Git options that write files or run helpers (`--output`, `--ext-diff`, `--textconv`, …) are refused, paths outside the project are refused (including in `--option=value`), and `npx` only runs packages that are already installed.

@@ -459,3 +459,130 @@ test('smart role fill assigns models by complexity tier and links to Routing rul
   await expect(page.getByRole('heading', { name: 'Models and routing' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('composer converts pasted rich Markdown into formatted preview and renders tables in chat', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page);
+  await page.route('**/api/chat', async (route) => {
+    const events = [
+      { type: 'start', model: 'anthropic:mock-model', via: 'api_key' },
+      { type: 'delta', text: 'Looks clear.' },
+      { type: 'done', usage: { inputTokens: 12, outputTokens: 5 }, latencyMs: 5 },
+    ];
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+      body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
+    });
+  });
+
+  await page.goto('/');
+  await go(page, 'Connections');
+  await page.getByRole('tab', { name: 'Role defaults' }).click();
+  await page.getByRole('button', { name: 'Fill empty roles' }).click();
+  await go(page, 'Workspace');
+  await page.getByRole('tab', { name: 'Ask' }).click();
+
+  const composer = page.getByRole('textbox', { name: 'Message Sovereign' });
+  await composer.evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData(
+      'text/html',
+      '<div><h3>Live status (production, tested today)</h3><table><thead><tr><th>URL</th><th>Live now</th></tr></thead><tbody><tr><td><code>/services/used-bedrooms</code></td><td><strong>200</strong></td></tr></tbody></table></div>',
+    );
+    dt.setData('text/plain', 'Live status\nURL\tLive now\n/services/used-bedrooms\t200');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+
+  const preview = page.getByTestId('composer-markdown-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview.getByRole('heading', { name: 'Live status (production, tested today)' })).toBeVisible();
+  await expect(preview.locator('table th')).toHaveText(['URL', 'Live now']);
+  await expect(preview.locator('table td code')).toHaveText('/services/used-bedrooms');
+
+  await page.getByRole('button', { name: 'Edit Markdown', exact: true }).click();
+  const textareaValue = await page.getByRole('textbox', { name: 'Message Sovereign' }).inputValue();
+  expect(textareaValue).toContain('### Live status (production, tested today)');
+  expect(textareaValue).toContain('| `/services/used-bedrooms` | **200** |');
+
+  await page.getByRole('button', { name: 'Send' }).click();
+  const renderedTable = page.locator('.prose-chat-user table');
+  await expect(renderedTable).toBeVisible();
+  await expect(renderedTable.locator('tbody td code')).toHaveText('/services/used-bedrooms');
+  expect(errors).toEqual([]);
+});
+
+test('composer accepts pasted and uploaded images, sends them to /api/chat, and opens lightbox preview', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page);
+  const postedBodies: Array<{ messages: Array<{ role: string; content: string; images?: Array<{ mimeType: string; data: string }> }> }> = [];
+  await page.route('**/api/chat', async (route) => {
+    postedBodies.push(route.request().postDataJSON());
+    const events = [
+      { type: 'start', model: 'anthropic:mock-model', via: 'api_key' },
+      { type: 'delta', text: 'Analyzed the screenshot.' },
+      { type: 'done', usage: { inputTokens: 15, outputTokens: 8 }, latencyMs: 5 },
+    ];
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+      body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
+    });
+  });
+
+  await page.goto('/');
+  await go(page, 'Connections');
+  await page.getByRole('tab', { name: 'Role defaults' }).click();
+  await page.getByRole('button', { name: 'Fill empty roles' }).click();
+  await go(page, 'Workspace');
+  await page.getByRole('tab', { name: 'Ask' }).click();
+
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  // Paste image screenshot into composer
+  const composer = page.getByRole('textbox', { name: 'Message Sovereign' });
+  await composer.evaluate((el, b64) => {
+    const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const file = new File([raw], 'screenshot.png', { type: 'image/png' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, pngBytes.toString('base64'));
+
+  const strip = page.getByTestId('composer-image-strip');
+  await expect(strip).toBeVisible();
+  await expect(strip.getByAltText('screenshot.png')).toBeVisible();
+
+  // Attach second image via file input and remove it cleanly
+  await page.getByLabel('Upload image files').setInputFiles({
+    name: 'second.png',
+    mimeType: 'image/png',
+    buffer: pngBytes,
+  });
+  await expect(strip.getByAltText('second.png')).toBeVisible();
+  await strip.getByRole('button', { name: 'Remove image second.png' }).click();
+  await expect(strip.getByAltText('second.png')).toHaveCount(0);
+
+  // Send image without typing text -> sends Analyze prompt + base64 payload
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => postedBodies.length).toBe(1);
+  expect(postedBodies[0].messages[0].content).toBe('Analyze the attached image.');
+  expect(postedBodies[0].messages[0].images?.[0]).toMatchObject({
+    mimeType: 'image/png',
+    data: pngBytes.toString('base64'),
+  });
+  await expect(strip).toHaveCount(0);
+
+  // Thumbnail inside sent message opens native dialog lightbox
+  const sentImg = page.getByRole('button', { name: /screenshot\.png/ }).first();
+  await expect(sentImg).toBeVisible();
+  await sentImg.click();
+  const dialog = page.getByRole('dialog', { name: 'screenshot.png' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(errors).toEqual([]);
+});

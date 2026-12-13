@@ -548,4 +548,25 @@ describe('HTTP/SSE API contract & security suite', () => {
     expect(bigRes.status).toBe(413);
     fs.rmSync(bigFile, { force: true });
   });
+
+  it('validates providerId on POST /api/network/probe and reports unreachable local providers cleanly', async () => {
+    const badProvider = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ providerId: 'https://evil.example' }),
+    });
+    expect(badProvider.status).toBe(400);
+
+    const ollamaProbe = await fetch(`${baseUrl}/api/network/probe`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ providerId: 'ollama' }),
+    });
+    expect(ollamaProbe.status).toBe(200);
+    const body = (await ollamaProbe.json()) as { ok: boolean; online: boolean; checked: string[]; latencyMs: number };
+    expect(body.ok).toBe(true);
+    expect(body.online).toBe(false);
+    expect(body.checked[0]).toContain('127.0.0.1:9');
+    expect(typeof body.latencyMs).toBe('number');
+  });
 });

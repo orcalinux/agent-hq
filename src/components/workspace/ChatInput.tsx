@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AtSign, BookOpen, CornerDownRight, Hash } from 'lucide-react';
+import { AtSign, BookOpen, CornerDownRight, Eye, Hash, Maximize2, Minimize2, Pencil } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import { listAvailableModels, useConnectionsStore } from '@/store/useConnectionsStore';
 import { Kbd } from '@/components/ui/primitives';
 import { applyCompletion, chatSuggestions, completionToken, type ChatSuggestion } from '@/utils/chatCompletion';
+import { hasRichMarkdown, htmlToMarkdown, shouldConvertClipboardHtml } from '@/utils/clipboardMarkdown';
 import { cn } from '@/utils/cn';
 import { scrollItemIntoContainer } from '@/utils/scroll';
+import { Markdown } from './Markdown';
 
 interface ChatInputProps {
   value: string;
@@ -14,9 +16,12 @@ interface ChatInputProps {
   onSend: () => void;
   placeholder: string;
   compact?: boolean;
+  onPasteImages?: (files: File[]) => void;
+  projectFiles?: Set<string>;
+  onOpenFile?: (path: string) => void;
 }
 
-export function ChatInput({ value, onChange, onSend, placeholder, compact = false }: ChatInputProps) {
+export function ChatInput({ value, onChange, onSend, placeholder, compact = false, onPasteImages, projectFiles, onOpenFile }: ChatInputProps) {
   const agents = useAgentStore((store) => store.agents);
   const mission = useAgentStore((store) => store.activeMission);
   const customCommands = useAgentStore((store) => store.customCommands);
@@ -31,7 +36,10 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
   const [focused, setFocused] = useState(false);
   const [composing, setComposing] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [active, setActive] = useState(0);
+  const richContent = useMemo(() => hasRichMarkdown(value), [value]);
   const [position, setPosition] = useState<{ left: number; bottom: number; width: number; maxHeight: number } | null>(null);
   const listId = useId();
   const hintId = useId();
@@ -115,6 +123,78 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
     if (input && value === '') input.scrollTop = 0;
   }, [value]);
 
+  useEffect(() => {
+    if (!value) setPreviewMode(false);
+  }, [value]);
+
+  const insertPastedText = useCallback((inserted: string, forcePreview: boolean) => {
+    const input = inputRef.current;
+    if (input && !previewMode) {
+      const start = input.selectionStart ?? value.length;
+      const end = input.selectionEnd ?? start;
+      const next = `${value.slice(0, start)}${inserted}${value.slice(end)}`;
+      const nextCaret = start + inserted.length;
+      lastSelection.current = { start: nextCaret, end: nextCaret };
+      pendingCaret.current = { text: next, cursor: nextCaret };
+      onChange(next);
+      setCursor(nextCaret);
+      setSelectionEnd(nextCaret);
+      setDismissed(false);
+    } else {
+      const next = value.trim() ? `${value.replace(/\s+$/, '')}\n\n${inserted}` : inserted;
+      onChange(next);
+    }
+    if (forcePreview) setPreviewMode(true);
+  }, [onChange, previewMode, value]);
+
+  const handlePaste = useCallback((event: ClipboardEvent<HTMLElement>) => {
+    const data = event.clipboardData;
+    if (!data) return;
+
+    const imageFiles: File[] = [];
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) imageFiles.push(f);
+      }
+    }
+    if (!imageFiles.length && data.files?.length) {
+      for (const f of Array.from(data.files)) {
+        if (f.type.startsWith('image/')) imageFiles.push(f);
+      }
+    }
+
+    const html = data.getData('text/html') ?? '';
+    const plain = data.getData('text/plain') ?? '';
+
+    if (imageFiles.length > 0) {
+      onPasteImages?.(imageFiles);
+      if (!plain.trim() && !html.trim()) {
+        event.preventDefault();
+        return;
+      }
+    }
+
+    if (shouldConvertClipboardHtml(html, plain)) {
+      const md = htmlToMarkdown(html);
+      if (md.trim()) {
+        event.preventDefault();
+        insertPastedText(md, hasRichMarkdown(md));
+        return;
+      }
+    }
+
+    if (plain && hasRichMarkdown(plain)) {
+      event.preventDefault();
+      insertPastedText(plain, true);
+    }
+  }, [insertPastedText, onPasteImages]);
+
+  const switchToEdit = useCallback(() => {
+    setPreviewMode(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, []);
+
   useLayoutEffect(() => {
     const pending = pendingCaret.current;
     const input = inputRef.current;
@@ -163,40 +243,96 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
 
   return (
     <>
-      <div
-        className={cn('ahq-chat-input-wrap', compact ? 'text-[13px] leading-[1.45]' : 'text-[13.5px] leading-[1.5]')}
-        data-compact={compact ? 'true' : undefined}
-        data-replicated-value={value}
-      >
-        <textarea
-          ref={inputRef}
-          id="orchestrator-input"
-          value={value}
-          onChange={(event) => {
-            onChange(event.target.value);
-            syncSelection();
-            setDismissed(false);
-          }}
-          onFocus={() => {
-            setFocused(true);
-            syncSelection();
-          }}
-          onBlur={() => setFocused(false)}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
-          onKeyDown={onKeyDown}
-          rows={2}
-          dir="auto"
-          placeholder={placeholder}
-          aria-label="Message Sovereign"
-          aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
-          aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
-          aria-describedby={hintId}
-          className="ahq-chat-textarea bg-transparent placeholder:text-fg-subtle focus:outline-none"
-        />
+      <div className="relative">
+        {richContent || previewMode || expanded ? (
+          <div className="absolute right-2 top-1.5 z-10 flex items-center gap-1">
+            {value.trim() ? (
+              <button
+                type="button"
+                onClick={() => (previewMode ? switchToEdit() : setPreviewMode(true))}
+                aria-label={previewMode ? 'Edit Markdown' : 'Preview formatted Markdown'}
+                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-2/90 px-1.5 py-0.5 text-[10.5px] font-medium text-fg-muted backdrop-blur-sm transition-colors hover:border-line-strong hover:text-fg"
+              >
+                {previewMode ? <Pencil className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                <span>{previewMode ? 'Edit' : 'Preview'}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setExpanded((e) => !e)}
+              aria-label={expanded ? 'Collapse composer' : 'Expand composer'}
+              className="inline-flex items-center justify-center rounded-md border border-line bg-surface-2/90 p-1 text-fg-muted backdrop-blur-sm transition-colors hover:border-line-strong hover:text-fg"
+            >
+              {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+            </button>
+          </div>
+        ) : null}
+        {previewMode && value.trim() ? (
+          <div
+            data-testid="composer-markdown-preview"
+            tabIndex={0}
+            onPaste={handlePaste}
+            onDoubleClick={switchToEdit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                onSend();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                switchToEdit();
+              }
+            }}
+            aria-label="Formatted Markdown preview"
+            className={cn(
+              'ahq-scroll px-3 pb-1.5 pt-2.5 text-[13px] focus:outline-none',
+              expanded ? 'max-h-[min(460px,55vh)] min-h-[4rem]' : compact ? 'max-h-[min(168px,26vh)] min-h-[2.75rem]' : 'max-h-[min(220px,32vh)] min-h-[3.25rem]',
+              (richContent || previewMode || expanded) && 'pr-24',
+            )}
+          >
+            <Markdown text={value} projectFiles={projectFiles} onOpenFile={onOpenFile} />
+          </div>
+        ) : (
+          <div
+            className={cn('ahq-chat-input-wrap', compact ? 'text-[13px] leading-[1.45]' : 'text-[13.5px] leading-[1.5]')}
+            data-compact={compact ? 'true' : undefined}
+            data-expanded={expanded ? 'true' : undefined}
+            data-replicated-value={value}
+          >
+            <textarea
+              ref={inputRef}
+              id="orchestrator-input"
+              value={value}
+              onChange={(event) => {
+                onChange(event.target.value);
+                syncSelection();
+                setDismissed(false);
+              }}
+              onFocus={() => {
+                setFocused(true);
+                syncSelection();
+              }}
+              onBlur={() => setFocused(false)}
+              onPaste={handlePaste}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
+              onKeyDown={onKeyDown}
+              rows={2}
+              dir="auto"
+              placeholder={placeholder}
+              aria-label="Message Sovereign"
+              aria-autocomplete="list"
+              aria-controls={open ? listId : undefined}
+              aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
+              aria-describedby={hintId}
+              className={cn(
+                'ahq-chat-textarea bg-transparent placeholder:text-fg-subtle focus:outline-none',
+                (richContent || expanded) && 'pr-24',
+              )}
+            />
+          </div>
+        )}
       </div>
-      <div id={hintId} className={cn(compact ? 'px-2.5 py-0.5' : 'px-3 pb-1 pt-0.5', 'text-[10.5px] text-fg-subtle')}>Type / for commands · @ for agents · # for tasks</div>
+      <div id={hintId} className={cn(compact ? 'px-2.5 py-0.5' : 'px-3 pb-1 pt-0.5', 'text-[10.5px] text-fg-subtle')}>Type / for commands · @ for agents · # for tasks · Paste Markdown or images</div>
       <span role="status" className="sr-only">
         {open ? `${suggestions.length} ${token?.kind === 'agent' ? 'agents' : token?.kind === 'task' ? 'tasks' : token?.kind === 'argument' ? 'options' : 'commands'} found. Use up and down arrows to choose, Tab or Enter to insert, Escape to dismiss.` : ''}
       </span>

@@ -124,7 +124,7 @@ test('real provider: a run limit stops a real run and keeps it resumable', async
   await expect(page.getByText(/Could not read a plan/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve & run' }).click();
 
-  await expect(page.getByText(/Run failed: Stopped by run limit: [\d,]+ of the 1 token limit/).first()).toBeVisible({ timeout: 10 * 60_000 });
+  await expect(page.getByText(/Run paused: Paused by run limit: [\d,]+ of the 1 token limit/).first()).toBeVisible({ timeout: 10 * 60_000 });
   await expect(page.getByRole('button', { name: 'Resume run' })).toBeVisible();
   const taskCalls = calls.filter((c) => c.user.includes('Your task: '));
   expect(taskCalls.length, 'no task started after the limit was reached (at most the 3 allowed to run at once)').toBeLessThanOrEqual(3);

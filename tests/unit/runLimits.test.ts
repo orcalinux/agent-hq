@@ -89,18 +89,23 @@ describe('run limits in a live run', () => {
     await executeRun();
     const mission = useAgentStore.getState().activeMission!;
     expect(calls.length).toBe(2);
-    expect(mission.status).toBe('failed');
-    expect(mission.error).toMatch(/Stopped by run limit: 2,200 of the 2,000 token limit/);
+    expect(mission.status).toBe('paused');
+    expect(mission.runLimitPause?.reason).toMatch(/2,200 of the 2,000 token limit/);
+    expect(mission.continuity).toBeTruthy();
+    expect(mission.continuity?.completedTasks.map((t) => t.id)).toEqual(['a']);
+    expect(mission.continuity?.pendingTasks.map((t) => t.id)).toEqual(['b', 'c', 'qa-review']);
+    expect(mission.error).toMatch(/Paused by run limit: 2,200 of the 2,000 token limit/);
     expect(mission.tasks.find((t) => t.id === 'c')!.status).toBe('pending');
     const texts = useAgentStore.getState().activity.map((a) => a.text);
     expect(texts.some((t) => t.startsWith('Run limit at 55%'))).toBe(false);
-    expect(texts.some((t) => t.startsWith('Run stopped: 2,200 of the 2,000 token limit'))).toBe(true);
+    expect(texts.some((t) => t.startsWith('Run paused by limit: 2,200 of the 2,000 token limit'))).toBe(true);
   });
 
   it('counts cached prompt tokens toward the run limit', async () => {
     callUsage = { inputTokens: 100, cacheReadTokens: 1900, outputTokens: 10, totalTokens: 2010 };
     await executeRun();
     expect(calls).toHaveLength(1);
+    expect(useAgentStore.getState().activeMission!.status).toBe('paused');
     expect(useAgentStore.getState().activeMission!.error).toContain('2,010 of the 2,000 token limit');
   });
 
@@ -111,8 +116,9 @@ describe('run limits in a live run', () => {
     await executeRun();
     const mission = useAgentStore.getState().activeMission!;
     expect(calls.length).toBe(3);
-    expect(mission.status).toBe('failed');
-    expect(mission.error).toMatch(/Stopped by run limit: Pulse spent \$2\.20 of the \$2\.00 allowed per agent/);
+    expect(mission.status).toBe('paused');
+    expect(mission.runLimitPause?.reason).toMatch(/Pulse spent \$2\.20 of the \$2\.00 allowed per agent/);
+    expect(mission.error).toMatch(/Paused by run limit: Pulse spent \$2\.20 of the \$2\.00 allowed per agent/);
     expect(mission.tasks.find((t) => t.id === 'qa-review')!.status).toBe('pending');
     useConnectionsStore.setState({ userPricing: {} });
   });

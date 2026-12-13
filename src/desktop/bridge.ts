@@ -33,7 +33,12 @@ export function statusFrom(state: ReturnType<typeof useAgentStore.getState>): De
     label = `${busy} agent${busy === 1 ? '' : 's'} working` + (total ? ` · ${done}/${total} tasks` : '');
   } else if (mission?.status === 'completed') label = 'Last run finished';
   else if (mission?.status === 'failed') label = 'Last run failed';
-  else if (mission?.status === 'paused') label = mission.providerLimit ? `Paused · ${mission.providerLimit.provider} usage limit` : 'Run paused';
+  else if (mission?.status === 'paused') {
+    if (mission.networkOutage) label = 'Paused · waiting for internet';
+    else if (mission.runLimitPause) label = 'Paused · run limit reached';
+    else if (mission.providerLimit) label = `Paused · ${mission.providerLimit.provider} usage limit`;
+    else label = 'Run paused';
+  }
   return { busy, label, running };
 }
 
@@ -115,9 +120,11 @@ export function installDesktopBridge(): () => void {
       const completed = mission.status === 'completed';
       const failed = mission.status === 'failed';
       const quotaPaused = mission.status === 'paused' && Boolean(mission.providerLimit);
+      const networkPaused = mission.status === 'paused' && Boolean(mission.networkOutage);
+      const limitPaused = mission.status === 'paused' && Boolean(mission.runLimitPause);
       const shouldNotify = (completed && prefs?.onRunComplete !== false)
         || (failed && prefs?.onRunFailed !== false)
-        || (quotaPaused && prefs?.onQuotaPause !== false);
+        || ((quotaPaused || networkPaused || limitPaused) && prefs?.onQuotaPause !== false);
       if (prefs?.playSound && shouldNotify) {
         playNotificationChime(completed ? 'success' : 'attention');
       }
@@ -129,6 +136,10 @@ export function installDesktopBridge(): () => void {
           api.notify('Run failed', mission.error || mission.title);
         } else if (quotaPaused && prefs?.onQuotaPause !== false) {
           api.notify('Run paused (quota)', `${mission.providerLimit!.provider} quota reached · waiting to resume`);
+        } else if (networkPaused && prefs?.onQuotaPause !== false) {
+          api.notify('Run paused (offline)', 'Waiting for internet to auto-resume');
+        } else if (limitPaused && prefs?.onQuotaPause !== false) {
+          api.notify('Run paused (limit)', mission.runLimitPause!.reason);
         }
       }
     }

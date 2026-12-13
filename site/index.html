@@ -465,7 +465,7 @@
           <p class="eyebrow">04 / DEVELOPER PLATFORM</p>
           <h2 id="developer-title">Script it. Embed it.<br /><span class="muted">Build on top of it.</span></h2>
         </div>
-        <p>Run missions headlessly from CI, launch detached server-owned background runs, connect external clients via 17 stdio MCP tools, query the 72-route OpenAPI 3.1 server, or inspect bundled Unix man pages.</p>
+        <p>Run missions headlessly from CI, launch detached server-owned background runs, connect external clients via 17 stdio MCP tools, query the 73-route OpenAPI 3.1 server, or inspect bundled Unix man pages.</p>
       </div>
 
       <div class="workbench reveal">
@@ -646,7 +646,7 @@ agent-hq --man api        # Works on Linux, macOS, Windows, or via npm start</co
         <details><summary>Does my code stay on my computer?</summary><p>The app, secrets, worktrees, progress ledger, and memory run locally. When you choose a cloud model, relevant task prompts and context go to that provider. Switch to Ollama for fully local inference. Desktop builds also check GitHub Releases for updates unless disabled.</p></details>
         <details><summary>How do agents keep context across long multi-session work?</summary><p>Aside from project lessons taught with <code>/remember</code> (which are injected context, not weight fine-tuning), the Persistent Progress Ledger tracks goals, locked decisions, checkpoints, and verified milestones on disk across restarts and context resets.</p></details>
         <details><summary>Can I share or import trained agent packs cleanly?</summary><p>Yes. Zero packs are pre-installed by default. Open <strong>Settings &rarr; Modular packs</strong> to cherry-pick agents, lessons, slash commands, or goal blueprints from starter or community <code>.agenthq-pack.json</code> files, export your own setup without secrets, and cleanly uninstall packs by provenance ID.</p></details>
-        <details><summary>Can I automate Agent HQ from CI or external editors?</summary><p>Yes. Use <code>agent-hq run</code> for headless Ask/Plan/Build missions, <code>agent-hq --mcp</code> for 17 stdio MCP tools (including detached background runs), or <code>agent-hq --serve</code> with the 72-route HTTP/SSE API documented in <code>GET /api/openapi.json</code> and <code>man 7 agent-hq-api</code>.</p></details>
+        <details><summary>Can I automate Agent HQ from CI or external editors?</summary><p>Yes. Use <code>agent-hq run</code> for headless Ask/Plan/Build missions, <code>agent-hq --mcp</code> for 17 stdio MCP tools (including detached background runs), or <code>agent-hq --serve</code> with the 73-route HTTP/SSE API documented in <code>GET /api/openapi.json</code> and <code>man 7 agent-hq-api</code>.</p></details>
         <details><summary>What should I know before installing desktop builds?</summary><p>Installers carry SHA-256 checksums, though installers are not yet code-signed so OS SmartScreen or Gatekeeper prompts may appear. Linux in-app <code>.deb</code>/<code>.rpm</code> updates support <code>systemd-run --user</code> to avoid AppArmor <code>NoNewPrivs</code> blocks. See <a href="https://github.com/orcalinux/agent-hq/blob/main/ROADMAP.md">ROADMAP.md</a> for open items.</p></details>
       </div>
     </section>
