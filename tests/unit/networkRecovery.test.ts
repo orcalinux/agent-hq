@@ -227,8 +227,11 @@ describe('network outage pause, auto-resume, limit pause, and self-orienting con
       probeNetworkMock.mockResolvedValue({ ok: true, online: true, checked: ['https://api.anthropic.com'], latencyMs: 5 });
 
       await vi.advanceTimersByTimeAsync(6_000);
-      // Flush async resume chain cleanly
-      for (let i = 0; i < 6; i++) await Promise.resolve();
+      vi.useRealTimers();
+      await vi.waitFor(
+        () => expect(useAgentStore.getState().activeMission?.status).toBe('completed'),
+        { timeout: 5_000 },
+      );
 
       const finished = useAgentStore.getState().activeMission!;
       expect(finished.status).toBe('completed');
@@ -314,7 +317,15 @@ describe('network outage pause, auto-resume, limit pause, and self-orienting con
     probeNetworkMock.mockResolvedValueOnce({ ok: true, online: true, checked: ['https://api.anthropic.com'], latencyMs: 5 });
 
     await vi.advanceTimersByTimeAsync(4_000);
-    for (let i = 0; i < 6; i++) await Promise.resolve();
+    vi.useRealTimers();
+    await vi.waitFor(
+      () => {
+        const state = useAgentStore.getState();
+        expect(state.pendingChatRetry).toBeNull();
+        expect(state.managerChatMessages.find((m) => m.id === pendingMsg.id)?.text).toBe('src/auth.ts exports `ok = true`.');
+      },
+      { timeout: 5_000 },
+    );
 
     const finalState = useAgentStore.getState();
     expect(finalState.pendingChatRetry).toBeNull();
