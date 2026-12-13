@@ -11,6 +11,14 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.32.1] — 2026-12-13
+
+### Fixed
+- **Concentric rounded composer controls & symmetric RTL/LTR scroll inset (`src/components/workspace/ChatInput.tsx`, `src/styles/globals.css`)**: Moved the composer `Preview` / `Edit` pill and circular `Expand` / `Collapse` button into a dedicated rounded top control strip (`composer-controls`) above a symmetrically inset `composer-scroll-inset` container so native thin scrollbars stay clear of both top-right LTR and top-left RTL `rounded-2xl` corners without overlapping composer text.
+- **Logical CSS properties for Arabic / RTL composer & Markdown rendering (`src/styles/globals.css`, `src/components/workspace/Markdown.tsx`)**: Switched composer padding (`padding-block` / `padding-inline`), Markdown list indentation (`padding-inline-start`), task list negative start offset (`-ms-4`), blockquotes (`border-inline-start`), and table headers (`text-align: start`) to CSS logical properties.
+- **Preview plain-text paste & image lightbox dialog hardening (`src/components/workspace/ChatInput.tsx`, `src/components/workspace/ChatPanel.tsx`)**: Preserved plain-text pastes while already in composer Markdown Preview mode (clearing stale caret refs cleanly), added declarative `closedby="any"` light-dismiss with bounding-box click fallback on the image preview `<dialog>`, and guarded `showModal()` against rapid double-click `InvalidStateError`.
+- **Expanded Playwright E2E composer & dialog regression tests (`tests/e2e/ui-regression.spec.ts`)**: Added layout geometry assertions for rounded control radii, LTR and Arabic RTL scrollbar corner insets, plain-text paste in Preview mode, and `closedby="any"` on the image lightbox dialog.
+
 ## [0.32.0] — 2026-12-13
 
 ### Added
