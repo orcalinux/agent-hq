@@ -289,14 +289,15 @@
   .prose-chat del { opacity: 0.72; }
   .prose-chat table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 12px;
     line-height: 1.45;
   }
   .prose-chat thead th {
     background: var(--surface-2);
     border-bottom: 1px solid var(--line);
-    padding: 0.42rem 0.65rem;
+    padding: 0.45rem 0.7rem;
     text-align: start;
     font-weight: 600;
     color: var(--fg);
@@ -304,8 +305,15 @@
   }
   .prose-chat tbody td {
     border-bottom: 1px solid var(--line);
-    padding: 0.4rem 0.65rem;
+    padding: 0.42rem 0.7rem;
     vertical-align: top;
+    font-variant-numeric: tabular-nums;
+  }
+  .prose-chat tbody tr:nth-child(even) td {
+    background: color-mix(in srgb, var(--surface-2) 40%, transparent);
+  }
+  .prose-chat tbody tr:hover td {
+    background: color-mix(in srgb, var(--surface-2) 78%, transparent);
   }
   .prose-chat tbody tr:last-child td { border-bottom: 0; }
   .prose-chat-user :not(pre) > code {
@@ -402,39 +410,52 @@
     }
   }
 
-  /* Bounded 2D scroll container for dense tables and lists */
-  .ahq-scroll {
+  /* Bounded scroll containers for dense tables and lists */
+  .ahq-scroll,
+  .ahq-scroll-x {
     --ahq-scroll-thumb: color-mix(in srgb, var(--fg-subtle) 70%, transparent);
     --ahq-scroll-thumb-hover: var(--fg-muted);
     --ahq-scroll-track: transparent;
-    overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: var(--ahq-scroll-thumb) var(--ahq-scroll-track);
-    scrollbar-gutter: stable;
   }
-  .ahq-scroll:hover {
+  .ahq-scroll {
+    overflow: auto;
+  }
+  .ahq-scroll-x {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .ahq-scroll:hover,
+  .ahq-scroll-x:hover {
     --ahq-scroll-thumb: var(--fg-muted);
   }
   @supports not (scrollbar-color: auto) {
-    .ahq-scroll {
+    .ahq-scroll,
+    .ahq-scroll-x {
       scrollbar-width: auto;
     }
-    .ahq-scroll::-webkit-scrollbar {
+    .ahq-scroll::-webkit-scrollbar,
+    .ahq-scroll-x::-webkit-scrollbar {
       width: 7px;
       height: 7px;
     }
-    .ahq-scroll::-webkit-scrollbar-thumb {
+    .ahq-scroll::-webkit-scrollbar-thumb,
+    .ahq-scroll-x::-webkit-scrollbar-thumb {
       background: var(--ahq-scroll-thumb);
       border-radius: 9999px;
       border: 1px solid transparent;
       background-clip: padding-box;
     }
-    .ahq-scroll::-webkit-scrollbar-thumb:hover {
+    .ahq-scroll::-webkit-scrollbar-thumb:hover,
+    .ahq-scroll-x::-webkit-scrollbar-thumb:hover {
       background: var(--ahq-scroll-thumb-hover);
     }
     .ahq-scroll::-webkit-scrollbar-track,
-    .ahq-scroll::-webkit-scrollbar-corner {
+    .ahq-scroll::-webkit-scrollbar-corner,
+    .ahq-scroll-x::-webkit-scrollbar-track,
+    .ahq-scroll-x::-webkit-scrollbar-corner {
       background: var(--ahq-scroll-track);
     }
   }

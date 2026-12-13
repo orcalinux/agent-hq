@@ -198,6 +198,7 @@ interface ParsedListItem {
 
 interface ParsedListNode {
   ordered: boolean;
+  start?: number;
   items: ParsedListItem[];
 }
 
@@ -205,7 +206,11 @@ function parseListBlock(lines: string[], start: number): { list: ParsedListNode;
   const firstMatch = LIST_ITEM_RE.exec(lines[start])!;
   const rootOrdered = Boolean(firstMatch[3]);
   const rootIndent = firstMatch[1].length;
-  const root: ParsedListNode = { ordered: rootOrdered, items: [] };
+  const root: ParsedListNode = {
+    ordered: rootOrdered,
+    start: rootOrdered ? Number.parseInt(firstMatch[3], 10) : undefined,
+    items: [],
+  };
   const stack: Array<{ indent: number; list: ParsedListNode }> = [{ indent: rootIndent, list: root }];
 
   let i = start;
@@ -232,7 +237,11 @@ function parseListBlock(lines: string[], start: number): { list: ParsedListNode;
     const top = stack[stack.length - 1];
     if (indent > top.indent && top.list.items.length > 0) {
       const parentItem = top.list.items[top.list.items.length - 1];
-      const childList: ParsedListNode = { ordered, items: [] };
+      const childList: ParsedListNode = {
+        ordered,
+        start: ordered ? Number.parseInt(match[3], 10) : undefined,
+        items: [],
+      };
       parentItem.children.push(childList);
       stack.push({ indent, list: childList });
     } else if (stack.length === 1 && ordered !== top.list.ordered && indent <= top.indent) {
@@ -253,24 +262,27 @@ function renderListNode(
   projectFiles?: Set<string>,
   onOpenFile?: (path: string) => void,
 ): ReactNode {
-  const Tag = list.ordered ? 'ol' : 'ul';
-  return (
-    <Tag key={key}>
-      {list.items.map((item, idx) => (
-        <li key={`${key}-${idx}`} className={item.checked !== undefined ? 'list-none -ms-4' : undefined}>
-          {item.checked !== undefined ? (
-            <label className="inline-flex items-start gap-1.5">
-              <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} className="mt-1 h-3 w-3 shrink-0 accent-[var(--accent)]" />
-              <span>{inline(item.text, projectFiles, onOpenFile)}</span>
-            </label>
-          ) : (
-            inline(item.text, projectFiles, onOpenFile)
-          )}
-          {item.children.map((child, cIdx) => renderListNode(child, `${key}-${idx}-c${cIdx}`, projectFiles, onOpenFile))}
-        </li>
-      ))}
-    </Tag>
-  );
+  const children = list.items.map((item, idx) => (
+    <li key={`${key}-${idx}`} className={item.checked !== undefined ? 'list-none -ms-4' : undefined}>
+      {item.checked !== undefined ? (
+        <label className="inline-flex items-start gap-1.5">
+          <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} className="mt-1 h-3 w-3 shrink-0 accent-[var(--accent)]" />
+          <span>{inline(item.text, projectFiles, onOpenFile)}</span>
+        </label>
+      ) : (
+        inline(item.text, projectFiles, onOpenFile)
+      )}
+      {item.children.map((child, cIdx) => renderListNode(child, `${key}-${idx}-c${cIdx}`, projectFiles, onOpenFile))}
+    </li>
+  ));
+  if (list.ordered) {
+    return (
+      <ol key={key} start={list.start && list.start !== 1 ? list.start : undefined}>
+        {children}
+      </ol>
+    );
+  }
+  return <ul key={key}>{children}</ul>;
 }
 
 /**
@@ -357,7 +369,7 @@ export const Markdown = memo(function Markdown({
       blocks.push(
         <div
           key={`b${blockKey++}`}
-          className="ahq-scroll my-2 overflow-x-auto rounded-lg border border-line bg-surface"
+          className="ahq-scroll-x my-2 rounded-lg border border-line bg-surface"
           tabIndex={0}
           role="region"
           aria-label="Markdown table"

@@ -488,7 +488,7 @@ test('composer converts pasted rich Markdown into formatted preview and renders 
     const dt = new DataTransfer();
     dt.setData(
       'text/html',
-      '<div><h3>Live status (production, tested today)</h3><table><thead><tr><th>URL</th><th>Live now</th></tr></thead><tbody><tr><td><code>/services/used-bedrooms</code></td><td><strong>200</strong></td></tr></tbody></table></div>',
+      '<div><h3>Live status (production, tested today)</h3><ol start="3"><li>Performance matrix</li></ol><table><thead><tr><th>URL</th><th>Live now</th></tr></thead><tbody><tr><td><code>/services/used-bedrooms</code></td><td><strong>200</strong></td></tr><tr><td><code>/services/used-sofas</code></td><td><strong>200</strong></td></tr></tbody></table></div>',
     );
     dt.setData('text/plain', 'Live status\nURL\tLive now\n/services/used-bedrooms\t200');
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
@@ -497,8 +497,38 @@ test('composer converts pasted rich Markdown into formatted preview and renders 
   const preview = page.getByTestId('composer-markdown-preview');
   await expect(preview).toBeVisible();
   await expect(preview.getByRole('heading', { name: 'Live status (production, tested today)' })).toBeVisible();
+  await expect(preview.locator('ol[start="3"]')).toHaveText('Performance matrix');
   await expect(preview.locator('table th')).toHaveText(['URL', 'Live now']);
-  await expect(preview.locator('table td code')).toHaveText('/services/used-bedrooms');
+  await expect(preview.locator('table tbody td code')).toHaveText(['/services/used-bedrooms', '/services/used-sofas']);
+
+  // Verify Markdown table fills its bordered container edge-to-edge without any right scrollbar gutter gap
+  const assertEdgeToEdgeTable = async (container: import('@playwright/test').Locator) => {
+    const metrics = await container.getByRole('region', { name: 'Markdown table' }).evaluate((wrap) => {
+      const tbl = wrap.querySelector('table');
+      const lastTh = tbl?.querySelector('thead th:last-child');
+      const lastTd = tbl?.querySelector('tbody tr:first-child td:last-child');
+      if (!tbl || !lastTh || !lastTd) return null;
+      const cs = getComputedStyle(wrap);
+      const wrapRect = wrap.getBoundingClientRect();
+      const tblRect = tbl.getBoundingClientRect();
+      const thRect = lastTh.getBoundingClientRect();
+      const tdRect = lastTd.getBoundingClientRect();
+      return {
+        overflowY: cs.overflowY,
+        leftDelta: Math.abs(tblRect.left - (wrapRect.left + parseFloat(cs.borderLeftWidth))),
+        rightDelta: Math.abs(tblRect.right - (wrapRect.right - parseFloat(cs.borderRightWidth))),
+        thRightDelta: Math.abs(thRect.right - tblRect.right),
+        tdRightDelta: Math.abs(tdRect.right - tblRect.right),
+      };
+    });
+    expect(metrics).not.toBeNull();
+    expect(metrics!.overflowY).toBe('hidden');
+    expect(metrics!.leftDelta).toBeLessThanOrEqual(1.5);
+    expect(metrics!.rightDelta).toBeLessThanOrEqual(1.5);
+    expect(metrics!.thRightDelta).toBeLessThanOrEqual(1.5);
+    expect(metrics!.tdRightDelta).toBeLessThanOrEqual(1.5);
+  };
+  await assertEdgeToEdgeTable(preview);
 
   // Verify concentric rounded controls sit cleanly above and inset from the rounded composer container
   const previewLayout = await page.evaluate(() => {
@@ -565,9 +595,12 @@ test('composer converts pasted rich Markdown into formatted preview and renders 
   expect(textareaValue).toContain('Follow-up plain note');
 
   await page.getByRole('button', { name: 'Send' }).click();
-  const renderedTable = page.locator('.prose-chat-user table');
+  const userBubble = page.locator('.prose-chat-user');
+  const renderedTable = userBubble.locator('table');
   await expect(renderedTable).toBeVisible();
-  await expect(renderedTable.locator('tbody td code')).toHaveText('/services/used-bedrooms');
+  await expect(userBubble.locator('ol[start="3"]')).toHaveText('Performance matrix');
+  await expect(renderedTable.locator('tbody td code')).toHaveText(['/services/used-bedrooms', '/services/used-sofas']);
+  await assertEdgeToEdgeTable(userBubble);
 
   // Verify RTL Arabic scrollable draft keeps both top-left and top-right inset clear of the rounded corner
   await textarea.fill('مرحبا بك في فحص التمرير والتنسيق\n'.repeat(16));
