@@ -11,6 +11,16 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.33.0] — 2026-12-13
+
+### Added
+- **Full ARM64 multi-architecture desktop packaging (`electron-builder.yml`, `scripts/electron-builder-hooks.mjs`, `scripts/merge-update-yml.mjs`)**: Added native `ARM64` installers alongside `x64` across Linux (`.deb`, `.rpm`, `AppImage`, `latest-linux-arm64.yml`), Windows (`.exe`, `.blockmap`, `nsis.buildUniversalInstaller: false` + merged dual-arch `latest.yml` for `electron-updater` architecture routing), and macOS (`arm64` & `x64`). Implemented SHA-512 lockfile-verified cross-arch `@lydell/node-pty` prebuild staging (`beforePack`), foreign-arch pruning and ELF/Mach-O/PE machine verification (`afterPack`), and automatic cleanup (`afterAllArtifactBuild`).
+- **QEMU ARM64 clean-install verification (`scripts/test-clean-install.sh`, `scripts/verify-linux-package.mjs`, `package.json`)**: Auto-detects target container architecture (`linux/arm64` vs `linux/amd64`), registers `qemu-aarch64` via `tonistiigi/binfmt` when running cross-arch on `x86_64` hosts, verifies package architecture metadata and `pty.node` prebuild paths without foreign-arch leakage, executes a live ARM64 `@lydell/node-pty` spawn check (`uname -m === aarch64`) using the packaged binary, and serves/verifies the UI health check (`dist:linux:x64`, `dist:linux:arm64`, `dist:linux:all`, `test:install:arm64`).
+- **Native ARM64 CI & Release pipelines and website downloads (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `site/`, `tests/unit/multiArchPackaging.test.ts`, `tests/site/website.spec.ts`)**: Added `ubuntu-24.04-arm` to CI unit tests, expanded the Release matrix to build natively on `ubuntu-latest`, `ubuntu-24.04-arm`, `windows-latest`, `windows-11-arm`, and `macos-latest` (`23` release assets with merged Windows `latest.yml`), and updated the download cards and tests for all 10 architecture-specific installer links.
+
+### Fixed
+- **macOS multi-arch native PTY bundling & desktop E2E isolation (`scripts/electron-builder-hooks.mjs`, `tests/desktop/desktop.spec.ts`)**: Pre-staged both `darwin-arm64` and `darwin-x64` optional prebuilds before `NpmNodeModulesCollector` caches the dependency graph so Intel macOS builds no longer miss `node-pty`, and isolated the quota-journal desktop E2E test workspace/config dirs so persisted cooldowns cannot leak into subsequent tests.
+
 ## [0.32.2] — 2026-12-13
 
 ### Fixed
