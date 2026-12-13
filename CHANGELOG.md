@@ -11,6 +11,14 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.33.1] — 2026-12-13
+
+### Fixed
+- **Windows `conpty.node` & `conpty.dll` native prebuild verification (`scripts/electron-builder-hooks.mjs`, `tests/unit/multiArchPackaging.test.ts`)**: Recognized Windows `@lydell/node-pty-win32-*` packages' native binary layout (`prebuilds/win32-<arch>/conpty.node` and `prebuilds/win32-<arch>/conpty/conpty.dll` instead of `pty.node`) in `expectedPrebuildRelativePath` and `afterPack`, with PE machine architecture validation for both `x64` and `arm64` installers.
+
+### Summary of 0.33.x Multi-Architecture Support
+- Ships native **`ARM64`** alongside **`x64`** installers across Linux (`.deb`, `.rpm`, `AppImage`, `latest-linux-arm64.yml`), Windows (`.exe`, `.blockmap`, merged multi-arch `latest.yml`), and macOS (`arm64` & `x64` `.dmg`/`.zip`), plus QEMU `binfmt` + Docker `linux/arm64` clean-install & live `node-pty` verification and website ARM64 download links.
+
 ## [0.33.0] — 2026-12-13
 
 ### Added
