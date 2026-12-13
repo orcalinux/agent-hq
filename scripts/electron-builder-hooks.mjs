@@ -110,9 +110,38 @@ async function fetchTarball(resolved) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+export function expectedPrebuildRelativePath(platform, arch) {
+  const binaryName = platform === 'win32' ? 'conpty.node' : 'pty.node';
+  return path.join('prebuilds', `${platform}-${arch}`, binaryName);
+}
+
+function verifyNativePrebuildDir(pkgDir, platform, arch, label) {
+  const relPrebuild = expectedPrebuildRelativePath(platform, arch);
+  const fullPrebuild = path.join(pkgDir, relPrebuild);
+  if (!fs.existsSync(fullPrebuild)) {
+    throw new Error(`${label} did not contain ${relPrebuild.replace(/\\/g, '/')}`);
+  }
+  const detectedArch = parseBinaryArch(fs.readFileSync(fullPrebuild));
+  if (detectedArch !== arch && !(platform === 'darwin' && detectedArch === 'universal')) {
+    throw new Error(`${label} native addon architecture mismatch: expected ${arch}, got ${detectedArch}`);
+  }
+
+  if (platform === 'win32') {
+    const relConptyDll = path.join('prebuilds', `${platform}-${arch}`, 'conpty', 'conpty.dll');
+    const fullConptyDll = path.join(pkgDir, relConptyDll);
+    if (!fs.existsSync(fullConptyDll)) {
+      throw new Error(`${label} did not contain ${relConptyDll.replace(/\\/g, '/')}`);
+    }
+    const dllArch = parseBinaryArch(fs.readFileSync(fullConptyDll));
+    if (dllArch !== arch) {
+      throw new Error(`${label} conpty.dll architecture mismatch: expected ${arch}, got ${dllArch}`);
+    }
+  }
+}
+
 async function stageNodePtyPackage(projectDir, platform, arch) {
   const targetDir = path.join(projectDir, 'node_modules', '@lydell', `node-pty-${platform}-${arch}`);
-  const expectedNode = path.join(targetDir, 'prebuilds', `${platform}-${arch}`, 'pty.node');
+  const expectedNode = path.join(targetDir, expectedPrebuildRelativePath(platform, arch));
   if (fs.existsSync(expectedNode)) {
     return false;
   }
@@ -139,15 +168,7 @@ async function stageNodePtyPackage(projectDir, platform, arch) {
     });
 
     const extractedPkgDir = path.join(tempWorkDir, extractDirName, 'package');
-    const extractedPrebuild = path.join(extractedPkgDir, 'prebuilds', `${platform}-${arch}`, 'pty.node');
-    if (!fs.existsSync(extractedPrebuild)) {
-      throw new Error(`Tarball for ${packageName} did not contain prebuilds/${platform}-${arch}/pty.node`);
-    }
-
-    const detectedArch = parseBinaryArch(fs.readFileSync(extractedPrebuild));
-    if (detectedArch !== arch) {
-      throw new Error(`Prebuild ${packageName} architecture mismatch: expected ${arch}, got ${detectedArch}`);
-    }
+    verifyNativePrebuildDir(extractedPkgDir, platform, arch, `Tarball for ${packageName}`);
 
     fs.rmSync(targetDir, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(targetDir), { recursive: true });
@@ -213,15 +234,8 @@ export async function afterPack(context) {
     }
   }
 
-  const expectedPtyNode = path.join(lydellDir, expectedPkgDirName, 'prebuilds', `${platform}-${targetArch}`, 'pty.node');
-  if (!fs.existsSync(expectedPtyNode)) {
-    throw new Error(`Missing target native prebuild at ${expectedPtyNode}`);
-  }
-
-  const ptyArch = parseBinaryArch(fs.readFileSync(expectedPtyNode));
-  if (ptyArch !== targetArch && !(platform === 'darwin' && ptyArch === 'universal')) {
-    throw new Error(`Bundled pty.node architecture mismatch: expected ${targetArch}, got ${ptyArch}`);
-  }
+  const expectedPkgDir = path.join(lydellDir, expectedPkgDirName);
+  verifyNativePrebuildDir(expectedPkgDir, platform, targetArch, `Bundled ${expectedPkgDirName}`);
 
   if (platform === 'linux') {
     const executablePath = path.join(context.appOutDir, context.packager.executableName);

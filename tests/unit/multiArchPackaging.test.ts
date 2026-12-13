@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  afterPack,
   archNameFromEnum,
+  expectedPrebuildRelativePath,
   parseBinaryArch,
   parseElfMachine,
   readLockedNodePtyEntry,
@@ -151,6 +155,51 @@ describe('binary architecture inspection and package-lock prebuilds', () => {
     }
 
     expect(() => readLockedNodePtyEntry(lockPath, 'freebsd', 'riscv64')).toThrow(/Missing resolved tarball metadata/);
+  });
+
+  it('resolves platform-specific node-pty prebuild paths and prunes/verifies Windows ARM64 unpacked dirs in afterPack', async () => {
+    expect(expectedPrebuildRelativePath('linux', 'x64')).toBe(path.join('prebuilds', 'linux-x64', 'pty.node'));
+    expect(expectedPrebuildRelativePath('linux', 'arm64')).toBe(path.join('prebuilds', 'linux-arm64', 'pty.node'));
+    expect(expectedPrebuildRelativePath('darwin', 'arm64')).toBe(path.join('prebuilds', 'darwin-arm64', 'pty.node'));
+    expect(expectedPrebuildRelativePath('darwin', 'x64')).toBe(path.join('prebuilds', 'darwin-x64', 'pty.node'));
+    expect(expectedPrebuildRelativePath('win32', 'x64')).toBe(path.join('prebuilds', 'win32-x64', 'conpty.node'));
+    expect(expectedPrebuildRelativePath('win32', 'arm64')).toBe(path.join('prebuilds', 'win32-arm64', 'conpty.node'));
+
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-hq-afterpack-'));
+    try {
+      const resourcesDir = path.join(tmpOut, 'resources');
+      const lydellDir = path.join(resourcesDir, 'app.asar.unpacked', 'node_modules', '@lydell');
+      const armPrebuildDir = path.join(lydellDir, 'node-pty-win32-arm64', 'prebuilds', 'win32-arm64');
+      const x64PrebuildDir = path.join(lydellDir, 'node-pty-win32-x64', 'prebuilds', 'win32-x64');
+      fs.mkdirSync(path.join(armPrebuildDir, 'conpty'), { recursive: true });
+      fs.mkdirSync(x64PrebuildDir, { recursive: true });
+      fs.mkdirSync(path.join(lydellDir, 'node-pty'), { recursive: true });
+
+      fs.writeFileSync(path.join(armPrebuildDir, 'conpty.node'), makePeHeader(0xaa64));
+      fs.writeFileSync(path.join(armPrebuildDir, 'conpty', 'conpty.dll'), makePeHeader(0xaa64));
+      fs.writeFileSync(path.join(x64PrebuildDir, 'conpty.node'), makePeHeader(0x8664));
+
+      const mockContext = {
+        electronPlatformName: 'win32',
+        arch: 3, // Arch.arm64
+        appOutDir: tmpOut,
+        packager: {
+          executableName: 'Agent HQ',
+          getResourcesDir: () => resourcesDir,
+        },
+      };
+
+      await afterPack(mockContext);
+      expect(fs.existsSync(path.join(lydellDir, 'node-pty-win32-x64'))).toBe(false);
+      expect(fs.existsSync(path.join(lydellDir, 'node-pty'))).toBe(true);
+      expect(fs.existsSync(path.join(armPrebuildDir, 'conpty.node'))).toBe(true);
+
+      // Corrupt conpty.dll with x64 PE machine and confirm afterPack rejects the arch mismatch.
+      fs.writeFileSync(path.join(armPrebuildDir, 'conpty', 'conpty.dll'), makePeHeader(0x8664));
+      await expect(afterPack(mockContext)).rejects.toThrow(/conpty\.dll architecture mismatch/);
+    } finally {
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
   });
 });
 
