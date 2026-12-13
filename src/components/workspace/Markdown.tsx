@@ -257,7 +257,7 @@ function renderListNode(
   return (
     <Tag key={key}>
       {list.items.map((item, idx) => (
-        <li key={`${key}-${idx}`} className={item.checked !== undefined ? 'list-none -ml-4' : undefined}>
+        <li key={`${key}-${idx}`} className={item.checked !== undefined ? 'list-none -ms-4' : undefined}>
           {item.checked !== undefined ? (
             <label className="inline-flex items-start gap-1.5">
               <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} className="mt-1 h-3 w-3 shrink-0 accent-[var(--accent)]" />

@@ -500,15 +500,98 @@ test('composer converts pasted rich Markdown into formatted preview and renders 
   await expect(preview.locator('table th')).toHaveText(['URL', 'Live now']);
   await expect(preview.locator('table td code')).toHaveText('/services/used-bedrooms');
 
+  // Verify concentric rounded controls sit cleanly above and inset from the rounded composer container
+  const previewLayout = await page.evaluate(() => {
+    const controls = document.querySelector('[data-testid="composer-controls"]') as HTMLElement | null;
+    const previewEl = document.querySelector('[data-testid="composer-markdown-preview"]') as HTMLElement | null;
+    const outer = previewEl?.closest('.rounded-2xl') as HTMLElement | null;
+    const btns = Array.from(controls?.querySelectorAll('button') ?? []) as HTMLButtonElement[];
+    if (!controls || !previewEl || !outer || btns.length < 2) return null;
+    const cRect = controls.getBoundingClientRect();
+    const pRect = previewEl.getBoundingClientRect();
+    const oRect = outer.getBoundingClientRect();
+    return {
+      radii: btns.map((b) => parseFloat(getComputedStyle(b).borderTopLeftRadius)),
+      controlsAboveScroll: cRect.bottom <= pRect.top + 1,
+      insetLeft: pRect.left - oRect.left,
+      insetRight: oRect.right - pRect.right,
+      insetTop: pRect.top - oRect.top,
+    };
+  });
+  expect(previewLayout).not.toBeNull();
+  for (const r of previewLayout!.radii) expect(r).toBeGreaterThanOrEqual(12);
+  expect(previewLayout!.controlsAboveScroll).toBe(true);
+  expect(previewLayout!.insetLeft).toBeGreaterThanOrEqual(6);
+  expect(previewLayout!.insetRight).toBeGreaterThanOrEqual(6);
+  expect(previewLayout!.insetTop).toBeGreaterThanOrEqual(6);
+
+  // Pasting plain text while already in Preview mode appends to the draft without dropping Preview
+  await preview.evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', 'Follow-up plain note');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(preview).toContainText('Follow-up plain note');
+
   await page.getByRole('button', { name: 'Edit Markdown', exact: true }).click();
-  const textareaValue = await page.getByRole('textbox', { name: 'Message Sovereign' }).inputValue();
+  const textarea = page.getByRole('textbox', { name: 'Message Sovereign' });
+  const editLayout = await textarea.evaluate((el) => {
+    const controls = document.querySelector('[data-testid="composer-controls"]') as HTMLElement | null;
+    const outer = el.closest('.rounded-2xl') as HTMLElement | null;
+    if (!controls || !outer) return null;
+    const cRect = controls.getBoundingClientRect();
+    const tRect = el.getBoundingClientRect();
+    const oRect = outer.getBoundingClientRect();
+    return {
+      controlsAboveTextarea: cRect.bottom <= tRect.top + 1,
+      insetLeft: tRect.left - oRect.left,
+      insetRight: oRect.right - tRect.right,
+      insetTop: tRect.top - oRect.top,
+    };
+  });
+  expect(editLayout).toEqual({
+    controlsAboveTextarea: true,
+    insetLeft: expect.any(Number),
+    insetRight: expect.any(Number),
+    insetTop: expect.any(Number),
+  });
+  expect(editLayout!.insetLeft).toBeGreaterThanOrEqual(6);
+  expect(editLayout!.insetRight).toBeGreaterThanOrEqual(6);
+  expect(editLayout!.insetTop).toBeGreaterThanOrEqual(6);
+
+  const textareaValue = await textarea.inputValue();
   expect(textareaValue).toContain('### Live status (production, tested today)');
   expect(textareaValue).toContain('| `/services/used-bedrooms` | **200** |');
+  expect(textareaValue).toContain('Follow-up plain note');
 
   await page.getByRole('button', { name: 'Send' }).click();
   const renderedTable = page.locator('.prose-chat-user table');
   await expect(renderedTable).toBeVisible();
   await expect(renderedTable.locator('tbody td code')).toHaveText('/services/used-bedrooms');
+
+  // Verify RTL Arabic scrollable draft keeps both top-left and top-right inset clear of the rounded corner
+  await textarea.fill('مرحبا بك في فحص التمرير والتنسيق\n'.repeat(16));
+  const rtlLayout = await textarea.evaluate((el) => {
+    const outer = el.closest('.rounded-2xl') as HTMLElement | null;
+    if (!outer) return null;
+    const tRect = el.getBoundingClientRect();
+    const oRect = outer.getBoundingClientRect();
+    return {
+      direction: getComputedStyle(el).direction,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      insetLeft: tRect.left - oRect.left,
+      insetRight: oRect.right - tRect.right,
+      insetTop: tRect.top - oRect.top,
+    };
+  });
+  expect(rtlLayout).not.toBeNull();
+  expect(rtlLayout!.direction).toBe('rtl');
+  expect(rtlLayout!.scrollHeight).toBeGreaterThan(rtlLayout!.clientHeight);
+  expect(rtlLayout!.insetLeft).toBeGreaterThanOrEqual(6);
+  expect(rtlLayout!.insetRight).toBeGreaterThanOrEqual(6);
+  expect(rtlLayout!.insetTop).toBeGreaterThanOrEqual(6);
+  await textarea.fill('');
   expect(errors).toEqual([]);
 });
 
@@ -582,6 +665,7 @@ test('composer accepts pasted and uploaded images, sends them to /api/chat, and 
   await sentImg.click();
   const dialog = page.getByRole('dialog', { name: 'screenshot.png' });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute('closedby', 'any');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect(errors).toEqual([]);

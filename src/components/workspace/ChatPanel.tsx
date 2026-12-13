@@ -443,7 +443,10 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
 
   const openLightbox = (img: ChatImageAttachment) => {
     setLightboxImage(img);
-    requestAnimationFrame(() => lightboxRef.current?.showModal());
+    requestAnimationFrame(() => {
+      const dialog = lightboxRef.current;
+      if (dialog && !dialog.open) dialog.showModal();
+    });
   };
 
   const closeLightbox = () => {
@@ -760,10 +763,18 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
           </div>
           <dialog
             ref={lightboxRef}
+            {...({ closedby: 'any' } as Record<string, string>)}
             aria-label={lightboxImage?.name ?? 'Image preview'}
             onClose={() => setLightboxImage(null)}
             onClick={(e) => {
-              if (e.target === e.currentTarget) closeLightbox();
+              if ('closedBy' in HTMLDialogElement.prototype || e.target !== e.currentTarget) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const inside =
+                rect.top <= e.clientY
+                && e.clientY <= rect.top + rect.height
+                && rect.left <= e.clientX
+                && e.clientX <= rect.left + rect.width;
+              if (!inside) closeLightbox();
             }}
             className="m-auto max-h-[90vh] max-w-[90vw] rounded-2xl border border-line-strong bg-surface p-3 text-fg shadow-pop backdrop:bg-black/70"
           >

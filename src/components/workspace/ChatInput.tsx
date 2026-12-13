@@ -141,6 +141,7 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
       setSelectionEnd(nextCaret);
       setDismissed(false);
     } else {
+      pendingCaret.current = null;
       const next = value.trim() ? `${value.replace(/\s+$/, '')}\n\n${inserted}` : inserted;
       onChange(next);
     }
@@ -184,11 +185,11 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
       }
     }
 
-    if (plain && hasRichMarkdown(plain)) {
+    if (plain && (hasRichMarkdown(plain) || previewMode)) {
       event.preventDefault();
       insertPastedText(plain, true);
     }
-  }, [insertPastedText, onPasteImages]);
+  }, [insertPastedText, onPasteImages, previewMode]);
 
   const switchToEdit = useCallback(() => {
     setPreviewMode(false);
@@ -241,17 +242,19 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
     }
   };
 
+  const showControls = richContent || previewMode || expanded;
+
   return (
     <>
-      <div className="relative">
-        {richContent || previewMode || expanded ? (
-          <div className="absolute right-2 top-1.5 z-10 flex items-center gap-1">
+      <div>
+        {showControls ? (
+          <div data-testid="composer-controls" className={cn('flex items-center justify-end gap-1.5', compact ? 'px-2 pt-1.5 pb-0.5' : 'px-2.5 pt-2 pb-0.5')}>
             {value.trim() ? (
               <button
                 type="button"
                 onClick={() => (previewMode ? switchToEdit() : setPreviewMode(true))}
                 aria-label={previewMode ? 'Edit Markdown' : 'Preview formatted Markdown'}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-2/90 px-1.5 py-0.5 text-[10.5px] font-medium text-fg-muted backdrop-blur-sm transition-colors hover:border-line-strong hover:text-fg"
+                className="inline-flex h-6 items-center gap-1 rounded-full border border-line bg-surface-2/90 px-2.5 text-[11px] font-medium text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
               >
                 {previewMode ? <Pencil className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                 <span>{previewMode ? 'Edit' : 'Preview'}</span>
@@ -261,76 +264,77 @@ export function ChatInput({ value, onChange, onSend, placeholder, compact = fals
               type="button"
               onClick={() => setExpanded((e) => !e)}
               aria-label={expanded ? 'Collapse composer' : 'Expand composer'}
-              className="inline-flex items-center justify-center rounded-md border border-line bg-surface-2/90 p-1 text-fg-muted backdrop-blur-sm transition-colors hover:border-line-strong hover:text-fg"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-2/90 text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
             >
               {expanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             </button>
           </div>
         ) : null}
-        {previewMode && value.trim() ? (
-          <div
-            data-testid="composer-markdown-preview"
-            tabIndex={0}
-            onPaste={handlePaste}
-            onDoubleClick={switchToEdit}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                onSend();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                switchToEdit();
-              }
-            }}
-            aria-label="Formatted Markdown preview"
-            className={cn(
-              'ahq-scroll px-3 pb-1.5 pt-2.5 text-[13px] focus:outline-none',
-              expanded ? 'max-h-[min(460px,55vh)] min-h-[4rem]' : compact ? 'max-h-[min(168px,26vh)] min-h-[2.75rem]' : 'max-h-[min(220px,32vh)] min-h-[3.25rem]',
-              (richContent || previewMode || expanded) && 'pr-24',
-            )}
-          >
-            <Markdown text={value} projectFiles={projectFiles} onOpenFile={onOpenFile} />
-          </div>
-        ) : (
-          <div
-            className={cn('ahq-chat-input-wrap', compact ? 'text-[13px] leading-[1.45]' : 'text-[13.5px] leading-[1.5]')}
-            data-compact={compact ? 'true' : undefined}
-            data-expanded={expanded ? 'true' : undefined}
-            data-replicated-value={value}
-          >
-            <textarea
-              ref={inputRef}
-              id="orchestrator-input"
-              value={value}
-              onChange={(event) => {
-                onChange(event.target.value);
-                syncSelection();
-                setDismissed(false);
-              }}
-              onFocus={() => {
-                setFocused(true);
-                syncSelection();
-              }}
-              onBlur={() => setFocused(false)}
+        <div
+          data-testid="composer-scroll-inset"
+          className={showControls ? (compact ? 'px-1.5 pt-0.5' : 'px-2 pt-0.5') : (compact ? 'px-1.5 pt-1.5' : 'px-2 pt-2')}
+        >
+          {previewMode && value.trim() ? (
+            <div
+              data-testid="composer-markdown-preview"
+              tabIndex={0}
               onPaste={handlePaste}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              onKeyDown={onKeyDown}
-              rows={2}
-              dir="auto"
-              placeholder={placeholder}
-              aria-label="Message Sovereign"
-              aria-autocomplete="list"
-              aria-controls={open ? listId : undefined}
-              aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
-              aria-describedby={hintId}
+              onDoubleClick={switchToEdit}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  onSend();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  switchToEdit();
+                }
+              }}
+              aria-label="Formatted Markdown preview"
               className={cn(
-                'ahq-chat-textarea bg-transparent placeholder:text-fg-subtle focus:outline-none',
-                (richContent || expanded) && 'pr-24',
+                'ahq-scroll pb-1.5 ps-1 pe-1.5 pt-1 text-[13px] focus:outline-none',
+                expanded ? 'max-h-[min(460px,55vh)] min-h-[4rem]' : compact ? 'max-h-[min(168px,26vh)] min-h-[2.75rem]' : 'max-h-[min(220px,32vh)] min-h-[3.25rem]',
               )}
-            />
-          </div>
-        )}
+            >
+              <Markdown text={value} projectFiles={projectFiles} onOpenFile={onOpenFile} />
+            </div>
+          ) : (
+            <div
+              className={cn('ahq-chat-input-wrap', compact ? 'text-[13px] leading-[1.45]' : 'text-[13.5px] leading-[1.5]')}
+              data-compact={compact ? 'true' : undefined}
+              data-expanded={expanded ? 'true' : undefined}
+              data-replicated-value={value}
+            >
+              <textarea
+                ref={inputRef}
+                id="orchestrator-input"
+                value={value}
+                onChange={(event) => {
+                  onChange(event.target.value);
+                  syncSelection();
+                  setDismissed(false);
+                }}
+                onFocus={() => {
+                  setFocused(true);
+                  syncSelection();
+                }}
+                onBlur={() => setFocused(false)}
+                onPaste={handlePaste}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onKeyDown={onKeyDown}
+                rows={2}
+                dir="auto"
+                placeholder={placeholder}
+                aria-label="Message Sovereign"
+                aria-autocomplete="list"
+                aria-controls={open ? listId : undefined}
+                aria-activedescendant={open && suggestions.length ? optionId(selected) : undefined}
+                aria-describedby={hintId}
+                className="ahq-chat-textarea bg-transparent placeholder:text-fg-subtle focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
       </div>
       <div id={hintId} className={cn(compact ? 'px-2.5 py-0.5' : 'px-3 pb-1 pt-0.5', 'text-[10.5px] text-fg-subtle')}>Type / for commands · @ for agents · # for tasks · Paste Markdown or images</div>
       <span role="status" className="sr-only">
