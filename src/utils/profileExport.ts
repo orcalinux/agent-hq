@@ -44,6 +44,8 @@ export interface SettingsProfileV1 {
   maxParallel: number;
   approvalMode: ApprovalMode;
   learningMode: LearningMode;
+  autoLearning?: boolean;
+  autoCreateSpecialists?: boolean;
   modelScope: ModelScope;
   complexityRouting: boolean;
   forceSetup: boolean;
@@ -113,7 +115,7 @@ export function exportSettingsProfile(state: Pick<
   | 'verificationCommand'
   | 'customCommands'
   | 'notificationPrefs'
->): SettingsProfileV1 {
+> & { autoLearning?: boolean; autoCreateSpecialists?: boolean }): SettingsProfileV1 {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
@@ -124,6 +126,8 @@ export function exportSettingsProfile(state: Pick<
     maxParallel: Math.max(0, Math.floor(state.maxParallel)),
     approvalMode: state.approvalMode,
     learningMode: state.learningMode,
+    autoLearning: typeof state.autoLearning === 'boolean' ? state.autoLearning : true,
+    autoCreateSpecialists: typeof state.autoCreateSpecialists === 'boolean' ? state.autoCreateSpecialists : true,
     modelScope: state.modelScope,
     complexityRouting: Boolean(state.complexityRouting),
     forceSetup: Boolean(state.forceSetup),
@@ -181,6 +185,8 @@ export function parseSettingsProfile(
     maxParallel,
     approvalMode: APPROVALS.has(rec.approvalMode as ApprovalMode) ? (rec.approvalMode as ApprovalMode) : 'ask',
     learningMode: LEARNINGS.has(rec.learningMode as LearningMode) ? (rec.learningMode as LearningMode) : 'every-run',
+    autoLearning: typeof rec.autoLearning === 'boolean' ? rec.autoLearning : true,
+    autoCreateSpecialists: typeof rec.autoCreateSpecialists === 'boolean' ? rec.autoCreateSpecialists : true,
     modelScope: SCOPES.has(rec.modelScope as ModelScope) ? (rec.modelScope as ModelScope) : 'any',
     complexityRouting: typeof rec.complexityRouting === 'boolean' ? rec.complexityRouting : true,
     forceSetup: typeof rec.forceSetup === 'boolean' ? rec.forceSetup : false,
@@ -204,6 +210,10 @@ export function applySettingsProfile(profile: SettingsProfileV1): void {
   const store = useAgentStore.getState();
   store.setThemePreference(profile.themePreference);
   store.setTypography(profile.typography);
+  const autoLearningPatch: Partial<{ autoLearning: boolean; autoCreateSpecialists: boolean }> = {
+    autoLearning: typeof profile.autoLearning === 'boolean' ? profile.autoLearning : true,
+    autoCreateSpecialists: typeof profile.autoCreateSpecialists === 'boolean' ? profile.autoCreateSpecialists : true,
+  };
   useAgentStore.setState({
     teamStrategy: profile.teamStrategy,
     maxParallel: profile.maxParallel,
@@ -223,5 +233,6 @@ export function applySettingsProfile(profile: SettingsProfileV1): void {
     verificationCommand: profile.verificationCommand,
     customCommands: profile.customCommands,
     notificationPrefs: profile.notificationPrefs,
+    ...(autoLearningPatch as unknown as Partial<AgentStoreState>),
   });
 }

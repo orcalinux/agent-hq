@@ -8,7 +8,7 @@ export const LESSONS_FILE = `${MEMORY_DIR}/lessons.json`;
 export const EMBEDDINGS_FILE = `${MEMORY_DIR}/embeddings.json`;
 export const TEAM = 'team';
 export const LESSON_KINDS = ['convention', 'pitfall', 'decision', 'preference', 'fact'] as const;
-export const LESSON_SOURCES = ['qa', 'mentor', 'verification', 'reflection', 'user'] as const;
+export const LESSON_SOURCES = ['qa', 'mentor', 'verification', 'reflection', 'user', 'auto'] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
 export type LessonSource = (typeof LESSON_SOURCES)[number];
 

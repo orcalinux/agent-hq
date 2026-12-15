@@ -1,6 +1,7 @@
 export const LESSON_KINDS = ['convention', 'pitfall', 'decision', 'preference', 'fact'] as const;
+export const LESSON_SOURCES = ['qa', 'mentor', 'verification', 'reflection', 'user', 'auto'] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
-export type LessonSource = 'qa' | 'mentor' | 'verification' | 'reflection' | 'user';
+export type LessonSource = (typeof LESSON_SOURCES)[number];
 
 /** Lessons tagged "team" apply to every agent. */
 export const TEAM_MEMORY = 'team';
@@ -65,4 +66,5 @@ export const LESSON_SOURCE_LABEL: Record<LessonSource, string> = {
   verification: 'Verification',
   reflection: 'Run reflection',
   user: 'Taught by you',
+  auto: 'Auto-learned',
 };

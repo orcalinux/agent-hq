@@ -36,6 +36,7 @@ function LessonItem({ lesson, matchedBy }: { lesson: Lesson; matchedBy?: MemoryS
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Badge tone={KIND_TONE[lesson.kind]}>{LESSON_KIND_LABEL[lesson.kind]}</Badge>
             {lesson.agentId === TEAM_MEMORY ? <Badge>Team</Badge> : null}
+            {lesson.source === 'auto' ? <Badge tone="accent">Auto-learned</Badge> : null}
             {lesson.pinned ? <Badge tone="accent"><Pin className="h-3 w-3" /> Pinned</Badge> : null}
             {matchedBy?.map((m) => <Badge key={m} tone="success">{m === 'meaning' ? 'Similar meaning' : 'Keyword match'}</Badge>)}
           </div>
@@ -134,7 +135,7 @@ export function AgentMemory({ agent }: { agent: AgentProfile }) {
       icon={Brain}
       tint="#9333EA"
       title="Memory"
-      hint={stats.count ? `${stats.count} lesson${stats.count === 1 ? '' : 's'} · ${stats.thisWeek} this week` : 'Learns from reviews and runs'}
+      hint={stats.count ? `${stats.count} lesson${stats.count === 1 ? '' : 's'} · ${stats.thisWeek} this week` : 'Learns automatically and from runs'}
       bodyClassName="p-0"
     >
       <div className="grid grid-cols-3 divide-x divide-line border-b border-line text-center" data-testid="memory-stats">
@@ -193,7 +194,7 @@ export function AgentMemory({ agent }: { agent: AgentProfile }) {
         <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">{mine.map((l) => <LessonItem key={l.id} lesson={l} />)}</ul>
       ) : (
         <p className="px-3.5 py-3 text-[12px] text-fg-subtle">
-          No lessons yet. {agent.name} writes them after runs, from QA and mentor feedback, and from what you teach here or with /remember @{agent.name} in the chat.
+          No lessons yet. {agent.name} learns automatically from durable rules in your messages, after runs, and from QA and mentor feedback — or teach and override directly here or with /remember @{agent.name} in the chat.
         </p>
       )}
       {team ? <p className="border-t border-line px-3.5 py-2 text-[11px] text-fg-subtle">{team} team lesson{team === 1 ? '' : 's'} also apply to {agent.name}.</p> : null}

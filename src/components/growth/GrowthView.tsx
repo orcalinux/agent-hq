@@ -63,6 +63,7 @@ function KindMix({ kinds, total }: { kinds: Record<LessonKind, number>; total: n
 function GrowthCard({ growth, onOpen }: { growth: AgentGrowth; onOpen: () => void }) {
   const { agent, level } = growth;
   const count = growth.lessons.length;
+  const autoLearned = growth.lessons.filter((l) => l.source === 'auto').length;
   return (
     <article
       aria-label={`${agent.name} growth`}
@@ -126,13 +127,17 @@ function GrowthCard({ growth, onOpen }: { growth: AgentGrowth; onOpen: () => voi
           </div>
           <div className="text-right text-[11px] text-fg-subtle">
             <p className="tabular-nums" title="Lessons learned from QA, mentor and verification feedback">{growth.fromFeedback} from reviews</p>
+            <p className="tabular-nums" title="Automatically learned from durable project knowledge">{autoLearned} auto-learned</p>
             <p className="tabular-nums">{growth.taughtByYou} taught by you</p>
           </div>
         </div>
 
         {growth.latest ? (
           <div className="rounded-lg border border-line bg-surface-2/50 px-2.5 py-2">
-            <p className="truncate text-[10.5px] text-fg-subtle">Latest · {LESSON_SOURCE_LABEL[growth.latest.source]} · {fmtRelative(growth.latest.updatedAt)}</p>
+            <div className="flex items-center gap-1.5">
+              <p className="min-w-0 flex-1 truncate text-[10.5px] text-fg-subtle">Latest · {LESSON_SOURCE_LABEL[growth.latest.source]} · {fmtRelative(growth.latest.updatedAt)}</p>
+              {growth.latest.source === 'auto' ? <Badge tone="accent" className="shrink-0">Auto-learned</Badge> : null}
+            </div>
             <Truncate as="p" lines={2} className="text-[12px] leading-snug">{growth.latest.text}</Truncate>
           </div>
         ) : null}
@@ -207,9 +212,10 @@ export default function GrowthView() {
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {error ? <p role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">{error}</p> : null}
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" data-testid="growth-totals">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-testid="growth-totals">
           <StatTile label="Lessons learned" value={lessons.length} hint={`${weekly[weekly.length - 1]} this week`} />
           <StatTile label="From review feedback" value={lessons.filter((l) => FEEDBACK_SOURCES.includes(l.source)).length} hint="QA, mentor and verification" />
+          <StatTile label="Auto-learned" value={lessons.filter((l) => l.source === 'auto').length} hint="Automatically extracted from durable messages" />
           <StatTile label="Taught by you" value={lessons.filter((l) => l.source === 'user').length} hint="Agent panels and /remember" />
           <StatTile label="Used in prompts" value={lessons.reduce((n, l) => n + l.uses, 0)} hint={`${team.length} shared by the team`} />
           <StatTile label="Most experienced" value={top && top.score > 0 ? top.agent.name : '—'} hint={top && top.score > 0 ? `${top.level.name} · ${top.score} pts` : 'Nobody has learned yet'} />
@@ -221,7 +227,7 @@ export default function GrowthView() {
             <div className="min-w-0 space-y-0.5">
               <p className="text-[13px] font-medium">No lessons yet</p>
               <p className="text-[12px] text-fg-muted">
-                Agents learn from QA and mentor feedback and after each run. Teach one directly with <code className="font-mono">/remember @Name …</code> in the chat or from its Memory panel. Each agent levels up from Newcomer to Expert as its lessons are confirmed, used and its tasks succeed.
+                Agents learn automatically from durable rules in your messages, as well as from QA and mentor feedback after each run. You can always override or teach one directly with <code className="font-mono">/remember @Name …</code> in the chat or from its Memory panel. Each agent levels up from Newcomer to Expert as its lessons are confirmed, used and its tasks succeed.
               </p>
             </div>
           </div>
@@ -250,6 +256,7 @@ export default function GrowthView() {
                         <Truncate className="text-[12.5px]">{l.text}</Truncate>
                         <p className="truncate text-[11px] text-fg-subtle">{agent?.name ?? 'Whole team'} · {LESSON_SOURCE_LABEL[l.source]} · {fmtRelative(l.updatedAt)}</p>
                       </div>
+                      {l.source === 'auto' ? <Badge tone="accent" className="shrink-0">Auto-learned</Badge> : null}
                       <span className="h-2 w-2 shrink-0 rounded-full" title={LESSON_KIND_LABEL[l.kind]} style={{ background: KIND_COLOR[l.kind] }} />
                     </li>
                   );
