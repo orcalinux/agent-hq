@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { memo, type ReactElement } from 'react';
 import type { DeskSize, Door, Facing, Rect } from './officePlan';
 
 function stripes(size: number, step: number, vertical: boolean, ox = 0, oy = 0): string {
@@ -215,7 +215,7 @@ export function deskDepth(size: DeskSize): number {
   return size === 'exec' ? 50 : 40;
 }
 
-export function Desk({ x, y, facing, size = 'std', occupied, busy, accent, index }: { x: number; y: number; facing: Facing; size?: DeskSize; occupied: boolean; busy: boolean; accent?: string; index: number }) {
+export const Desk = memo(function Desk({ x, y, facing, size = 'std', occupied, busy, accent, index }: { x: number; y: number; facing: Facing; size?: DeskSize; occupied: boolean; busy: boolean; accent?: string; index: number }) {
   const w = size === 'exec' ? 136 : size === 'small' ? 78 : 92;
   const d = deskDepth(size);
   const top = -24 - d;
@@ -253,7 +253,7 @@ export function Desk({ x, y, facing, size = 'std', occupied, busy, accent, index
       )}
     </g>
   );
-}
+});
 
 export function Sofa({ x, y, w, h = 30, rot = 0, frame = '#3d4552', back = '#4a5363', seat = '#58627a', pillow = '#c9a227' }: { x: number; y: number; w: number; h?: number; rot?: number; frame?: string; back?: string; seat?: string; pillow?: string }) {
   const n = Math.max(2, Math.round((w - 18) / 34));
@@ -573,3 +573,26 @@ export function Extinguisher({ x, y }: { x: number; y: number }) {
     </g>
   );
 }
+
+/** Corridor walkway runner, stairwell, and planters for a dynamic annex wing corridor. */
+export const AnnexCorridorDecor = memo(function AnnexCorridorDecor({ rect }: { rect: Rect }) {
+  return (
+    <g>
+      <Rug x={rect.x + 38} y={rect.y + 16} w={rect.w - 136} h={22} fill="#5a4a3d" border="#8a7358" />
+      <Stairs x={rect.x + rect.w - 68} y={rect.y + 5} w={62} h={44} />
+      <Plant x={rect.x + rect.w - 86} y={rect.y + 27} s={0.75} />
+    </g>
+  );
+});
+
+/** Perimeter whiteboard and plants positioned clear of desks, signs, and name pills in a wing bay. */
+export const WingBayDecor = memo(function WingBayDecor({ rect, index }: { rect: Rect; index: number }) {
+  return (
+    <g>
+      <Whiteboard x={rect.x + 380} y={rect.y + 6} len={110} />
+      <Plant x={rect.x + rect.w - 24} y={rect.y + 28} s={0.8} />
+      <Plant x={rect.x + rect.w - 24} y={rect.y + rect.h - 28} s={0.8} />
+      {index % 2 === 0 ? <Printer x={rect.x + rect.w - 50} y={rect.y + Math.round(rect.h / 2) - 15} /> : null}
+    </g>
+  );
+});

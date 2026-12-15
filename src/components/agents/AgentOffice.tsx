@@ -1,23 +1,34 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Moon, Sun, SunMoon } from 'lucide-react';
+import { Moon, Search, Sun, SunMoon, Users, X } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import type { AgentProfile } from '@/types';
 import { isBusy, statusTone, type Tone } from '@/components/ui/helpers';
 import { cn } from '@/utils/cn';
 import { FlowLayer } from './FlowLayer';
-import { PanZoom } from './PanZoom';
+import { PanZoom, type FocusTarget } from './PanZoom';
 import { useAgentFlows, useRecentAgentMessages, useReducedMotion } from './flows';
 import { AgentAvatar, VizSidebar } from './vizShared';
-import { DOORS, GLASS, INNER, PLAN_H, PLAN_W, ROOMS, WINDOWS, assignSeats, lightsFor, type RoomId, type Slot } from './office/officePlan';
+import {
+  INNER,
+  ROOMS,
+  buildOfficeLayout,
+  lightsFor,
+  type OfficeLayout,
+  type RoomId,
+  type Slot,
+} from './office/officePlan';
 import {
   BUBBLE_MAX_W,
+  MAX_EXPANDED_BUBBLES,
   buildAgentObstacles,
   computeLeaderLine,
   computePillMaxWidths,
   estimateBubbleSize,
   layoutOfficeBubbles,
+  partitionSpeakingBubbles,
 } from './office/bubbleLayout';
 import {
+  AnnexCorridorDecor,
   BeanBag,
   Bookshelf,
   BreakRoomFixtures,
@@ -41,29 +52,34 @@ import {
   TestBench,
   Whiteboard,
   WindowPane,
+  WingBayDecor,
   deskDepth,
 } from './office/officeArt';
 
 const WALL = '#3b4048';
-const MINI_W = 168;
-const MINI_H = Math.round((168 * PLAN_H) / PLAN_W);
-const CORRIDOR = { x: 32, y: 262, w: 1136, h: 72 };
+const MINI_MAX_W = 168;
+const MINI_MAX_H = 140;
 const STATUS_DOT: Record<Tone, string> = { accent: '#5b9bff', success: '#22c55e', warning: '#f59e0b', danger: '#ef4444', neutral: '#9ca3af' };
 type LightMode = 'auto' | 'day' | 'night';
+type StatusFilter = 'all' | 'working' | 'idle';
 
-const Scenery = memo(function Scenery({ night }: { night: boolean }) {
+const Scenery = memo(function Scenery({ night, layout }: { night: boolean; layout: OfficeLayout }) {
+  const { planW, planH, rooms, doors, windows, glass, annexCorridors } = layout;
+  const innerH = planH - 64;
+  const wingRooms = rooms.slice(ROOMS.length);
+
   return (
     <g>
-      <rect width={PLAN_W} height={PLAN_H} rx={16} fill={night ? '#141920' : '#c4c7bf'} />
+      <rect width={planW} height={planH} rx={16} fill={night ? '#141920' : '#c4c7bf'} />
       <rect x={0} y={282} width={24} height={32} fill={night ? '#232934' : '#dbd8d0'} />
-      <rect x={INNER.x} y={INNER.y} width={INNER.w} height={INNER.h} fill="url(#ahq-f-tile)" />
-      {ROOMS.map((r) => <rect key={r.id} x={r.rect.x} y={r.rect.y} width={r.rect.w} height={r.rect.h} fill={`url(#${r.floor})`} />)}
-      <rect x={INNER.x} y={INNER.y} width={INNER.w} height={INNER.h} filter="url(#ahq-grain)" opacity={0.5} style={{ mixBlendMode: 'multiply' }} />
+      <rect x={INNER.x} y={INNER.y} width={INNER.w} height={innerH} fill="url(#ahq-f-tile)" />
+      {rooms.map((r) => <rect key={r.id} x={r.rect.x} y={r.rect.y} width={r.rect.w} height={r.rect.h} fill={`url(#${r.floor})`} />)}
+      <rect x={INNER.x} y={INNER.y} width={INNER.w} height={innerH} filter="url(#ahq-grain)" opacity={0.5} style={{ mixBlendMode: 'multiply' }} />
       {night ? null : (
         <g>
           <rect x={INNER.x} y={INNER.y} width={INNER.w} height={120} fill="url(#ahq-sun-down)" />
-          <rect x={INNER.x} y={INNER.y} width={110} height={INNER.h} fill="url(#ahq-sun-right)" />
-          <rect x={INNER.x} y={628} width={INNER.w} height={100} fill="url(#ahq-sun-up)" />
+          <rect x={INNER.x} y={INNER.y} width={110} height={innerH} fill="url(#ahq-sun-right)" />
+          <rect x={INNER.x} y={planH - 132} width={INNER.w} height={100} fill="url(#ahq-sun-up)" />
         </g>
       )}
 
@@ -116,17 +132,20 @@ const Scenery = memo(function Scenery({ night }: { night: boolean }) {
       <Bookshelf x={1162} y={380} w={150} rot={90} />
       <BreakRoomFixtures night={night} />
 
-      {ROOMS.map((r) => <rect key={r.id} x={r.rect.x} y={r.rect.y} width={r.rect.w} height={r.rect.h} fill="none" stroke={WALL} strokeWidth={8} />)}
-      <rect x={26} y={26} width={1148} height={708} rx={4} fill="none" stroke={WALL} strokeWidth={12} />
-      {GLASS.map(([x1, y1, x2, y2]) => (
-        <g key={x1}>
+      {annexCorridors.map((rect, idx) => <AnnexCorridorDecor key={idx} rect={rect} />)}
+      {wingRooms.map((r, idx) => <WingBayDecor key={r.id} rect={r.rect} index={idx} />)}
+
+      {rooms.map((r) => <rect key={r.id} x={r.rect.x} y={r.rect.y} width={r.rect.w} height={r.rect.h} fill="none" stroke={WALL} strokeWidth={8} />)}
+      <rect x={26} y={26} width={planW - 52} height={planH - 52} rx={4} fill="none" stroke={WALL} strokeWidth={12} />
+      {glass.map(([x1, y1, x2, y2]) => (
+        <g key={`${x1}-${y1}`}>
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={night ? '#3c5a70' : '#d3ecf8'} strokeWidth={4.5} />
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#59606a" strokeWidth={4.5} strokeDasharray="2 46" />
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#7fb6d6" strokeWidth={0.8} />
         </g>
       ))}
-      {WINDOWS.map((w) => <WindowPane key={w.x + '-' + w.y} r={w} night={night} />)}
-      {DOORS.map((d) => <DoorSwing key={d.x + '-' + d.y} door={d} />)}
+      {windows.map((w) => <WindowPane key={`${w.x}-${w.y}`} r={w} night={night} />)}
+      {doors.map((d) => <DoorSwing key={`${d.x}-${d.y}-${d.orient}`} door={d} />)}
     </g>
   );
 });
@@ -157,8 +176,241 @@ function OptionalDecor({ devRow, incubatorRow }: { devRow: boolean; incubatorRow
   );
 }
 
+interface OfficeHudProps {
+  totalCount: number;
+  workingCount: number;
+  idleCount: number;
+  wingCount: number;
+  lightMode: LightMode;
+  onLightMode: (mode: LightMode) => void;
+  statusFilter: StatusFilter;
+  onStatusFilter: (filter: StatusFilter) => void;
+  roomFilter: string;
+  onRoomFilter: (roomId: string) => void;
+  rooms: OfficeLayout['rooms'];
+  roomStats: Map<RoomId, { members: number; working: number }>;
+  searchQuery: string;
+  onSearchQuery: (q: string) => void;
+  rosterOpen: boolean;
+  onToggleRoster: () => void;
+  matchedAgents: AgentProfile[];
+  selectedId: string | null;
+  seats: OfficeLayout['seats'];
+  isFiltered: boolean;
+  onJumpToAgent: (agentId: string) => void;
+  onResetFilters: () => void;
+}
+
+function OfficeHud({
+  totalCount,
+  workingCount,
+  idleCount,
+  wingCount,
+  lightMode,
+  onLightMode,
+  statusFilter,
+  onStatusFilter,
+  roomFilter,
+  onRoomFilter,
+  rooms,
+  roomStats,
+  searchQuery,
+  onSearchQuery,
+  rosterOpen,
+  onToggleRoster,
+  matchedAgents,
+  selectedId,
+  seats,
+  isFiltered,
+  onJumpToAgent,
+  onResetFilters,
+}: OfficeHudProps) {
+  const showChips = isFiltered || rosterOpen;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="ahq-glass pointer-events-auto flex items-center gap-2.5 rounded-xl px-3 py-1.5" aria-live="polite">
+          <span className="relative flex h-2 w-2">
+            <span className={cn('absolute inline-flex h-full w-full rounded-full bg-success opacity-60', workingCount > 0 && 'animate-ping')} />
+            <span className={cn('relative inline-flex h-2 w-2 rounded-full', workingCount > 0 ? 'bg-success' : 'bg-fg-subtle')} />
+          </span>
+          <div className="leading-tight">
+            <div className="text-[12px] font-semibold text-fg">
+              Live office
+              {wingCount > 0 ? <span className="ml-1.5 font-normal text-fg-muted">· {wingCount} {wingCount === 1 ? 'wing' : 'wings'}</span> : null}
+            </div>
+            <div className="text-[11px] text-fg-muted">
+              {workingCount > 0 ? `${workingCount} of ${totalCount} ${totalCount === 1 ? 'agent' : 'agents'} working` : `${totalCount} ${totalCount === 1 ? 'agent' : 'agents'} standing by`}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
+          <div data-no-pan className="ahq-glass pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-xl p-1">
+            <div className="flex items-center gap-0.5 rounded-lg bg-surface-2/60 p-0.5" role="group" aria-label="Filter agents by status">
+              {(
+                [
+                  ['all', 'All', totalCount],
+                  ['working', 'Working', workingCount],
+                  ['idle', 'Idle', idleCount],
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={statusFilter === id}
+                  onClick={() => onStatusFilter(id)}
+                  className={cn(
+                    'flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] transition-colors',
+                    statusFilter === id ? 'bg-surface-3 font-medium text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
+                  )}
+                >
+                  <span>{label}</span>
+                  <span className="font-mono text-[10px] opacity-70">{count}</span>
+                </button>
+              ))}
+            </div>
+
+            <select
+              aria-label="Filter by room or wing"
+              value={roomFilter}
+              onChange={(e) => onRoomFilter(e.target.value)}
+              className="h-6 max-w-[136px] truncate rounded-lg border border-line bg-surface/80 px-1.5 text-[11px] text-fg focus:border-accent focus:outline-none"
+            >
+              <option value="all">All rooms ({rooms.length})</option>
+              {rooms.map((r) => {
+                const count = roomStats.get(r.id)?.members ?? 0;
+                return (
+                  <option key={r.id} value={r.id}>
+                    {r.id}{count > 0 ? ` (${count})` : ''}
+                  </option>
+                );
+              })}
+            </select>
+
+            <div className="relative flex min-w-0 items-center">
+              <Search aria-hidden className="pointer-events-none absolute left-2 h-3 w-3 text-fg-subtle" />
+              <input
+                type="text"
+                aria-label="Search office agents"
+                placeholder="Find agent…"
+                value={searchQuery}
+                onChange={(e) => onSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && matchedAgents[0]) {
+                    e.preventDefault();
+                    onJumpToAgent(matchedAgents[0].id);
+                  } else if (e.key === 'Escape' && searchQuery) {
+                    e.preventDefault();
+                    onSearchQuery('');
+                  }
+                }}
+                className="h-6 w-28 rounded-lg border border-line bg-surface/80 pl-6 pr-5 text-[11px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none sm:w-36"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => onSearchQuery('')}
+                  className="absolute right-1 rounded p-0.5 text-fg-subtle hover:text-fg"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={showChips}
+              onClick={onToggleRoster}
+              title="Toggle quick-jump agent roster"
+              className={cn(
+                'flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[11px] transition-colors',
+                showChips ? 'bg-accent-soft font-medium text-accent' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+              )}
+            >
+              <Users className="h-3 w-3" />
+              <span>Jump</span>
+            </button>
+          </div>
+
+          <div data-no-pan className="ahq-glass pointer-events-auto flex items-center gap-0.5 rounded-xl p-0.5" role="radiogroup" aria-label="Lighting">
+            {(
+              [
+                ['auto', SunMoon, 'Follow theme'],
+                ['day', Sun, 'Day'],
+                ['night', Moon, 'Night'],
+              ] as const
+            ).map(([mode, Icon, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={lightMode === mode}
+                title={label}
+                onClick={() => onLightMode(mode)}
+                className={cn(
+                  'flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[11px] transition-colors duration-200',
+                  lightMode === mode ? 'bg-surface-3 text-fg shadow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label === 'Follow theme' ? 'Auto' : label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {showChips ? (
+        <div
+          data-no-pan
+          role="region"
+          aria-label="Agent quick jump"
+          className="ahq-glass ahq-scroll pointer-events-auto flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto rounded-xl px-2.5 py-2"
+        >
+          {matchedAgents.length === 0 ? (
+            <div className="flex w-full items-center justify-between gap-2 text-[11.5px] text-fg-muted">
+              <span>No agents match the active filter.</span>
+              <button type="button" onClick={onResetFilters} className="rounded-md bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-fg hover:bg-surface-3">
+                Reset filters
+              </button>
+            </div>
+          ) : (
+            matchedAgents.map((agent) => {
+              const seat = seats.get(agent.id);
+              const active = selectedId === agent.id;
+              const label = agent.specialty || agent.internship?.specialty || seat?.room;
+              return (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => onJumpToAgent(agent.id)}
+                  title={`${agent.name} · ${agent.title}${seat ? ` (${seat.room})` : ''}`}
+                  className={cn(
+                    'inline-flex max-w-[200px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                    active
+                      ? 'border-accent bg-accent-soft font-medium text-fg'
+                      : 'border-line bg-surface/75 text-fg-muted hover:border-line-strong hover:text-fg',
+                  )}
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: STATUS_DOT[statusTone(agent.status)] }} />
+                  <span className="truncate font-medium text-fg">{agent.name}</span>
+                  {label ? <span className="truncate text-[10px] text-fg-subtle">{label}</span> : null}
+                </button>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function AgentOffice() {
   const agents = useAgentStore((s) => s.agents);
+  const activity = useAgentStore((s) => s.activity);
   const selectedId = useAgentStore((s) => s.selectedAgentId);
   const select = useAgentStore((s) => s.selectAgent);
   const theme = useAgentStore((s) => s.themeMode);
@@ -167,32 +419,71 @@ export function AgentOffice() {
   const messages = useRecentAgentMessages();
   const reduced = useReducedMotion();
   const [lightMode, setLightMode] = useState<LightMode>('auto');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [roomFilter, setRoomFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  const focusSeq = useRef(0);
   const night = lightMode === 'auto' ? theme === 'dark' : lightMode === 'night';
   const bubbleRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [measuredSizes, setMeasuredSizes] = useState<Record<string, { w: number; h: number }>>({});
 
   const list = useMemo(() => Object.values(agents), [agents]);
-  const seats = useMemo(() => assignSeats(list), [list]);
+  const layout = useMemo(() => buildOfficeLayout(list), [list]);
+  const { planW, planH, rooms: layoutRooms, corridor, annexCorridors, seats, wingCount } = layout;
+
   const pillMaxWidths = useMemo(() => computePillMaxWidths(seats), [seats]);
-  const roomRects = useMemo(() => new Map(ROOMS.map((r) => [r.id, r.rect])), []);
+  const roomRects = useMemo(() => new Map(layoutRooms.map((r) => [r.id, r.rect])), [layoutRooms]);
   const agentObstacles = useMemo(() => buildAgentObstacles(seats, pillMaxWidths), [seats, pillMaxWidths]);
   const signObstacles = useMemo(
-    () => ROOMS.map((r) => ({ x: r.sign.x, y: r.sign.y, w: 150, h: 24 })),
-    [],
+    () => layoutRooms.map((r) => ({ x: r.sign.x, y: r.sign.y, w: 168, h: 24 })),
+    [layoutRooms],
   );
 
-  const speakingAgents = useMemo(
+  const lastSpokeAt = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const a of list) {
+      if (a.speechBubble?.timestamp) out[a.id] = a.speechBubble.timestamp;
+    }
+    for (let i = activity.length - 1; i >= 0; i -= 1) {
+      const ev = activity[i];
+      if (ev.agentId && (!out[ev.agentId] || ev.timestamp > out[ev.agentId])) {
+        out[ev.agentId] = ev.timestamp;
+      }
+    }
+    return out;
+  }, [list, activity]);
+
+  const allSpeakingAgents = useMemo(
     () => list.filter((a) => Boolean(messages[a.id]) && seats.has(a.id)),
     [list, messages, seats],
   );
+
+  const { expanded: expandedSpeaking, overflow: overflowSpeaking } = useMemo(() => {
+    const candidates = allSpeakingAgents.map((agent, order) => ({
+      agent,
+      id: agent.id,
+      selected: selectedId === agent.id,
+      busy: isBusy(agent.status),
+      timestamp: lastSpokeAt[agent.id] ?? 0,
+      order,
+    }));
+    const res = partitionSpeakingBubbles(candidates, MAX_EXPANDED_BUBBLES);
+    return {
+      expanded: res.expanded.map((c) => c.agent),
+      overflow: res.overflow.map((c) => c.agent),
+    };
+  }, [allSpeakingAgents, selectedId, lastSpokeAt]);
+
   const speakingKey = useMemo(
-    () => speakingAgents.map((a) => `${a.id}:${messages[a.id] ?? ''}`).join('|'),
-    [speakingAgents, messages],
+    () => expandedSpeaking.map((a) => `${a.id}:${messages[a.id] ?? ''}`).join('|'),
+    [expandedSpeaking, messages],
   );
 
   useLayoutEffect(() => {
     const syncSizes = () => {
-      const activeIds = new Set(speakingAgents.map((a) => a.id));
+      const activeIds = new Set(expandedSpeaking.map((a) => a.id));
       setMeasuredSizes((prev) => {
         let changed = Object.keys(prev).some((id) => !activeIds.has(id));
         const next: Record<string, { w: number; h: number }> = {};
@@ -216,9 +507,9 @@ export function AgentOffice() {
     };
 
     syncSizes();
-    if (typeof ResizeObserver === 'undefined' || speakingAgents.length === 0) return undefined;
+    if (typeof ResizeObserver === 'undefined' || expandedSpeaking.length === 0) return undefined;
     const ro = new ResizeObserver(() => syncSizes());
-    for (const a of speakingAgents) {
+    for (const a of expandedSpeaking) {
       const el = bubbleRefs.current.get(a.id);
       if (el) ro.observe(el);
     }
@@ -227,7 +518,7 @@ export function AgentOffice() {
 
   const fontScale = uiFontSize / 13;
   const placedBubbles = useMemo(() => {
-    const inputs = speakingAgents.map((agent) => {
+    const inputs = expandedSpeaking.map((agent) => {
       const seat = seats.get(agent.id)!;
       const text = messages[agent.id] ?? '';
       const measured = measuredSizes[agent.id];
@@ -244,12 +535,13 @@ export function AgentOffice() {
       };
     });
     return layoutOfficeBubbles(inputs, {
-      planW: PLAN_W,
-      planH: PLAN_H,
+      planW,
+      planH,
       agentObstacles,
       signObstacles,
     });
-  }, [speakingAgents, seats, messages, measuredSizes, fontScale, roomRects, agentObstacles, signObstacles, selectedId]);
+  }, [expandedSpeaking, seats, messages, measuredSizes, fontScale, roomRects, planW, planH, agentObstacles, signObstacles, selectedId]);
+
   const bySlot = useMemo(() => {
     const m = new Map<Slot, AgentProfile>();
     list.forEach((a) => {
@@ -258,6 +550,7 @@ export function AgentOffice() {
     });
     return m;
   }, [list, seats]);
+
   const rooms = useMemo(() => {
     const m = new Map<RoomId, { members: number; working: number }>();
     list.forEach((a) => {
@@ -269,23 +562,71 @@ export function AgentOffice() {
     return m;
   }, [list, seats]);
 
+  const effectiveRoomFilter = layoutRooms.some((r) => r.id === roomFilter) ? roomFilter : 'all';
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+  const isFiltered = statusFilter !== 'all' || effectiveRoomFilter !== 'all' || normalizedQuery.length > 0;
+
+  const matchedAgents = useMemo(() => {
+    return list.filter((agent) => {
+      const busy = isBusy(agent.status);
+      if (statusFilter === 'working' && !busy) return false;
+      if (statusFilter === 'idle' && busy) return false;
+      const seat = seats.get(agent.id);
+      if (effectiveRoomFilter !== 'all' && seat?.room !== effectiveRoomFilter) return false;
+      if (normalizedQuery) {
+        const hay = [agent.name, agent.title, agent.role, agent.specialty, agent.focus, agent.internship?.specialty, seat?.room];
+        if (!hay.some((v) => v?.toLocaleLowerCase().includes(normalizedQuery))) return false;
+      }
+      return true;
+    });
+  }, [list, statusFilter, effectiveRoomFilter, normalizedQuery, seats]);
+
+  const matchedIds = useMemo(() => new Set(matchedAgents.map((a) => a.id)), [matchedAgents]);
+
+  const focusPoint = (x: number, y: number, zoom?: number) => {
+    focusSeq.current += 1;
+    setFocusTarget({ x, y, zoom, seq: focusSeq.current });
+  };
+
+  const jumpToAgent = (agentId: string) => {
+    const seat = seats.get(agentId);
+    if (seat) focusPoint(seat.slot.x, seat.slot.y);
+    select(agentId);
+  };
+
+  const handleRoomFilter = (next: string) => {
+    setRoomFilter(next);
+    if (next !== 'all') {
+      const target = layoutRooms.find((r) => r.id === next);
+      if (target) focusPoint(target.rect.x + target.rect.w / 2, target.rect.y + target.rect.h / 2, 0.9);
+    }
+  };
+
+  const resetFilters = () => {
+    setStatusFilter('all');
+    setRoomFilter('all');
+    setSearchQuery('');
+    setRosterOpen(false);
+  };
+
   const pointOf = (id: string) => {
     const s = seats.get(id)?.slot;
     return s ? { x: s.x, y: s.y } : undefined;
   };
 
   const working = list.filter((a) => isBusy(a.status)).length;
-  const devRow = ROOMS.find((r) => r.id === 'Dev Bay')!.slots.some((s) => s.optional && bySlot.has(s));
-  const incubatorRow = ROOMS.find((r) => r.id === 'Incubator Pod')!.slots.some((s) => s.optional && bySlot.has(s));
+  const idle = list.length - working;
+  const devRow = layoutRooms.find((r) => r.id === 'Dev Bay')?.slots.some((s) => s.optional && bySlot.has(s)) ?? false;
+  const incubatorRow = layoutRooms.find((r) => r.id === 'Incubator Pod')?.slots.some((s) => s.optional && bySlot.has(s)) ?? false;
 
   let deskIndex = 0;
-  const desks = ROOMS.flatMap((room) =>
+  const desks = layoutRooms.flatMap((room) =>
     room.slots
       .filter((s) => !s.optional || bySlot.has(s))
       .map((s) => {
         const a = bySlot.get(s);
-        return <Desk key={room.id + s.x + '-' + s.y} x={s.x} y={s.y} facing={s.facing} size={s.size} occupied={!!a} busy={!!a && isBusy(a.status)} accent={a?.accentColor} index={deskIndex++} />;
-      })
+        return <Desk key={`${room.id}-${s.x}-${s.y}`} x={s.x} y={s.y} facing={s.facing} size={s.size} occupied={!!a} busy={!!a && isBusy(a.status)} accent={a?.accentColor} index={deskIndex++} />;
+      }),
   );
 
   const glows = list
@@ -297,25 +638,33 @@ export function AgentOffice() {
       return <ellipse key={a.id} cx={s.x} cy={s.facing === 'up' ? s.y + off : s.y - off} rx={36} ry={20} fill="url(#ahq-screen)" />;
     });
 
-  const lamps = [...ROOMS.map((r) => ({ id: r.id as string, rect: r.rect })), { id: 'corridor', rect: CORRIDOR }].flatMap(({ id, rect }) => {
+  const lamps = [
+    ...layoutRooms.map((r) => ({ id: r.id as string, rect: r.rect, corridor: false })),
+    { id: 'corridor', rect: corridor, corridor: true },
+    ...annexCorridors.map((rect, idx) => ({ id: `annex-corridor-${idx}`, rect, corridor: true })),
+  ].flatMap(({ id, rect, corridor: isHall }) => {
     const st = rooms.get(id as RoomId);
-    const opacity = st?.working ? (night ? 0.85 : 0.2) : night ? (st?.members || id === 'corridor' ? 0.4 : 0.14) : 0;
+    const opacity = st?.working ? (night ? 0.85 : 0.2) : night ? (st?.members || isHall ? 0.4 : 0.14) : 0;
     if (!opacity) return [];
-    return lightsFor(rect).map((p) => <circle key={id + p.x + '-' + p.y} cx={p.x} cy={p.y} r={id === 'corridor' ? 46 : 84} fill="url(#ahq-lamp)" opacity={opacity} />);
+    return lightsFor(rect).map((p) => <circle key={`${id}-${p.x}-${p.y}`} cx={p.x} cy={p.y} r={isHall ? 46 : 84} fill="url(#ahq-lamp)" opacity={opacity} />);
   });
+
+  const miniScale = Math.min(MINI_MAX_W / planW, MINI_MAX_H / planH);
+  const miniW = Math.max(84, Math.round(planW * miniScale));
+  const miniH = Math.max(60, Math.round(planH * miniScale));
 
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
       <div className="relative min-h-[260px] min-w-0 flex-1 bg-canvas lg:min-h-[420px]">
-        <PanZoom contentWidth={PLAN_W} contentHeight={PLAN_H} autoFit maxFitZoom={1.6}>
+        <PanZoom contentWidth={planW} contentHeight={planH} autoFit maxFitZoom={1.6} focusTarget={focusTarget}>
           {() => (
-            <div className="relative" style={{ width: PLAN_W, height: PLAN_H }}>
-              <svg width={PLAN_W} height={PLAN_H} className="absolute inset-0" role="img" aria-label="Office floor plan">
+            <div className="relative" style={{ width: planW, height: planH }}>
+              <svg width={planW} height={planH} className="absolute inset-0" role="img" aria-label="Office floor plan">
                 <OfficeDefs />
-                <Scenery night={night} />
+                <Scenery night={night} layout={layout} />
                 <OptionalDecor devRow={devRow} incubatorRow={incubatorRow} />
                 {desks}
-                <rect width={PLAN_W} height={PLAN_H} rx={16} fill="#050913" style={{ opacity: night ? 0.55 : 0, transition: 'opacity 900ms ease' }} />
+                <rect width={planW} height={planH} rx={16} fill="#050913" style={{ opacity: night ? 0.55 : 0, transition: 'opacity 900ms ease' }} />
                 <g style={{ mixBlendMode: 'screen' }}>
                   {lamps}
                   {glows}
@@ -329,7 +678,7 @@ export function AgentOffice() {
               </div>
               <div aria-hidden className="pointer-events-none absolute inset-0 rounded-2xl" style={{ boxShadow: 'inset 0 0 120px 10px rgba(0,0,0,0.28)' }} />
 
-              {ROOMS.map((r) => {
+              {layoutRooms.map((r) => {
                 const st = rooms.get(r.id);
                 return (
                   <div
@@ -337,7 +686,7 @@ export function AgentOffice() {
                     title={r.purpose}
                     className={cn(
                       'pointer-events-none absolute flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10.5px] font-semibold shadow-lg backdrop-blur-md transition-colors duration-700',
-                      night ? 'border-white/10 bg-[#11151c]/70 text-white/90' : 'border-black/10 bg-white/70 text-neutral-800'
+                      night ? 'border-white/10 bg-[#11151c]/70 text-white/90' : 'border-black/10 bg-white/70 text-neutral-800',
                     )}
                     style={{ left: r.sign.x, top: r.sign.y }}
                   >
@@ -348,7 +697,7 @@ export function AgentOffice() {
                 );
               })}
 
-              <svg width={PLAN_W} height={PLAN_H} className="pointer-events-none absolute inset-0" aria-hidden>
+              <svg width={planW} height={planH} className="pointer-events-none absolute inset-0" aria-hidden>
                 <FlowLayer flows={flows} pointOf={pointOf} reducedMotion={reduced} />
               </svg>
 
@@ -358,8 +707,14 @@ export function AgentOffice() {
                 const { x, y, facing } = seat.slot;
                 const up = facing === 'up';
                 const selected = selectedId === agent.id;
+                const dimmed = isFiltered && !matchedIds.has(agent.id);
                 return (
-                  <div key={agent.id} data-no-pan className="absolute" style={{ left: x, top: y }}>
+                  <div
+                    key={agent.id}
+                    data-no-pan
+                    className={cn('absolute transition-opacity duration-200', dimmed && 'opacity-25')}
+                    style={{ left: x, top: y }}
+                  >
                     <button
                       type="button"
                       onClick={() => select(selected ? null : agent.id)}
@@ -385,8 +740,8 @@ export function AgentOffice() {
                 );
               })}
 
-              <svg width={PLAN_W} height={PLAN_H} className="pointer-events-none absolute inset-0 z-10" aria-hidden>
-                {speakingAgents.map((agent) => {
+              <svg width={planW} height={planH} className="pointer-events-none absolute inset-0 z-10" aria-hidden>
+                {expandedSpeaking.map((agent) => {
                   const placed = placedBubbles.get(agent.id);
                   if (!placed) return null;
                   const leader = computeLeaderLine(placed);
@@ -410,7 +765,7 @@ export function AgentOffice() {
               </svg>
 
               <div className="pointer-events-none absolute inset-0 z-20">
-                {speakingAgents.map((agent) => {
+                {expandedSpeaking.map((agent) => {
                   const placed = placedBubbles.get(agent.id);
                   const bubble = messages[agent.id];
                   if (!placed || !bubble) return null;
@@ -436,29 +791,85 @@ export function AgentOffice() {
                     </div>
                   );
                 })}
+                {overflowSpeaking.map((agent) => {
+                  const seat = seats.get(agent.id);
+                  const bubble = messages[agent.id];
+                  if (!seat || !bubble) return null;
+                  return (
+                    <button
+                      key={agent.id}
+                      type="button"
+                      data-no-pan
+                      data-office-speaking-dot={agent.id}
+                      onClick={() => jumpToAgent(agent.id)}
+                      title={`${agent.name}: ${bubble}`}
+                      aria-label={`${agent.name} speaking: ${bubble}`}
+                      className="pointer-events-auto absolute flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-surface/90 shadow-md transition-transform hover:scale-125"
+                      style={{ left: seat.slot.x + 14, top: seat.slot.y - 14 }}
+                    >
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50" style={{ background: agent.accentColor }} />
+                      <span className="relative h-2 w-2 rounded-full" style={{ background: agent.accentColor }} />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
         </PanZoom>
-        <div className="ahq-glass pointer-events-none absolute left-3 top-3 flex items-center gap-2.5 rounded-xl px-3 py-1.5" aria-live="polite">
-          <span className="relative flex h-2 w-2">
-            <span className={cn('absolute inline-flex h-full w-full rounded-full bg-success opacity-60', working > 0 && 'animate-ping')} />
-            <span className={cn('relative inline-flex h-2 w-2 rounded-full', working > 0 ? 'bg-success' : 'bg-fg-subtle')} />
-          </span>
-          <div className="leading-tight">
-            <div className="text-[12px] font-semibold text-fg">Live office</div>
-            <div className="text-[11px] text-fg-muted">{working > 0 ? `${working} of ${list.length} ${list.length === 1 ? 'agent' : 'agents'} working` : `${list.length} ${list.length === 1 ? 'agent' : 'agents'} standing by`}</div>
-          </div>
-        </div>
+
+        <OfficeHud
+          totalCount={list.length}
+          workingCount={working}
+          idleCount={idle}
+          wingCount={wingCount}
+          lightMode={lightMode}
+          onLightMode={setLightMode}
+          statusFilter={statusFilter}
+          onStatusFilter={setStatusFilter}
+          roomFilter={effectiveRoomFilter}
+          onRoomFilter={handleRoomFilter}
+          rooms={layoutRooms}
+          roomStats={rooms}
+          searchQuery={searchQuery}
+          onSearchQuery={setSearchQuery}
+          rosterOpen={rosterOpen}
+          onToggleRoster={() => setRosterOpen((v) => !v)}
+          matchedAgents={matchedAgents}
+          selectedId={selectedId}
+          seats={seats}
+          isFiltered={isFiltered}
+          onJumpToAgent={jumpToAgent}
+          onResetFilters={resetFilters}
+        />
+
         <div data-no-pan className="ahq-glass absolute bottom-3 right-3 hidden overflow-hidden rounded-xl p-1.5 sm:block" aria-label="Minimap" role="group">
-          <svg width={MINI_W} height={MINI_H} viewBox={'0 0 ' + PLAN_W + ' ' + PLAN_H}>
-            {ROOMS.map((r) => <rect key={r.id} x={r.rect.x} y={r.rect.y} width={r.rect.w} height={r.rect.h} rx={8} fill={r.color} fillOpacity={0.22} stroke={r.color} strokeOpacity={0.6} strokeWidth={5} />)}
+          <svg width={miniW} height={miniH} viewBox={`0 0 ${planW} ${planH}`}>
+            {layoutRooms.map((r) => (
+              <rect
+                key={r.id}
+                x={r.rect.x}
+                y={r.rect.y}
+                width={r.rect.w}
+                height={r.rect.h}
+                rx={8}
+                fill={r.color}
+                fillOpacity={effectiveRoomFilter === r.id ? 0.38 : 0.22}
+                stroke={r.color}
+                strokeOpacity={effectiveRoomFilter === r.id ? 0.9 : 0.6}
+                strokeWidth={5}
+              />
+            ))}
             {list.map((a) => {
               const p = pointOf(a.id);
               if (!p) return null;
               const busy = isBusy(a.status);
+              const dimmed = isFiltered && !matchedIds.has(a.id);
               return (
-                <g key={a.id} onClick={() => select(selectedId === a.id ? null : a.id)} style={{ cursor: 'pointer' }}>
+                <g
+                  key={a.id}
+                  onClick={() => (selectedId === a.id ? select(null) : jumpToAgent(a.id))}
+                  style={{ cursor: 'pointer', opacity: dimmed ? 0.25 : 1 }}
+                >
                   {busy ? <circle cx={p.x} cy={p.y} r={26} fill={a.accentColor} opacity={0.35} className="ahq-halo" style={{ transformOrigin: p.x + 'px ' + p.y + 'px' }} /> : null}
                   <circle cx={p.x} cy={p.y} r={selectedId === a.id ? 20 : 14} fill={a.accentColor} stroke="#fff" strokeWidth={selectedId === a.id ? 6 : 0} />
                   <title>{a.name}</title>
@@ -467,30 +878,8 @@ export function AgentOffice() {
             })}
           </svg>
         </div>
-        <div className="ahq-glass absolute right-3 top-3 flex items-center gap-0.5 rounded-xl p-0.5" role="radiogroup" aria-label="Lighting">
-          {(
-            [
-              ['auto', SunMoon, 'Follow theme'],
-              ['day', Sun, 'Day'],
-              ['night', Moon, 'Night'],
-            ] as const
-          ).map(([mode, Icon, label]) => (
-            <button
-              key={mode}
-              type="button"
-              role="radio"
-              aria-checked={lightMode === mode}
-              title={label}
-              onClick={() => setLightMode(mode)}
-              className={cn('flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors duration-200', lightMode === mode ? 'bg-surface-3 text-fg shadow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg')}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {label === 'Follow theme' ? 'Auto' : label}
-            </button>
-          ))}
-        </div>
       </div>
-      {selectedId ? null : <VizSidebar flows={flows} />}
+      {selectedId ? null : <VizSidebar flows={flows} onSelectAgent={jumpToAgent} />}
     </div>
   );
 }

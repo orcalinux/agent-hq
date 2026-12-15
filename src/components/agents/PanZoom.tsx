@@ -9,6 +9,13 @@ export interface View {
   y: number;
 }
 
+export interface FocusTarget {
+  x: number;
+  y: number;
+  zoom?: number;
+  seq: number;
+}
+
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2.5;
 const clamp = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -31,6 +38,26 @@ export function computeFitView(
   };
 }
 
+/** Computes a centered pan/zoom view around a target content coordinate. */
+export function computeFocusView(
+  containerWidth: number,
+  containerHeight: number,
+  targetX: number,
+  targetY: number,
+  targetZoom: number | undefined,
+  currentZoom: number,
+): View {
+  const zoom = clamp(targetZoom ?? Math.max(currentZoom, 0.95));
+  if (containerWidth <= 0 || containerHeight <= 0) {
+    return { zoom, x: 0, y: 0 };
+  }
+  return {
+    zoom,
+    x: containerWidth / 2 - targetX * zoom,
+    y: containerHeight / 2 - targetY * zoom,
+  };
+}
+
 /** Pannable, zoomable surface. Drag empty space to pan, wheel to zoom around the cursor. Elements with data-no-pan handle their own pointer events. */
 export function PanZoom({
   children,
@@ -41,6 +68,7 @@ export function PanZoom({
   className,
   autoFit = false,
   maxFitZoom = 1,
+  focusTarget = null,
 }: {
   children: (view: View) => ReactNode;
   contentWidth: number;
@@ -50,14 +78,27 @@ export function PanZoom({
   className?: string;
   autoFit?: boolean;
   maxFitZoom?: number;
+  focusTarget?: FocusTarget | null;
 }) {
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 });
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number } | null>(null);
   const [panning, setPanning] = useState(false);
+  const [animatingFocus, setAnimatingFocus] = useState(false);
   const touched = useRef(false);
+  const lastFocusSeq = useRef<number | null>(null);
+  const focusTimer = useRef<number | null>(null);
+
+  const stopFocusAnimation = useCallback(() => {
+    if (focusTimer.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
+    setAnimatingFocus(false);
+  }, []);
 
   const zoomAt = useCallback((factor: number, cx?: number, cy?: number) => {
+    stopFocusAnimation();
     setView((v) => {
       const rect = ref.current?.getBoundingClientRect();
       const px = cx ?? (rect ? rect.width / 2 : 0);
@@ -66,7 +107,7 @@ export function PanZoom({
       const k = zoom / v.zoom;
       return { zoom, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
     });
-  }, []);
+  }, [stopFocusAnimation]);
 
   const fit = useCallback(() => {
     const el = ref.current;
@@ -97,11 +138,46 @@ export function PanZoom({
   }, [autoFit, fit]);
 
   useEffect(() => {
+    if (!focusTarget || lastFocusSeq.current === focusTarget.seq) return undefined;
+    const el = ref.current;
+    if (!el) return undefined;
+    const rect = el.getBoundingClientRect();
+    const width = rect.width > 0 ? rect.width : el.clientWidth;
+    const height = rect.height > 0 ? rect.height : el.clientHeight;
+    if (width <= 0 || height <= 0) return undefined;
+
+    lastFocusSeq.current = focusTarget.seq;
+    touched.current = true;
+    if (focusTimer.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
+    setAnimatingFocus(true);
+    setView((prev) => computeFocusView(width, height, focusTarget.x, focusTarget.y, focusTarget.zoom, prev.zoom));
+
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      focusTimer.current = window.setTimeout(() => {
+        focusTimer.current = null;
+        setAnimatingFocus(false);
+      }, 320);
+    }
+    return undefined;
+  }, [focusTarget]);
+
+  useEffect(() => () => {
+    if (focusTimer.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       touched.current = true;
+      stopFocusAnimation();
       const rect = el.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
         zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - rect.left, e.clientY - rect.top);
@@ -113,19 +189,29 @@ export function PanZoom({
     return () => {
       el.removeEventListener('wheel', onWheel);
     };
-  }, [zoomAt]);
+  }, [zoomAt, stopFocusAnimation]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement) !== e.currentTarget) return;
     const step = 40;
     if (e.key === '+' || e.key === '=') zoomAt(1.2);
     else if (e.key === '-') zoomAt(1 / 1.2);
-    else if (e.key === '0') setView({ zoom: 1, x: 0, y: 0 });
-    else if (e.key === 'ArrowLeft') setView((v) => ({ ...v, x: v.x + step }));
-    else if (e.key === 'ArrowRight') setView((v) => ({ ...v, x: v.x - step }));
-    else if (e.key === 'ArrowUp') setView((v) => ({ ...v, y: v.y + step }));
-    else if (e.key === 'ArrowDown') setView((v) => ({ ...v, y: v.y - step }));
-    else return;
+    else if (e.key === '0') {
+      stopFocusAnimation();
+      setView({ zoom: 1, x: 0, y: 0 });
+    } else if (e.key === 'ArrowLeft') {
+      stopFocusAnimation();
+      setView((v) => ({ ...v, x: v.x + step }));
+    } else if (e.key === 'ArrowRight') {
+      stopFocusAnimation();
+      setView((v) => ({ ...v, x: v.x - step }));
+    } else if (e.key === 'ArrowUp') {
+      stopFocusAnimation();
+      setView((v) => ({ ...v, y: v.y + step }));
+    } else if (e.key === 'ArrowDown') {
+      stopFocusAnimation();
+      setView((v) => ({ ...v, y: v.y - step }));
+    } else return;
     touched.current = true;
     e.preventDefault();
   };
@@ -139,6 +225,7 @@ export function PanZoom({
       onPointerDown={(e) => {
         if (e.button !== 0 || (e.target as HTMLElement).closest('[data-no-pan]')) return;
         touched.current = true;
+        stopFocusAnimation();
         drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         setPanning(true);
@@ -159,12 +246,15 @@ export function PanZoom({
       className={cn('relative h-full w-full touch-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40', panning ? 'cursor-grabbing' : 'cursor-grab', className)}
       style={{ backgroundImage: 'radial-gradient(var(--line) 1px, transparent 1px)', backgroundSize: `${22 * view.zoom}px ${22 * view.zoom}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
     >
-      <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, width: contentWidth, height: contentHeight }}>
+      <div
+        className={cn('absolute left-0 top-0 origin-top-left', animatingFocus && !panning && 'transition-transform duration-300 ease-out')}
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, width: contentWidth, height: contentHeight }}
+      >
         {children(view)}
       </div>
       <div data-no-pan className="absolute bottom-3 left-3 flex items-center gap-0.5 rounded-lg border border-line-strong bg-surface p-0.5 shadow-md">
         <IconButton icon={Minus} label="Zoom out (-)" size="sm" onClick={() => zoomAt(1 / 1.2)} disabled={view.zoom <= MIN_ZOOM} />
-        <button type="button" onClick={() => setView({ zoom: 1, x: 0, y: 0 })} title="Reset zoom to 100% (0)" className="h-6 min-w-12 rounded px-1 font-mono text-[11px] text-fg-muted hover:bg-surface-2 hover:text-fg">
+        <button type="button" onClick={() => { stopFocusAnimation(); setView({ zoom: 1, x: 0, y: 0 }); }} title="Reset zoom to 100% (0)" className="h-6 min-w-12 rounded px-1 font-mono text-[11px] text-fg-muted hover:bg-surface-2 hover:text-fg">
           {Math.round(view.zoom * 100)}%
         </button>
         <IconButton icon={Plus} label="Zoom in (+)" size="sm" onClick={() => zoomAt(1.2)} disabled={view.zoom >= MAX_ZOOM} />
@@ -175,6 +265,7 @@ export function PanZoom({
           size="sm"
           onClick={() => {
             touched.current = false;
+            stopFocusAnimation();
             fit();
           }}
         />

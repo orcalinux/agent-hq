@@ -243,6 +243,16 @@
 
   .log-row { content-visibility: auto; contain-intrinsic-size: auto 20px; }
 
+  .ahq-office-contain {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 260px auto 480px;
+  }
+  @supports not (content-visibility: auto) {
+    .ahq-office-contain {
+      contain: layout style paint;
+    }
+  }
+
   .prose-chat { font-size-adjust: from-font; }
   @supports not (font-size-adjust: from-font) {
     .prose-chat { line-height: 1.55; }

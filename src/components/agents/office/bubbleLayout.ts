@@ -4,6 +4,41 @@ export const BUBBLE_MAX_W = 164;
 export const BUBBLE_MIN_W = 76;
 export const BUBBLE_GAP = 10;
 export const PLAN_PAD = 12;
+export const MAX_EXPANDED_BUBBLES = 12;
+
+export interface BubbleCandidate {
+  id: string;
+  selected?: boolean;
+  busy?: boolean;
+  timestamp?: number;
+  order?: number;
+}
+
+/**
+ * Limits concurrent expanded speech bubbles to `maxExpanded` (default 12), prioritizing
+ * selected agents, actively working agents, and most recent speakers.
+ */
+export function partitionSpeakingBubbles<T extends BubbleCandidate>(
+  candidates: T[],
+  maxExpanded = MAX_EXPANDED_BUBBLES,
+): { expanded: T[]; overflow: T[] } {
+  const cap = Math.max(0, maxExpanded);
+  if (candidates.length <= cap) {
+    return { expanded: [...candidates], overflow: [] };
+  }
+  const ranked = [...candidates].sort(
+    (a, b) =>
+      Number(Boolean(b.selected)) - Number(Boolean(a.selected))
+      || Number(Boolean(b.busy)) - Number(Boolean(a.busy))
+      || (b.timestamp ?? 0) - (a.timestamp ?? 0)
+      || (a.order ?? 0) - (b.order ?? 0)
+      || a.id.localeCompare(b.id),
+  );
+  return {
+    expanded: ranked.slice(0, cap),
+    overflow: ranked.slice(cap),
+  };
+}
 
 export type OfficeRect = Rect;
 
@@ -176,22 +211,27 @@ export function layoutOfficeBubbles(
       xs.add(clampX(p.x));
     }
 
-    const scoreCandidate = (cand: OfficeRect): number => {
-      const candCx = cand.x + w / 2;
-      const candCy = cand.y + h / 2;
+    const baseScoreOf = (cx: number, cy: number): number => {
+      const candCx = cx + w / 2;
+      const candCy = cy + h / 2;
       let score = Math.hypot((candCx - targetCx) * 0.9, (candCy - homeCy) * 1.25);
-      if (item.facing === 'up' && cand.y >= item.y) score += 14;
+      if (item.facing === 'up' && cy >= item.y) score += 14;
+      if (item.roomRect) {
+        const r = item.roomRect;
+        if (cx < r.x || cy < r.y || cx + w > r.x + r.w || cy + h > r.y + r.h) {
+          score += 18;
+        }
+      }
+      return score;
+    };
+
+    const scoreCandidate = (cand: OfficeRect, baseScore: number): number => {
+      let score = baseScore;
       for (const obs of agentObstacles) {
         if (rectsOverlap(cand, obs, 2)) score += 140;
       }
       for (const sign of signObstacles) {
         if (rectsOverlap(cand, sign, 2)) score += 28;
-      }
-      if (item.roomRect) {
-        const r = item.roomRect;
-        if (cand.x < r.x || cand.y < r.y || cand.x + w > r.x + r.w || cand.y + h > r.y + r.h) {
-          score += 18;
-        }
       }
       return score;
     };
@@ -201,9 +241,11 @@ export function layoutOfficeBubbles(
 
     for (const cy of ys) {
       for (const cx of xs) {
+        const base = baseScoreOf(cx, cy);
+        if (base >= bestScore) continue;
         const cand: OfficeRect = { x: cx, y: cy, w, h };
         if (placedRects.some((p) => rectsOverlap(cand, p, gap))) continue;
-        const s = scoreCandidate(cand);
+        const s = scoreCandidate(cand, base);
         if (s < bestScore) {
           best = cand;
           bestScore = s;
@@ -216,9 +258,11 @@ export function layoutOfficeBubbles(
       for (const requiredGap of [gap, 0]) {
         for (let cy = minY; cy <= maxY; cy += 16) {
           for (let cx = minX; cx <= maxX; cx += 16) {
+            const base = baseScoreOf(cx, cy);
+            if (base >= bestScore) continue;
             const cand: OfficeRect = { x: cx, y: cy, w, h };
             if (placedRects.some((p) => rectsOverlap(cand, p, requiredGap))) continue;
-            const s = scoreCandidate(cand);
+            const s = scoreCandidate(cand, base);
             if (s < bestScore) {
               best = cand;
               bestScore = s;
