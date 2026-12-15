@@ -141,3 +141,68 @@ test('memory settings install an embedding model and switch search to meaning', 
   await expect(page.getByText('Lessons are written only when QA, a mentor or the verification command pushed back')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('smart auto-learning captures durable rules, auto-creates a specialist on the same turn, and respects Settings toggles', async ({ page }) => {
+  const errors = trapErrors(page);
+  await mockProvider(page, 50);
+  const systems: string[] = [];
+  await page.route('**/api/chat', async (route) => {
+    const body = route.request().postDataJSON() as { system: string };
+    systems.push(body.system);
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+      body: sse('Understood. Ready to follow those rules with our DevOps specialist.'),
+    });
+  });
+
+  await page.goto('/');
+  await nav(page, 'Settings');
+  const autoLearningToggle = page.getByTestId('auto-learning-toggle');
+  const autoSpecialistsToggle = page.getByTestId('auto-create-specialists-toggle');
+  await expect(autoLearningToggle).toBeChecked();
+  await expect(autoSpecialistsToggle).toBeChecked();
+
+  await autoLearningToggle.uncheck();
+  await expect(autoLearningToggle).not.toBeChecked();
+  await page.reload();
+  await nav(page, 'Settings');
+  await expect(page.getByTestId('auto-learning-toggle')).not.toBeChecked();
+  await page.getByTestId('auto-learning-toggle').check();
+  await expect(page.getByTestId('auto-learning-toggle')).toBeChecked();
+
+  await nav(page, 'Connections');
+  await page.getByRole('tab', { name: 'Role defaults' }).click();
+  await page.getByRole('button', { name: 'Fill empty roles' }).click();
+  await nav(page, 'Workspace');
+
+  const input = page.getByRole('textbox', { name: 'Message Sovereign' });
+  await input.fill('We use pnpm instead of npm across the project. Always set CPU and memory limits on Kubernetes pods and Helm charts.');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByText('Understood. Ready to follow those rules with our DevOps specialist.')).toBeVisible();
+  await expect(page.getByTestId('chat-system-note')).toHaveCount(0);
+  const notice = page.getByTestId('chat-auto-learning-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Auto-created specialist Atlas');
+
+  expect(systems).toHaveLength(1);
+  expect(systems[0]).toContain('Atlas');
+  expect(systems[0]).toContain('Kubernetes');
+  expect(systems[0]).toContain('pnpm instead of npm');
+
+  await expect.poll(() => lessonsOnDisk().length).toBe(2);
+  expect(lessonsOnDisk().every((l) => l.source === 'auto')).toBe(true);
+
+  await notice.getByRole('button', { name: 'Dismiss auto-learning notice' }).click();
+  await expect(notice).toHaveCount(0);
+
+  await nav(page, 'Growth');
+  await expect(page.getByTestId('growth-totals')).toContainText('Auto-learned2');
+  await expect(page.getByTestId('growth-feed')).toContainText('Auto-learned');
+
+  await nav(page, 'Agents');
+  await page.getByRole('tab', { name: 'List', exact: true }).click();
+  await expect(page.getByRole('table', { name: 'Agents', exact: true })).toContainText('Atlas');
+  expect(errors).toEqual([]);
+});

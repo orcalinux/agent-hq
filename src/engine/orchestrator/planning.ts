@@ -17,8 +17,9 @@ import type {
   KanbanTaskCard,
   ViewMode,
 } from '@/types';
-import { providerOfRef } from '@/types';
+import { providerOfRef, TEAM_MEMORY } from '@/types';
 import { autoStartsRuns } from '../approval';
+import { autoLearnFromUserMessage, specialistToNewAgentSpec } from '../autoLearning';
 import { expandTaskMentions, interpretChatCommand, parseChatCommand } from '../chatCommands';
 import { compactToolHistory } from '../computerPolicy';
 import { memoryBrief, parseRemember } from '../memory';
@@ -378,6 +379,100 @@ function buildChatHistory(
   });
 }
 
+async function runAutoLearningBeforePlan(text: string): Promise<void> {
+  const store = agentsState();
+  if (store.autoLearning === false || !text.trim()) return;
+
+  const memory = useMemoryStore.getState();
+  if (!memory.loaded) {
+    try {
+      await memory.load();
+    } catch {
+      // Never block chat if memory API is unreachable.
+    }
+  }
+  const currentMemory = useMemoryStore.getState();
+  if (currentMemory.error) return;
+  const existingLessons = Array.isArray(currentMemory.lessons) ? currentMemory.lessons : [];
+
+  try {
+    const result = await autoLearnFromUserMessage({
+      text,
+      agents: agentsState().agents,
+      existingLessons,
+      autoLearningEnabled: agentsState().autoLearning !== false,
+      autoCreateSpecialistsEnabled: agentsState().autoCreateSpecialists !== false,
+      createSpecialist: (spec) => {
+        const current = agentsState();
+        const available = availableModels().map((m) => m.ref);
+        const sovereignModel = resolveAgentModel(current.agents['agent-manager'], current.roleDefaults);
+        const model = pickModel(undefined, spec.baseRole, current.roleDefaults, sovereignModel, available);
+        const prevSelected = current.selectedAgentId;
+        const newId = current.addCustomAgent({ ...specialistToNewAgentSpec(spec), model });
+        if (agentsState().selectedAgentId !== prevSelected) {
+          agentsState().selectAgent(prevSelected);
+        }
+        agentsState().logActivity({
+          kind: 'learning',
+          level: 'info',
+          agentId: newId,
+          text: `Auto-created specialist ${spec.name} (${spec.specialty})`,
+        });
+        return newId;
+      },
+      addLessons: async (inputs) => {
+        try {
+          const res = await useMemoryStore.getState().add(inputs);
+          return {
+            added: Array.isArray(res?.added) ? res.added : [],
+            reinforced: Array.isArray(res?.reinforced) ? res.reinforced : [],
+          };
+        } catch (err) {
+          agentsState().logActivity({
+            kind: 'learning',
+            level: 'warn',
+            text: `Could not save auto-learned lessons: ${(err as Error).message}`,
+          });
+          return { added: [], reinforced: [] };
+        }
+      },
+    });
+
+    const agents = agentsState().agents;
+    const byAgent = new Map<string, typeof result.lessonsAdded>();
+    for (const lesson of result.lessonsAdded) {
+      const list = byAgent.get(lesson.agentId) ?? [];
+      list.push(lesson);
+      byAgent.set(lesson.agentId, list);
+    }
+    for (const [agentId, items] of byAgent) {
+      const who = agentId === TEAM_MEMORY ? 'Team memory' : agents[agentId]?.name ?? agentId;
+      const summary =
+        items.length === 1
+          ? `Auto-learned for ${who}: ${truncate(items[0].text, 90)}`
+          : `Auto-learned ${items.length} lessons for ${who}`;
+      agentsState().logActivity({
+        kind: 'learning',
+        level: 'success',
+        agentId: agentId === TEAM_MEMORY ? undefined : agentId,
+        text: summary,
+      });
+    }
+    if (result.reinforcedCount > 0) {
+      agentsState().logActivity({
+        kind: 'learning',
+        level: 'info',
+        text:
+          result.reinforcedCount === 1
+            ? 'Confirmed known lesson again'
+            : `Confirmed ${result.reinforcedCount} known lessons again`,
+      });
+    }
+  } catch {
+    // Auto-learning is strictly best-effort and must never interrupt chat.
+  }
+}
+
 export async function sendToOrchestrator(
   text: string,
   attachments: string[] = [],
@@ -425,6 +520,10 @@ export async function sendToOrchestrator(
   getChatController()?.abort();
   const controller = new AbortController();
   setChatController(controller);
+
+  if (!options?.suppressUserEcho && !options?.reuseReplyId && store.autoLearning !== false && text.trim()) {
+    await runAutoLearningBeforePlan(text);
+  }
 
   if (mode !== 'ask' && useMagpieStore.getState().enabled) await useMagpieStore.getState().loadQuotas(true);
   const content = `${expandTaskMentions(text, mentionableTasks())}${await attachmentContext(attachments)}`;

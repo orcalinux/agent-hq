@@ -115,7 +115,7 @@ export function exportSettingsProfile(state: Pick<
   | 'verificationCommand'
   | 'customCommands'
   | 'notificationPrefs'
-> & { autoLearning?: boolean; autoCreateSpecialists?: boolean }): SettingsProfileV1 {
+> & Partial<Pick<AgentStoreState, 'autoLearning' | 'autoCreateSpecialists'>>): SettingsProfileV1 {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
@@ -210,15 +210,13 @@ export function applySettingsProfile(profile: SettingsProfileV1): void {
   const store = useAgentStore.getState();
   store.setThemePreference(profile.themePreference);
   store.setTypography(profile.typography);
-  const autoLearningPatch: Partial<{ autoLearning: boolean; autoCreateSpecialists: boolean }> = {
-    autoLearning: typeof profile.autoLearning === 'boolean' ? profile.autoLearning : true,
-    autoCreateSpecialists: typeof profile.autoCreateSpecialists === 'boolean' ? profile.autoCreateSpecialists : true,
-  };
   useAgentStore.setState({
     teamStrategy: profile.teamStrategy,
     maxParallel: profile.maxParallel,
     approvalMode: profile.approvalMode,
     learningMode: profile.learningMode,
+    autoLearning: typeof profile.autoLearning === 'boolean' ? profile.autoLearning : true,
+    autoCreateSpecialists: typeof profile.autoCreateSpecialists === 'boolean' ? profile.autoCreateSpecialists : true,
     modelScope: profile.modelScope,
     modelScopeChosen: true,
     complexityRouting: profile.complexityRouting,
@@ -233,6 +231,5 @@ export function applySettingsProfile(profile: SettingsProfileV1): void {
     verificationCommand: profile.verificationCommand,
     customCommands: profile.customCommands,
     notificationPrefs: profile.notificationPrefs,
-    ...(autoLearningPatch as unknown as Partial<AgentStoreState>),
   });
 }

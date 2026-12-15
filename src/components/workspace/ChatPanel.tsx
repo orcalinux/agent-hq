@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, FileDiff, ImagePlus, Paperclip, Sparkles, Square, Trash2, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Brain, FileDiff, ImagePlus, Paperclip, Sparkles, Square, Trash2, WifiOff, X } from 'lucide-react';
 import { useAgentStore, resolveAgentModel } from '@/store/useAgentStore';
 import { useConnectionsStore, isModelAvailable } from '@/store/useConnectionsStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
@@ -375,9 +375,13 @@ function AttachPicker({ onPick }: { onPick: (path: string) => void }) {
   );
 }
 
+const isAutoLearnActivity = (entry: { kind: string; text: string }) =>
+  entry.kind === 'learning' && /^Auto-(?:created|learned)/.test(entry.text);
+
 export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar' }) {
   const isMain = variant === 'main';
   const messages = useAgentStore((s) => s.managerChatMessages);
+  const activity = useAgentStore((s) => s.activity);
   const mode = useAgentStore((s) => s.orchestratorMode);
   const setMode = useAgentStore((s) => s.setOrchestratorMode);
   const teamStrategy = useAgentStore((s) => s.teamStrategy);
@@ -405,10 +409,44 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
   const [imageError, setImageError] = useState<string | null>(null);
   const [draggingImages, setDraggingImages] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<ChatImageAttachment | null>(null);
+  const [dismissedAutoLearnId, setDismissedAutoLearnId] = useState<string | null>(
+    () => useAgentStore.getState().activity.filter(isAutoLearnActivity).at(-1)?.id ?? null,
+  );
   const imageInputRef = useRef<HTMLInputElement>(null);
   const lightboxRef = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+
+  const autoLearnNotice = useMemo(() => {
+    const autoEvents = activity.filter(isAutoLearnActivity);
+    const latest = autoEvents.at(-1);
+    if (!latest || latest.id === dismissedAutoLearnId) return null;
+    const dismissedIdx = dismissedAutoLearnId ? autoEvents.findIndex((e) => e.id === dismissedAutoLearnId) : -1;
+    const recent = autoEvents
+      .slice(dismissedIdx + 1)
+      .filter((e) => latest.timestamp - e.timestamp <= 2_000);
+    if (!recent.length) return null;
+    const created = recent.filter((e) => e.text.startsWith('Auto-created'));
+    const learned = recent.filter((e) => e.text.startsWith('Auto-learned'));
+    const parts: string[] = [];
+    if (created.length) parts.push(created.map((e) => e.text).join(' · '));
+    if (learned.length === 1) {
+      parts.push(learned[0].text);
+    } else if (learned.length > 1) {
+      const total = learned.reduce((sum, e) => {
+        const m = /^Auto-learned (\d+) lessons\b/.exec(e.text);
+        return sum + (m ? Number(m[1]) : 1);
+      }, 0);
+      parts.push(`Auto-learned ${total} lessons`);
+    }
+    return parts.length ? { id: latest.id, text: parts.join(' · ') } : null;
+  }, [activity, dismissedAutoLearnId]);
+
+  const handleClearChat = () => {
+    const latest = activity.filter(isAutoLearnActivity).at(-1);
+    if (latest) setDismissedAutoLearnId(latest.id);
+    clearChat();
+  };
 
   const projectFiles = useMemo(() => new Set(tree.filter((e) => e.type === 'file').map((e) => e.path)), [tree]);
   const proposals = mission?.proposedChanges ?? [];
@@ -515,14 +553,14 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
             </div>
           ) : null}
           <div className="ml-auto shrink-0">
-            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={clearChat} />
+            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={handleClearChat} />
           </div>
         </div>
       ) : (
         <>
           <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line px-1.5">
             <Tabs<OrchestratorMode> label="Orchestrator mode" value={mode} onChange={setMode} items={MODES.map((m) => ({ id: m.id, label: m.label }))} />
-            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={clearChat} />
+            <IconButton icon={Trash2} label="Clear conversation" size="sm" disabled={messages.length === 0 || streaming} onClick={handleClearChat} />
           </div>
           <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
             <span className="shrink-0 whitespace-nowrap text-[11.5px] text-fg-subtle">Sovereign model</span>
@@ -650,6 +688,18 @@ export function ChatPanel({ variant = 'sidebar' }: { variant?: 'main' | 'sidebar
                 <Button size="sm" onClick={() => void checkNetworkNow()}>Check now</Button>
                 <Button size="sm" variant="ghost" onClick={() => cancelPendingChatRetry()}>Cancel</Button>
               </div>
+            </div>
+          ) : null}
+          {autoLearnNotice ? (
+            <div data-testid="chat-auto-learning-notice" className="mb-2 flex items-center gap-2 rounded-md border border-accent/25 bg-accent-soft/60 px-2.5 py-1 text-[11.5px] text-fg" role="status">
+              <Brain className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span className="min-w-0 flex-1 truncate">{autoLearnNotice.text}</span>
+              <button type="button" onClick={() => setView('growth')} className="shrink-0 font-medium text-accent hover:underline">
+                Growth
+              </button>
+              <button type="button" aria-label="Dismiss auto-learning notice" onClick={() => setDismissedAutoLearnId(autoLearnNotice.id)} className="shrink-0 text-fg-subtle hover:text-fg">
+                <X className="h-3 w-3" />
+              </button>
             </div>
           ) : null}
           {imageError ? (

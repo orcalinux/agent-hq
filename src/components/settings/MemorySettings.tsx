@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, FileJson, RefreshCw } from 'lucide-react';
 import { api, pullEmbeddingModel } from '@/api/client';
-import { useAgentStore, type AgentStoreState } from '@/store/useAgentStore';
+import { useAgentStore } from '@/store/useAgentStore';
 import { useMemoryStore, memoryStats } from '@/store/useMemoryStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { Badge, Button, Field, ProgressBar, Select, StatusDot, Tabs } from '@/components/ui/primitives';
@@ -13,20 +13,13 @@ const LEARNING_HINT: Record<LearningMode, string> = {
   off: 'Agents keep using what they already know, but nothing new is written.',
 };
 
-interface AutoLearningStoreBridge {
-  autoLearning?: boolean;
-  setAutoLearning?: (enabled: boolean) => void;
-  autoCreateSpecialists?: boolean;
-  setAutoCreateSpecialists?: (enabled: boolean) => void;
-}
-
 export function MemorySettings() {
   const learningMode = useAgentStore((s) => s.learningMode);
   const setLearningMode = useAgentStore((s) => s.setLearningMode);
-  const autoLearning = useAgentStore((s) => (s as unknown as AutoLearningStoreBridge).autoLearning ?? true);
-  const setAutoLearning = useAgentStore((s) => (s as unknown as AutoLearningStoreBridge).setAutoLearning);
-  const autoCreateSpecialists = useAgentStore((s) => (s as unknown as AutoLearningStoreBridge).autoCreateSpecialists ?? true);
-  const setAutoCreateSpecialists = useAgentStore((s) => (s as unknown as AutoLearningStoreBridge).setAutoCreateSpecialists);
+  const autoLearning = useAgentStore((s) => s.autoLearning);
+  const setAutoLearning = useAgentStore((s) => s.setAutoLearning);
+  const autoCreateSpecialists = useAgentStore((s) => s.autoCreateSpecialists);
+  const setAutoCreateSpecialists = useAgentStore((s) => s.setAutoCreateSpecialists);
   const setActiveView = useAgentStore((s) => s.setActiveView);
   const openFile = useWorkspaceStore((s) => s.openFile);
   const refreshTree = useWorkspaceStore((s) => s.refreshTree);
@@ -81,16 +74,6 @@ export function MemorySettings() {
     setActiveView('workspace');
   };
 
-  const toggleAutoLearning = (enabled: boolean) => {
-    if (setAutoLearning) setAutoLearning(enabled);
-    else useAgentStore.setState({ autoLearning: enabled } as unknown as Partial<AgentStoreState>);
-  };
-
-  const toggleAutoCreateSpecialists = (enabled: boolean) => {
-    if (setAutoCreateSpecialists) setAutoCreateSpecialists(enabled);
-    else useAgentStore.setState({ autoCreateSpecialists: enabled } as unknown as Partial<AgentStoreState>);
-  };
-
   return (
     <>
       <div className="space-y-1">
@@ -115,7 +98,7 @@ export function MemorySettings() {
             type="checkbox"
             data-testid="auto-learning-toggle"
             checked={autoLearning}
-            onChange={(e) => toggleAutoLearning(e.target.checked)}
+            onChange={(e) => setAutoLearning(e.target.checked)}
             className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
           />
           <span>
@@ -130,7 +113,7 @@ export function MemorySettings() {
             type="checkbox"
             data-testid="auto-create-specialists-toggle"
             checked={autoCreateSpecialists}
-            onChange={(e) => toggleAutoCreateSpecialists(e.target.checked)}
+            onChange={(e) => setAutoCreateSpecialists(e.target.checked)}
             className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
           />
           <span>

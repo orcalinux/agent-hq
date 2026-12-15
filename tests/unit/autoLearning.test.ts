@@ -73,7 +73,7 @@ describe('memory source type & profile export defaults', () => {
         expect(parsed.profile.autoLearning).toBe(false);
         expect(parsed.profile.autoCreateSpecialists).toBe(false);
         applySettingsProfile(parsed.profile);
-        const updated = useAgentStore.getState() as unknown as Record<string, unknown>;
+        const updated = useAgentStore.getState();
         expect(updated.autoLearning).toBe(false);
         expect(updated.autoCreateSpecialists).toBe(false);
       }
@@ -96,6 +96,8 @@ describe('memory source type & profile export defaults', () => {
         maxParallel: prev.maxParallel,
         approvalMode: prev.approvalMode,
         learningMode: prev.learningMode,
+        autoLearning: prev.autoLearning,
+        autoCreateSpecialists: prev.autoCreateSpecialists,
         modelScope: prev.modelScope,
         complexityRouting: prev.complexityRouting,
         forceSetup: prev.forceSetup,
