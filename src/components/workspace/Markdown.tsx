@@ -1,4 +1,5 @@
 import { Fragment, memo, type ReactNode } from 'react';
+import { Checkbox } from '@/components/ui/primitives';
 import { cn } from '@/utils/cn';
 
 function matchProjectFile(token: string, projectFiles?: Set<string>): string | null {
@@ -266,7 +267,7 @@ function renderListNode(
     <li key={`${key}-${idx}`} className={item.checked !== undefined ? 'list-none -ms-4' : undefined}>
       {item.checked !== undefined ? (
         <label className="inline-flex items-start gap-1.5">
-          <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} className="mt-1 h-3 w-3 shrink-0 accent-[var(--accent)]" />
+          <Checkbox checked={item.checked} readOnly tabIndex={-1} className="mt-0.5 h-3.5 w-3.5" />
           <span>{inline(item.text, projectFiles, onOpenFile)}</span>
         </label>
       ) : (

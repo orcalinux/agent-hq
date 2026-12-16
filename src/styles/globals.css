@@ -16,6 +16,9 @@
   --ahq-font-mono-default: "JetBrains Mono", "IBM Plex Sans Arabic", ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   --ahq-font-sans: var(--ahq-font-sans-default);
   --ahq-font-mono: var(--ahq-font-mono-default);
+  --ahq-icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.25' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+  --ahq-icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round'><line x1='5' y1='12' x2='19' y2='12'/></svg>");
+  --ahq-icon-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
 }
 
 .ahq-button, .ahq-icon-button {
@@ -230,6 +233,260 @@
   .ahq-nav-active {
     background: linear-gradient(90deg, var(--accent-soft), color-mix(in srgb, var(--accent-soft) 35%, transparent));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .ahq-checkbox {
+    --ahq-checkbox-icon: var(--ahq-icon-check);
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex-shrink: 0;
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    border-radius: 5px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    cursor: pointer;
+    transition: background-color var(--motion-feedback) var(--ease-ui), border-color var(--motion-feedback) var(--ease-ui);
+  }
+  .ahq-checkbox:not(:disabled):not([readonly]):hover {
+    border-color: var(--fg-subtle);
+    background: var(--surface-2);
+  }
+  .ahq-checkbox::before {
+    content: "";
+    inline-size: 0.72em;
+    block-size: 0.72em;
+    background-color: var(--accent-fg);
+    mask: var(--ahq-checkbox-icon) no-repeat center / contain;
+    -webkit-mask: var(--ahq-checkbox-icon) no-repeat center / contain;
+    scale: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ahq-checkbox::before {
+      transition: scale 140ms var(--ease-settle);
+    }
+  }
+  @media (forced-colors: active) {
+    .ahq-checkbox::before {
+      background-color: CanvasText;
+    }
+  }
+  .ahq-checkbox:is(:checked, :indeterminate) {
+    background-color: var(--accent);
+    border-color: var(--accent);
+  }
+  .ahq-checkbox:is(:checked, :indeterminate):not(:disabled):not([readonly]):hover {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    filter: brightness(1.06);
+  }
+  .ahq-checkbox:indeterminate {
+    --ahq-checkbox-icon: var(--ahq-icon-dash);
+  }
+  .ahq-checkbox:is(:checked, :indeterminate)::before {
+    scale: 1;
+  }
+  .ahq-checkbox:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .ahq-checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .ahq-checkbox[readonly] {
+    cursor: default;
+  }
+
+  .ahq-radio {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex-shrink: 0;
+    inline-size: 1rem;
+    block-size: 1rem;
+    margin: 0;
+    border-radius: 9999px;
+    border: 1.5px solid var(--line-strong);
+    background: var(--surface);
+    cursor: pointer;
+    transition: background-color var(--motion-feedback) var(--ease-ui), border-color var(--motion-feedback) var(--ease-ui);
+  }
+  .ahq-radio:not(:disabled):hover {
+    border-color: var(--fg-subtle);
+    background: var(--surface-2);
+  }
+  .ahq-radio::before {
+    content: "";
+    inline-size: 0.42em;
+    block-size: 0.42em;
+    border-radius: 9999px;
+    background-color: var(--accent-fg);
+    scale: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ahq-radio::before {
+      transition: scale 140ms var(--ease-settle);
+    }
+  }
+  @media (forced-colors: active) {
+    .ahq-radio::before {
+      background-color: CanvasText;
+    }
+  }
+  .ahq-radio:checked {
+    background-color: var(--accent);
+    border-color: var(--accent);
+  }
+  .ahq-radio:checked::before {
+    scale: 1;
+  }
+  .ahq-radio:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .ahq-radio:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .ahq-slider {
+    --slider-track-size: 4px;
+    --slider-thumb-size: 14px;
+    --slider-track-radius: 999px;
+    --slider-thumb-radius: 50%;
+    --slider-track-color: var(--surface-3);
+    --slider-fill-color: var(--accent);
+    --slider-thumb-color: var(--accent);
+    --slider-direction: to right;
+    --slider-progress: calc(progress(var(--control-value, 0), var(--attr-min, 0), var(--attr-max, 100)) * 100%);
+    appearance: none;
+    inline-size: 100%;
+    block-size: 1.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .ahq-slider:dir(rtl) {
+    --slider-direction: to left;
+  }
+  @supports not (opacity: progress(1, 0, 100)) {
+    .ahq-slider {
+      --slider-progress: calc(
+        (var(--control-value, 0) - var(--attr-min, 0)) /
+        max(0.0001, var(--attr-max, 100) - var(--attr-min, 0)) * 100%
+      );
+    }
+  }
+  .ahq-slider::-webkit-slider-runnable-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: linear-gradient(
+      var(--slider-direction),
+      var(--slider-fill-color) var(--slider-progress),
+      var(--slider-track-color) var(--slider-progress)
+    );
+  }
+  .ahq-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+    border: 2px solid var(--surface);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ahq-slider::-webkit-slider-thumb {
+      transition: transform var(--motion-feedback) var(--ease-ui);
+    }
+    .ahq-slider:not(:disabled):hover::-webkit-slider-thumb {
+      transform: scale(1.12);
+    }
+  }
+  .ahq-slider::-moz-range-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-track-color);
+  }
+  .ahq-slider::-moz-range-progress {
+    block-size: var(--slider-track-size);
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-fill-color);
+  }
+  .ahq-slider::-moz-range-thumb {
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    border: 2px solid var(--surface);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .ahq-slider:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .ahq-slider:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .ahq-details > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45ch;
+    cursor: pointer;
+    user-select: none;
+  }
+  .ahq-details > summary::-webkit-details-marker {
+    display: none;
+  }
+  .ahq-details > summary::before {
+    content: "";
+    inline-size: 1em;
+    block-size: 1em;
+    flex-shrink: 0;
+    background-color: currentColor;
+    mask: var(--ahq-icon-chevron) no-repeat center / contain;
+    -webkit-mask: var(--ahq-icon-chevron) no-repeat center / contain;
+    rotate: -90deg;
+  }
+  .ahq-details > summary:dir(rtl)::before {
+    rotate: 90deg;
+  }
+  .ahq-details[open] > summary::before {
+    rotate: 0deg;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ahq-details > summary::before {
+      transition: rotate 180ms var(--ease-ui);
+    }
+  }
+  .ahq-details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+  .ahq-details:not([open])::details-content {
+    block-size: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ahq-details::details-content {
+      transition: block-size, content-visibility, display;
+      transition-duration: 200ms;
+      transition-timing-function: var(--ease-settle);
+      transition-behavior: allow-discrete;
+    }
   }
 
   .tok-comment { color: var(--tok-comment); font-style: italic; }

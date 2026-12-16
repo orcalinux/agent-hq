@@ -137,6 +137,33 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   return <textarea ref={ref} className={cn(FIELD, 'min-h-[84px] resize-y py-1.5', className)} {...rest} />;
 });
 
+export type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
+
+export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox({ className, ...rest }, ref) {
+  return <input ref={ref} type="checkbox" className={cn('ahq-checkbox', className)} {...rest} />;
+});
+
+export type RadioProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
+
+export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio({ className, ...rest }, ref) {
+  return <input ref={ref} type="radio" className={cn('ahq-radio', className)} {...rest} />;
+});
+
+export type RangeSliderProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
+
+export const RangeSlider = forwardRef<HTMLInputElement, RangeSliderProps>(function RangeSlider(
+  { className, style, min = 0, max = 100, value, defaultValue, ...rest },
+  ref
+) {
+  const sliderStyle = {
+    '--attr-min': String(min),
+    '--attr-max': String(max),
+    '--control-value': String(value ?? defaultValue ?? min),
+    ...style,
+  } as CSSProperties;
+  return <input ref={ref} type="range" min={min} max={max} value={value} defaultValue={defaultValue} style={sliderStyle} className={cn('ahq-slider', className)} {...rest} />;
+});
+
 export { Select, type SelectProps, type SelectChangeEvent } from './Select';
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {

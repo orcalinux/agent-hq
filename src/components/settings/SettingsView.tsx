@@ -4,7 +4,7 @@ import { applySettingsProfile, exportSettingsProfile, parseSettingsProfile } fro
 import { playNotificationChime } from '@/utils/sound';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
-import { Badge, Button, Field, Input, PageTitle, Tabs } from '@/components/ui/primitives';
+import { Badge, Button, Checkbox, Field, Input, PageTitle, Tabs } from '@/components/ui/primitives';
 import type { TeamStrategy } from '@/types';
 import { fmtDateTime } from '@/components/ui/helpers';
 import { SHORTCUTS } from '@/components/shell/useShortcuts';
@@ -458,11 +458,9 @@ export default function SettingsView() {
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key} className="flex cursor-pointer items-center gap-2 text-[12.5px] text-fg">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={notificationPrefs[key]}
                       onChange={(e) => updateNotificationPrefs({ [key]: e.target.checked })}
-                      className="h-4 w-4 rounded border-line bg-surface-2 accent-accent"
                     />
                     <span>{label}</span>
                   </label>

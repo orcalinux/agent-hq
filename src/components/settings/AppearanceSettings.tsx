@@ -3,7 +3,7 @@ import { Check, Download, Minus, Plus, RefreshCw, RotateCcw, Trash2 } from 'luci
 import { api } from '@/api/client';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useLayoutStore } from '@/store/useLayoutStore';
-import { Badge, Button, IconButton, Select, Spinner, Tabs } from '@/components/ui/primitives';
+import { Badge, Button, IconButton, RangeSlider, Select, Spinner, Tabs } from '@/components/ui/primitives';
 import type { ThemePreference } from '@/types';
 import {
   buildMonoFontStack,
@@ -232,15 +232,14 @@ export function AppearanceSettings() {
             disabled={typography.uiFontSize <= UI_FONT_MIN}
             onClick={() => setTypography({ uiFontSize: typography.uiFontSize - 0.5 })}
           />
-          <input
-            type="range"
+          <RangeSlider
             aria-label="Application font size"
             min={UI_FONT_MIN}
             max={UI_FONT_MAX}
             step={0.5}
             value={typography.uiFontSize}
             onChange={(e) => setTypography({ uiFontSize: Number(e.target.value) })}
-            className="h-1.5 min-w-[120px] flex-1 accent-[var(--accent)]"
+            className="min-w-[120px] flex-1"
           />
           <IconButton
             icon={Plus}
@@ -315,15 +314,14 @@ export function AppearanceSettings() {
             disabled={typography.monoFontSize <= MONO_FONT_MIN}
             onClick={() => setTypography({ monoFontSize: typography.monoFontSize - 0.5 })}
           />
-          <input
-            type="range"
+          <RangeSlider
             aria-label="Terminal and code font size"
             min={MONO_FONT_MIN}
             max={MONO_FONT_MAX}
             step={0.5}
             value={typography.monoFontSize}
             onChange={(e) => setTypography({ monoFontSize: Number(e.target.value) })}
-            className="h-1.5 min-w-[120px] flex-1 accent-[var(--accent)]"
+            className="min-w-[120px] flex-1"
           />
           <IconButton
             icon={Plus}

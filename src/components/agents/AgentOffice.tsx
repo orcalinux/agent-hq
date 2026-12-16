@@ -3,6 +3,7 @@ import { Moon, Search, Sun, SunMoon, Users, X } from 'lucide-react';
 import { useAgentStore } from '@/store/useAgentStore';
 import type { AgentProfile } from '@/types';
 import { isBusy, statusTone, type Tone } from '@/components/ui/helpers';
+import { Select } from '@/components/ui/primitives';
 import { cn } from '@/utils/cn';
 import { FlowLayer } from './FlowLayer';
 import { PanZoom, type FocusTarget } from './PanZoom';
@@ -272,11 +273,11 @@ function OfficeHud({
               ))}
             </div>
 
-            <select
+            <Select
               aria-label="Filter by room or wing"
               value={roomFilter}
               onChange={(e) => onRoomFilter(e.target.value)}
-              className="h-6 max-w-[136px] truncate rounded-lg border border-line bg-surface/80 px-1.5 text-[11px] text-fg focus:border-accent focus:outline-none"
+              className="h-6 w-auto min-w-[118px] max-w-[164px] rounded-lg bg-surface/80 pl-2 pr-1.5 text-[11px]"
             >
               <option value="all">All rooms ({rooms.length})</option>
               {rooms.map((r) => {
@@ -287,7 +288,7 @@ function OfficeHud({
                   </option>
                 );
               })}
-            </select>
+            </Select>
 
             <div className="relative flex min-w-0 items-center">
               <Search aria-hidden className="pointer-events-none absolute left-2 h-3 w-3 text-fg-subtle" />

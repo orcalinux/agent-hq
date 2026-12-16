@@ -4,7 +4,7 @@ import { api } from '@/api/client';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { useAgentStore } from '@/store/useAgentStore';
 import { Dialog } from '@/components/ui/Dialog';
-import { Badge, Button, Field, IconButton, Input, Spinner, Tabs, Textarea } from '@/components/ui/primitives';
+import { Badge, Button, Checkbox, Field, IconButton, Input, Spinner, Tabs, Textarea } from '@/components/ui/primitives';
 import { cn } from '@/utils/cn';
 import { SideLabel } from './SideLabel';
 import { cloneFolderName } from '@/utils/cloneInput';
@@ -112,8 +112,8 @@ function FolderBrowser({ browser, selected, onSelect, onOpen }: { browser: Retur
             </span>
           ))}
         </nav>
-        <label className="ml-auto flex shrink-0 items-center gap-1.5 text-fg-subtle">
-          <input type="checkbox" checked={hidden} onChange={toggleHidden} className="accent-[var(--accent)]" />
+        <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-fg-subtle">
+          <Checkbox checked={hidden} onChange={toggleHidden} className="h-3.5 w-3.5" />
           Hidden
         </label>
       </div>
@@ -325,8 +325,8 @@ export function ProjectDialog({ open, onClose, initialTab = 'open' }: { open: bo
             <Field label="What is it? (optional)" hint="Saved as README.md so Sovereign and the agents have context from the start.">
               <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="A web app that…" className="min-h-20 resize-y" />
             </Field>
-            <label className="flex items-center gap-2 text-[12.5px]">
-              <input type="checkbox" checked={gitInit} onChange={(e) => setGitInit(e.target.checked)} className="accent-[var(--accent)]" />
+            <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
+              <Checkbox checked={gitInit} onChange={(e) => setGitInit(e.target.checked)} />
               Initialize a git repository (lets you review and undo agent changes)
             </label>
             <section>

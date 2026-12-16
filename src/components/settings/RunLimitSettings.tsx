@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAgentStore } from '@/store/useAgentStore';
-import { Button, Field } from '@/components/ui/primitives';
+import { Button, Checkbox, Field } from '@/components/ui/primitives';
 import { NumberInput } from '@/components/ui/NumberInput';
 import { DEFAULT_RUN_LIMITS, normalizeLimit, type RunLimits } from '@/engine/runLimits';
 import { computeMonthlyUsage, DEFAULT_BUDGET_POLICY } from '@/engine/budgets';
@@ -121,11 +121,10 @@ export function RunLimitSettings() {
           />
         </div>
         <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] text-fg">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={budgetPolicy.autoResumeOnQuotaReset}
             onChange={(e) => setBudgetPolicy({ autoResumeOnQuotaReset: e.target.checked })}
-            className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+            className="mt-0.5"
           />
           <span>
             Auto-resume paused runs when provider quota resets
@@ -133,11 +132,10 @@ export function RunLimitSettings() {
           </span>
         </label>
         <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] text-fg">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={autoResumeOnReconnect}
             onChange={(e) => setAutoResumeOnReconnect(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+            className="mt-0.5"
           />
           <span>
             Auto-resume paused runs and chat when internet reconnects

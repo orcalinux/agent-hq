@@ -4,7 +4,7 @@ import { api, pullEmbeddingModel } from '@/api/client';
 import { useAgentStore } from '@/store/useAgentStore';
 import { useMemoryStore, memoryStats } from '@/store/useMemoryStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
-import { Badge, Button, Field, ProgressBar, Select, StatusDot, Tabs } from '@/components/ui/primitives';
+import { Badge, Button, Checkbox, Field, ProgressBar, Select, StatusDot, Tabs } from '@/components/ui/primitives';
 import type { LearningMode } from '@/types';
 
 const LEARNING_HINT: Record<LearningMode, string> = {
@@ -94,12 +94,11 @@ export function MemorySettings() {
 
       <div className="space-y-2.5 rounded-xl border border-line bg-surface-2/60 p-3" data-testid="auto-learning-settings">
         <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] text-fg">
-          <input
-            type="checkbox"
+          <Checkbox
             data-testid="auto-learning-toggle"
             checked={autoLearning}
             onChange={(e) => setAutoLearning(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+            className="mt-0.5"
           />
           <span>
             Automatic smart learning
@@ -109,12 +108,11 @@ export function MemorySettings() {
           </span>
         </label>
         <label className={`flex cursor-pointer items-start gap-2.5 text-[12.5px] text-fg ${autoLearning ? '' : 'opacity-70'}`}>
-          <input
-            type="checkbox"
+          <Checkbox
             data-testid="auto-create-specialists-toggle"
             checked={autoCreateSpecialists}
             onChange={(e) => setAutoCreateSpecialists(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line bg-surface-2 accent-accent"
+            className="mt-0.5"
           />
           <span>
             Auto-create specialist agents for new domains

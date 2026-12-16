@@ -195,8 +195,8 @@ export function RunRecoveryBanner({
             </Button>
           </div>
           {!compact ? (
-            <details className="mt-1">
-              <summary className="cursor-pointer select-none text-[11px] text-fg-subtle hover:text-fg">
+            <details className="ahq-details mt-1">
+              <summary className="text-[11px] text-fg-subtle hover:text-fg">
                 View preserved progress &amp; remaining tasks
               </summary>
               <div className="mt-1.5 space-y-1 border-t border-line pt-1.5 text-[11px]">

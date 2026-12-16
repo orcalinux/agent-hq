@@ -13,7 +13,7 @@ import {
   type InstalledPackRecord,
   type PackAgentTemplate,
 } from '@/types';
-import { Badge, Button, Input, Tabs, Textarea } from '@/components/ui/primitives';
+import { Badge, Button, Checkbox, Input, Tabs, Textarea } from '@/components/ui/primitives';
 
 const ROLE_PLACEMENT: Record<PackAgentTemplate['role'], { department: AgentProfile['department']; roomLocation: AgentProfile['roomLocation'] }> = {
   architect: { department: 'Architecture', roomLocation: 'Architecture Lab' },
@@ -37,11 +37,10 @@ function ChecklistRow({
 }) {
   return (
     <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-[12px] hover:border-line-strong">
-      <input
-        type="checkbox"
+      <Checkbox
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 rounded border-line bg-surface accent-accent"
+        className="mt-0.5"
       />
       <span className="min-w-0 flex-1 space-y-0.5">
         <span className="flex flex-wrap items-center gap-1.5 font-medium text-fg">
@@ -593,25 +592,25 @@ export function PacksSettings() {
                 <>
                   {exportableAgents.map((a) => (
                     <label key={a.id} className="flex cursor-pointer items-center gap-2">
-                      <input type="checkbox" checked={pickedAgentIds.includes(a.id)} onChange={(e) => setPickedAgentIds((p) => toggleKey(p, a.id, e.target.checked))} className="h-4 w-4 rounded accent-accent" />
+                      <Checkbox checked={pickedAgentIds.includes(a.id)} onChange={(e) => setPickedAgentIds((p) => toggleKey(p, a.id, e.target.checked))} />
                       <span className="truncate">Agent: {a.name} ({a.title})</span>
                     </label>
                   ))}
                   {lessons.map((l) => (
                     <label key={l.id} className="flex cursor-pointer items-center gap-2">
-                      <input type="checkbox" checked={pickedLessonIds.includes(l.id)} onChange={(e) => setPickedLessonIds((p) => toggleKey(p, l.id, e.target.checked))} className="h-4 w-4 rounded accent-accent" />
+                      <Checkbox checked={pickedLessonIds.includes(l.id)} onChange={(e) => setPickedLessonIds((p) => toggleKey(p, l.id, e.target.checked))} />
                       <span className="truncate">Lesson: [{l.kind}] {l.text}</span>
                     </label>
                   ))}
                   {customCommands.map((c) => (
                     <label key={c.id} className="flex cursor-pointer items-center gap-2">
-                      <input type="checkbox" checked={pickedCommandIds.includes(c.id)} onChange={(e) => setPickedCommandIds((p) => toggleKey(p, c.id, e.target.checked))} className="h-4 w-4 rounded accent-accent" />
+                      <Checkbox checked={pickedCommandIds.includes(c.id)} onChange={(e) => setPickedCommandIds((p) => toggleKey(p, c.id, e.target.checked))} />
                       <span className="truncate">Command: /{c.name}</span>
                     </label>
                   ))}
                   {goals.map((g) => (
                     <label key={g.id} className="flex cursor-pointer items-center gap-2">
-                      <input type="checkbox" checked={pickedGoalIds.includes(g.id)} onChange={(e) => setPickedGoalIds((p) => toggleKey(p, g.id, e.target.checked))} className="h-4 w-4 rounded accent-accent" />
+                      <Checkbox checked={pickedGoalIds.includes(g.id)} onChange={(e) => setPickedGoalIds((p) => toggleKey(p, g.id, e.target.checked))} />
                       <span className="truncate">Goal blueprint: {g.title}</span>
                     </label>
                   ))}

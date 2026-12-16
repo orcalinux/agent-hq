@@ -229,17 +229,23 @@ for (const theme of ['dark', 'light'] as const) {
 
     await statusGroup.getByRole('button', { name: /All/ }).click();
 
-    // 5. Exercise room/wing selector (pick an Annex Wing option).
-    const roomSelect = page.getByLabel('Filter by room or wing');
-    const wingOption = await roomSelect.locator('option').evaluateAll((opts) => {
-      const match = opts.find((o) => /annex|wing/i.test(o.textContent || '') || /annex|wing/i.test((o as HTMLOptionElement).value));
-      return match ? (match as HTMLOptionElement).value : null;
-    });
-    expect(wingOption, 'room/wing selector should include dynamically created expansion wing').toBeTruthy();
-    await roomSelect.selectOption(wingOption!);
+    // 5. Exercise custom modern room/wing selector (zero native <select> elements).
+    await expect(page.locator('select')).toHaveCount(0);
+    const roomSelect = page.getByRole('button', { name: 'Filter by room or wing' });
+    await expect(roomSelect).toHaveAttribute('aria-haspopup', 'listbox');
+    await roomSelect.click();
+    const roomListbox = page.getByRole('listbox', { name: 'Filter by room or wing' });
+    await expect(roomListbox).toBeVisible();
+    const wingOption = roomListbox.getByRole('option', { name: /annex|wing/i }).first();
+    await expect(wingOption, 'room/wing selector should include dynamically created expansion wing').toBeVisible();
+    await wingOption.click();
+    await expect(roomListbox).toBeHidden();
     await expect(jumpRegion).toBeVisible();
     expect(await jumpRegion.locator('button').count()).toBeGreaterThan(0);
-    await roomSelect.selectOption('all');
+
+    await roomSelect.click();
+    await roomListbox.getByRole('option', { name: /^All rooms/ }).click();
+    await expect(roomListbox).toBeHidden();
 
     // 6. Exercise search input and clicking an agent jump target.
     const searchInput = page.getByLabel('Search office agents');

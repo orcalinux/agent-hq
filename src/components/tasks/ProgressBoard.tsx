@@ -11,7 +11,7 @@ import {
   type ProgressGoalStatus,
   type ProgressItemStatus,
 } from '@/types';
-import { Badge, Button, EmptyState, Input, ProgressBar, Section, Select, Textarea } from '@/components/ui/primitives';
+import { Badge, Button, Checkbox, EmptyState, Input, ProgressBar, Section, Select, Textarea } from '@/components/ui/primitives';
 import type { Tone } from '@/components/ui/helpers';
 
 const ITEM_TONE: Record<ProgressItemStatus, Tone> = {
@@ -194,11 +194,9 @@ export function ProgressBoard() {
 
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-[12px] text-fg">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={keepLocal}
               onChange={(e) => void setKeepLocal(e.target.checked)}
-              className="h-4 w-4 rounded border-line bg-surface accent-accent"
             />
             <span>Keep local (.gitignore)</span>
           </label>

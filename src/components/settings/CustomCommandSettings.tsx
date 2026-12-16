@@ -4,7 +4,8 @@ import { useAgentStore } from '@/store/useAgentStore';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import type { CustomChatCommand, OrchestratorMode } from '@/types';
 import { expandCustomCommandTemplate, validateCustomCommandInput } from '@/engine/chatCommands';
-import { Badge, Button, Input, Textarea } from '@/components/ui/primitives';
+import { Badge, Button, Input, Radio, Textarea } from '@/components/ui/primitives';
+import { cn } from '@/utils/cn';
 
 type CommandModeChoice = 'keep' | OrchestratorMode;
 
@@ -315,24 +316,29 @@ export function CustomCommandSettings() {
 
         <fieldset className="space-y-1.5">
           <legend className="text-[12px] font-medium text-fg-muted">Mode when invoked</legend>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             {MODE_CHOICES.map((choice) => {
               const radioId = `${modeGroupId}-${choice.id}`;
+              const selected = modeChoice === choice.id;
               return (
-                <div key={choice.id} className="inline-flex items-center gap-1.5">
-                  <input
+                <label
+                  key={choice.id}
+                  htmlFor={radioId}
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] transition-colors',
+                    selected ? 'border-accent/50 bg-accent-soft text-fg' : 'border-line bg-surface-2 text-fg-muted hover:border-line-strong hover:text-fg',
+                  )}
+                >
+                  <Radio
                     id={radioId}
-                    type="radio"
                     name="commandMode"
                     value={choice.id}
-                    checked={modeChoice === choice.id}
+                    checked={selected}
                     onChange={() => { setModeChoice(choice.id); setStatusMessage(null); }}
-                    className="h-3.5 w-3.5 accent-accent"
+                    className="h-3.5 w-3.5"
                   />
-                  <label htmlFor={radioId} className="cursor-pointer text-[12px] text-fg">
-                    {choice.label}
-                  </label>
-                </div>
+                  <span>{choice.label}</span>
+                </label>
               );
             })}
           </div>
