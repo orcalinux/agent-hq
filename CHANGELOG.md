@@ -11,6 +11,19 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.34.0] — 2026-12-16
+
+### Added
+- **Scalable Live Office floorplan, search/focus HUD & bubble cap (`src/components/agents/office/officePlan.ts`, `src/components/agents/office/bubbleLayout.ts`, `src/components/agents/AgentOffice.tsx`, `src/components/agents/PanZoom.tsx`, `src/styles/globals.css`)**: Dynamically expands annex wings (`buildOfficeLayout`) for arbitrarily large agent teams, adds a search/status-filter/focus HUD with keyboard navigation and `content-visibility: auto`, caps visible speech bubbles at 12 with an overflow badge, and keeps rendering smooth up to 36+ agents in both dark and light themes.
+- **Smart Automatic Learning & Auto-Specialist creation (`src/engine/autoLearning.ts`, `src/engine/orchestrator/planning.ts`, `src/components/workspace/ChatPanel.tsx`, `src/components/settings/MemorySettings.tsx`, `src/components/growth/GrowthView.tsx`, `src/components/agents/AgentMemory.tsx`, `server/memory.ts`, `src/utils/profileExport.ts`)**: Automatically detects unfamiliar user domains (English & Arabic), captures reusable learnings (`source: 'auto'`) without requiring manual "Remember" clicks, creates dedicated specialist agents when no team member covers a new domain, wires toggles (default ON) into Settings and profile export/import, and surfaces auto-learned entries in Growth and Agent Memory views.
+
+### Changed
+- **Modular core architecture (`src/store/agentSlices/`, `server/routes/`, `server/providers/`, `src/engine/orchestrator/`, `docs/architecture.md`)**: Decomposed the four largest monoliths into focused, typed modules with clean barrel facades — `src/store/useAgentStore.ts` (`1,211` → `152` lines across 6 store slices), `server/api.ts` (`1,235` → `124` lines across 5 route modules), `server/providers.ts` (`1,139` → `54` lines across 6 provider/transport modules), and `src/engine/liveOrchestrator.ts` (`3,053` → `36` lines across 9 orchestrator modules).
+
+### Testing & Documentation
+- **Zero-mock live multi-provider QA & 36-agent Office E2E stress suites (`scripts/test-live-real.mjs`, `tests/e2e/office-scale.spec.ts`, `tests/unit/officeScalability.test.ts`, `tests/unit/autoLearning.test.ts`, `tests/unit/autoLearningIntegration.test.ts`, `tests/e2e/memory.spec.ts`)**: Added end-to-end live verification against real Magpie, Ollama (`nomic-embed-text` hybrid memory), Claude Code CLI, Codex CLI, isolated Git worktrees, detached background runs, and MCP stdio (`17` tools), plus 36-agent Office stress tests and auto-learning unit/integration/E2E coverage.
+- **Architecture & README documentation (`docs/architecture.md`, `README.md`)**: Added a comprehensive modular architecture guide and updated README with ARM64 and real live-provider test status.
+
 ## [0.33.1] — 2026-12-13
 
 ### Fixed
