@@ -11,6 +11,13 @@ git push --follow-tags
 
 …plus a new section in this file describing what changed.
 
+## [0.34.1] — 2026-12-16
+
+### Changed & Fixed
+- **Office room/wing filter upgraded to modern `Select` (`src/components/agents/AgentOffice.tsx`, `tests/e2e/office-scale.spec.ts`)**: Replaced the last remaining native `<select>` in the Office HUD with the custom portal-based `Select` component (built-in search when `> 8` rooms, viewport-aware flip positioning, and motion transitions), eliminating all native `<select>` menus across the entire application.
+- **Branded `Checkbox`, `Radio`, `RangeSlider`, disclosure & inline confirmation primitives (`src/styles/globals.css`, `src/components/ui/primitives.tsx`, `src/components/settings/`, `src/components/shell/`, `src/components/tasks/`, `src/components/workspace/`)**: Replaced every remaining unstyled native control across Settings, Project Switcher, Progress Board, Markdown task lists, Run Recovery details (`.ahq-details` animated disclosure), and Error Boundary (`window.confirm` replaced with an inline confirmation prompt) with theme-matched accessible CSS primitives supporting dark/light themes, RTL layouts, reduced motion, and forced-colors mode.
+- **Modern controls regression guard (`tests/unit/modernControls.test.ts`)**: Enforces zero native `<select>` tags, zero `window.confirm`/`alert`/`prompt` calls, zero raw checkbox/radio/range inputs outside `primitives.tsx`, and `.ahq-details` styling on all `<details>` disclosures across `src/`.
+
 ## [0.34.0] — 2026-12-16
 
 ### Added
