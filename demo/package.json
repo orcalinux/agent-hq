@@ -11,16 +11,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.548",
-    "@remotion/transitions": "4.0.548",
+    "@remotion/cli": "4.0.550",
+    "@remotion/transitions": "4.0.550",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "remotion": "4.0.548",
-    "@remotion/google-fonts": "4.0.548"
+    "remotion": "4.0.550",
+    "@remotion/google-fonts": "4.0.550"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
-    "typescript": "7.0.2"
+    "@types/react": "^19.3.4",
+    "typescript": "7.1.2"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",
