@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.548",
+    "@remotion/cli": "4.0.551",
     "@remotion/transitions": "4.0.548",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
